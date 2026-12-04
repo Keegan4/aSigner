@@ -15,15 +15,12 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.models import Sign, User
-from app.recognition.features import FRAME_SIZE, IDLE_LABEL
-from app.routes.deps import current_user
+from app.recognition.features import IDLE_LABEL, decode_take
+from app.routes.deps import current_user, read_take
 from app.services.clips import get_clips_dir, signer_id
 
 router = APIRouter(prefix="/api/clips", tags=["clips"])
 
-MIN_FRAMES = 5
-MAX_FRAMES = 300
-_FRAME_BYTES = FRAME_SIZE * 4
 _SAFE = re.compile(r"[A-Za-z0-9_-]+")
 
 
@@ -42,16 +39,10 @@ async def save_clip(
     )
     if not known:
         raise HTTPException(404, "Unknown sign.")
-    body = await request.body()
-    count, remainder = divmod(len(body), _FRAME_BYTES)
-    if remainder or not MIN_FRAMES <= count <= MAX_FRAMES:
-        raise HTTPException(
-            400, f"Expected {MIN_FRAMES}-{MAX_FRAMES} frames of {_FRAME_BYTES} bytes each."
-        )
-    frames = np.frombuffer(body, dtype="<f4").reshape(count, FRAME_SIZE)
-    if not np.isfinite(frames).all():
-        raise HTTPException(400, "Clip contains non-finite values.")
-
+    try:
+        frames = decode_take(await read_take(request))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
     signer = signer_id(user)
     clip_id = f"{signer}_{uuid.uuid4().hex}"
     folder = clips_dir / label
@@ -59,7 +50,7 @@ async def save_clip(
     np.savez_compressed(
         folder / f"{clip_id}.npz", frames=frames, label=label, signer=signer, fps=np.float32(fps)
     )
-    return {"id": clip_id, "label": label, "frames": count}
+    return {"id": clip_id, "label": label, "frames": len(frames)}
 
 
 @router.get("/counts")

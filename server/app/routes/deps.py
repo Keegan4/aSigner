@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.models import User
+from app.recognition.features import TAKE_MAX_BYTES
 
 
 def current_user(request: Request, db: Session = Depends(get_db)) -> User:
@@ -11,3 +12,20 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     if user is None:
         raise HTTPException(status_code=401, detail="Not signed in")
     return user
+
+
+async def read_take(request: Request) -> bytes:
+    """The request body, refused with 413 once it is longer than any valid take.
+
+    Takes are read in full before they are checked, so without this cap one
+    request could make the server hold an arbitrarily large body in memory.
+    """
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > TAKE_MAX_BYTES:
+        raise HTTPException(413, "Take is too long.")
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > TAKE_MAX_BYTES:
+            raise HTTPException(413, "Take is too long.")
+    return bytes(body)

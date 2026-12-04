@@ -11,7 +11,6 @@ import hashlib
 import hmac
 import re
 from dataclasses import dataclass
-from urllib.parse import urlparse
 
 import numpy as np
 from sqlalchemy import func, select
@@ -19,11 +18,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.models import Sign, TrainingSample, TrainingSign
-from app.recognition.features import FRAME_SIZE, IDLE_LABEL
+from app.recognition.features import IDLE_LABEL, decode_take
 
-MIN_FRAMES = 5
-MAX_FRAMES = 300
-FRAME_BYTES = FRAME_SIZE * 4
 MAX_LABEL = 40
 MAX_DESCRIPTION = 300
 # A ceiling on signs added from the page, so a stuck script cannot fill the list.
@@ -49,8 +45,7 @@ def access_state(settings: Settings, code: str | None) -> str:
     """"open", "closed" (no code configured off localhost) or "denied"."""
     expected = settings.training_access_code
     if not expected:
-        host = urlparse(settings.frontend_url).hostname
-        return "open" if host in ("localhost", "127.0.0.1") else "closed"
+        return "open" if settings.frontend_is_local else "closed"
     if code and hmac.compare_digest(code.encode(), expected.encode()):
         return "open"
     return "denied"
@@ -156,15 +151,10 @@ def remove_sign(db: Session, label: str) -> None:
 
 
 def decode_frames(body: bytes) -> np.ndarray:
-    count, remainder = divmod(len(body), FRAME_BYTES)
-    if remainder or not MIN_FRAMES <= count <= MAX_FRAMES:
-        raise TrainingError(
-            400, f"Expected {MIN_FRAMES}-{MAX_FRAMES} frames of {FRAME_BYTES} bytes each."
-        )
-    frames = np.frombuffer(body, dtype="<f4").reshape(count, FRAME_SIZE)
-    if not np.isfinite(frames).all():
-        raise TrainingError(400, "Take contains non-finite values.")
-    return frames
+    try:
+        return decode_take(body)
+    except ValueError as e:
+        raise TrainingError(400, str(e)) from e
 
 
 def save_sample(
