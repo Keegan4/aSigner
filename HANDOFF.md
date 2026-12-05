@@ -19,7 +19,7 @@ A portfolio project (not commercial) that teaches Singapore Sign Language (SgSL)
 
 ## Current state
 
-Working and tested (server and training tests, web type-check, lint and build; CI runs all of it on every pull request, the server tests on SQLite and Postgres 16):
+Working and tested (server and training tests, web unit tests (`npm test`, Vitest: frame packing and the practice client), type-check, lint and build; CI runs all of it on every pull request, the server tests on SQLite and Postgres 16):
 
 - Auth, session cookie, lessons API, translation history API, delete-my-data, authenticated `/ws/echo`.
 - Schema and one Alembic migration (applied to Postgres 16; `alembic check` reports no drift); seed with the Alphabet lesson.
@@ -78,6 +78,7 @@ Never verified:
 - **Route types are generated.** `npx tsc --noEmit` fails on `LayoutProps` in a fresh checkout until `npx next typegen` (or a build) has run.
 - **Dynamic routes need Suspense.** `cacheComponents` is on, so a page that reads `useParams`/`useSearchParams` must sit inside `<Suspense>` or the build fails.
 - **Tests on Postgres.** Set `TEST_DATABASE_URL` to an empty database; every table in it is dropped for each test.
+- **Web unit tests.** `npm test` runs Vitest on `src/**/*.test.ts`, in Node with no browser. Keep them to code without React or DOM APIs, or add a DOM environment first.
 - **Trying the practice UI without a model.** Build the web app with `NEXT_PUBLIC_MOCK_PRACTICE=1`: results are made up and nothing is stored.
 
 ## Open tasks
