@@ -29,4 +29,3 @@ ml/.cache/
 deploy/trainer/data/
 deploy/trainer/out/
 deploy/training-vm/caddy-root.crt
-web/package-lock.json
