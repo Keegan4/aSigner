@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.routes.deps import read_take
 from app.services import training
 from app.services.training import TrainingError
 
@@ -72,7 +73,7 @@ async def save_sample(
     db: Session = Depends(get_db),
 ):
     """Store one take. The body is the raw frames back to back, 1024 bytes each."""
-    body = await request.body()
+    body = await read_take(request)
     sample = _run(training.save_sample, db, label, fps, body, who)
     return {"id": sample.id, "label": sample.label, "frames": sample.frame_count}
 

@@ -1,5 +1,3 @@
-from urllib.parse import urlparse
-
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -62,8 +60,7 @@ async def callback(request: Request, db: Session = Depends(get_db)):
 
 def dev_login_allowed() -> bool:
     settings = get_settings()
-    host = urlparse(settings.frontend_url).hostname
-    return settings.dev_login and host in ("localhost", "127.0.0.1")
+    return settings.dev_login and settings.frontend_is_local
 
 
 @router.get("/dev-login")

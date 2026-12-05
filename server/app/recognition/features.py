@@ -56,6 +56,26 @@ def decode(payload: bytes) -> np.ndarray:
     return frame
 
 
+# A recorded take (/record or /train): raw frames back to back, FRAME_BYTES each.
+FRAME_BYTES = FRAME_SIZE * 4
+TAKE_MIN_FRAMES = 5
+TAKE_MAX_FRAMES = 300
+TAKE_MAX_BYTES = TAKE_MAX_FRAMES * FRAME_BYTES
+
+
+def decode_take(body: bytes) -> np.ndarray:
+    """Turn an uploaded take into a (frames, FRAME_SIZE) array, rejecting malformed input."""
+    count, remainder = divmod(len(body), FRAME_BYTES)
+    if remainder or not TAKE_MIN_FRAMES <= count <= TAKE_MAX_FRAMES:
+        raise ValueError(
+            f"Expected {TAKE_MIN_FRAMES}-{TAKE_MAX_FRAMES} frames of {FRAME_BYTES} bytes each."
+        )
+    frames = np.frombuffer(body, dtype="<f4").reshape(count, FRAME_SIZE)
+    if not np.isfinite(frames).all():
+        raise ValueError("Take contains non-finite values.")
+    return frames
+
+
 def normalise(frame: np.ndarray) -> np.ndarray:
     """Make a raw frame independent of where and how large the signer appears.
 

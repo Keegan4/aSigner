@@ -47,7 +47,7 @@ def test_rejects_bad_clips(signed_in, clips_dir):
     assert post(signed_in, clip_bytes(), label="../A").status_code == 404
     assert post(signed_in, clip_bytes()[:-1]).status_code == 400  # not whole frames
     assert post(signed_in, clip_bytes(frames=2)).status_code == 400  # too short
-    assert post(signed_in, clip_bytes(frames=301)).status_code == 400  # too long
+    assert post(signed_in, clip_bytes(frames=301)).status_code == 413  # too long
     bad = np.frombuffer(clip_bytes(), dtype="<f4").copy()
     bad[3] = np.inf
     assert post(signed_in, bad.tobytes()).status_code == 400
@@ -94,3 +94,13 @@ def test_deleting_the_account_deletes_its_clips(signed_in, user, db_factory, cli
 def test_idle_clips_are_accepted_without_a_sign_row(signed_in, clips_dir):
     assert post(signed_in, clip_bytes(), label="_idle").status_code == 201
     assert signed_in.get("/api/clips/counts").json() == {"_idle": 1}
+
+
+def test_oversized_body_is_refused_without_reading_it_all(signed_in, clips_dir):
+    def chunks():
+        for _ in range(1000):  # 1 MB, well past any valid take
+            yield b"\0" * 1024
+
+    response = signed_in.post("/api/clips", params={"label": "A", "fps": 30}, content=chunks())
+    assert response.status_code == 413
+    assert list(clips_dir.iterdir()) == []

@@ -5,6 +5,7 @@ from app import routes, ws
 from app.core.config import get_settings
 
 settings = get_settings()
+settings.check_session_secret()
 
 app = FastAPI(title="aSigner API")
 app.add_middleware(

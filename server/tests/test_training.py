@@ -83,7 +83,7 @@ def test_bad_takes_are_refused(client, db_factory):
     assert post(client, take(), label="NOT-A-SIGN").status_code == 404
     assert post(client, take()[:-1]).status_code == 400
     assert post(client, take(frames=2)).status_code == 400
-    assert post(client, take(frames=301)).status_code == 400
+    assert post(client, take(frames=301)).status_code == 413
     bad = np.frombuffer(take(), dtype="<f4").copy()
     bad[3] = np.nan
     assert post(client, bad.tobytes()).status_code == 400

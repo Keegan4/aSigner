@@ -1,6 +1,13 @@
 from functools import lru_cache
+from urllib.parse import urlparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LOCAL_HOSTS = ("localhost", "127.0.0.1")
+# The built-in default and the placeholder in .env.example: anyone can read them,
+# so a session cookie signed with either can be forged for any user id.
+KNOWN_SECRETS = frozenset({"", "dev-only-secret", "change-me-to-a-long-random-string"})
+MIN_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -21,6 +28,23 @@ class Settings(BaseSettings):
     # The training page (/train) takes takes from anyone with this code. It may be
     # empty only when FRONTEND_URL is localhost; elsewhere the page is closed until set.
     training_access_code: str = ""
+
+    @property
+    def frontend_is_local(self) -> bool:
+        """True when the app is only reachable from this machine (development)."""
+        return urlparse(self.frontend_url).hostname in LOCAL_HOSTS
+
+    def check_session_secret(self) -> None:
+        """Refuse a guessable SESSION_SECRET anywhere but localhost."""
+        if self.frontend_is_local:
+            return
+        secret = self.session_secret
+        if secret in KNOWN_SECRETS or len(secret) < MIN_SECRET_LENGTH:
+            raise RuntimeError(
+                f"SESSION_SECRET must be a random string of at least {MIN_SECRET_LENGTH} "
+                f"characters when FRONTEND_URL ({self.frontend_url}) is not localhost. "
+                "Generate one with: openssl rand -hex 32"
+            )
 
 
 @lru_cache

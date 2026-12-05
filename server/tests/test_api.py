@@ -129,3 +129,19 @@ def test_dev_login_needs_flag_and_localhost(client, monkeypatch):
     monkeypatch.setattr(settings, "frontend_url", "http://localhost:3000")
     assert client.get("/api/auth/dev-login", follow_redirects=False).status_code == 307
     assert client.get("/api/me").json()["email"] == "dev@localhost"
+
+
+def test_session_secret_must_be_strong_off_localhost():
+    from app.core.config import Settings
+
+    local = Settings(_env_file=None, frontend_url="http://localhost:3000")
+    local.check_session_secret()  # the default is fine for development
+
+    for weak in ("dev-only-secret", "change-me-to-a-long-random-string", "short"):
+        remote = Settings(_env_file=None, frontend_url="https://asigner.example", session_secret=weak)
+        with pytest.raises(RuntimeError, match="SESSION_SECRET"):
+            remote.check_session_secret()
+
+    Settings(
+        _env_file=None, frontend_url="https://asigner.example", session_secret="x" * 64
+    ).check_session_secret()
