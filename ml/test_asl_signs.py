@@ -3,7 +3,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from asl_signs import LABEL_PREFIX, SIGNER_PREFIX, SOURCE, load_asl_signs, load_sequences, sequence_to_clip
+from asl_signs import X_SCALE, LABEL_PREFIX, SIGNER_PREFIX, SOURCE, extract, load_asl_signs, load_sequences, sequence_to_clip
 from pretrain import pretrain
 from test_pretrain import write_samples
 
@@ -62,9 +62,11 @@ def test_a_sequence_becomes_a_raw_clip_trimmed_to_where_a_hand_is_seen(tmp_path)
 
     clip = sequence_to_clip(tmp_path / "a.parquet")
     assert clip.shape == (4, FRAME_SIZE)
-    assert np.allclose(clip[0, RIGHT_HAND:POSE], right[1].ravel())
+    # x is narrowed about the middle to the app camera's proportions; y and z are as recorded
+    narrowed = lambda points: points * [X_SCALE, 1, 1] + [0.5 * (1 - X_SCALE), 0, 0]
+    assert np.allclose(clip[0, RIGHT_HAND:POSE], narrowed(right[1]).ravel())
     assert not clip[1, RIGHT_HAND:POSE].any() and clip[2, RIGHT_HAND:POSE].any()
-    assert np.allclose(clip[0, POSE:FACE], pose[1, :25].ravel())  # the app keeps the first 25 pose points
+    assert np.allclose(clip[0, POSE:FACE], narrowed(pose[1, :25]).ravel())  # the app keeps the first 25 pose points
     assert not clip[:, LEFT_HAND:RIGHT_HAND].any() and not clip[:, FACE:].any()
 
 
@@ -73,8 +75,9 @@ def test_long_sequences_are_thinned_and_unusable_files_are_skipped(tmp_path):
     write_sequence(tmp_path / "long.parquet", {"left_hand": hand}, index_name="landmark_idx")
     clip = sequence_to_clip(tmp_path / "long.parquet", max_frames=8)
     assert clip.shape == (8, FRAME_SIZE)
-    assert np.allclose(clip[0, LEFT_HAND:RIGHT_HAND], hand[0].ravel())
-    assert np.allclose(clip[-1, LEFT_HAND:RIGHT_HAND], hand[-1].ravel())
+    narrowed = hand * [X_SCALE, 1, 1] + [0.5 * (1 - X_SCALE), 0, 0]
+    assert np.allclose(clip[0, LEFT_HAND:RIGHT_HAND], narrowed[0].ravel())
+    assert np.allclose(clip[-1, LEFT_HAND:RIGHT_HAND], narrowed[-1].ravel())
 
     write_sequence(tmp_path / "nohand.parquet", {"pose": np.full((3, 33, 3), 0.5)})
     assert sequence_to_clip(tmp_path / "nohand.parquet") is None
@@ -130,3 +133,18 @@ def test_pretrain_with_asl_signs_holds_out_a_whole_signer(tmp_path):
     assert report["samples"] == 24 + 27
     assert report["history"][-1]["asl-signs"]["samples"] == 9  # one of three signers
     assert 0 <= report["asl_signs_top1"] <= 1
+
+
+def test_extract_unpacks_just_the_clips_a_limited_load_reads(tmp_path):
+    import zipfile
+
+    write_dataset(tmp_path / "full")
+    with zipfile.ZipFile(tmp_path / "asl-signs.zip", "w") as z:
+        for path in (tmp_path / "full").rglob("*"):
+            if path.is_file():
+                z.write(path, path.relative_to(tmp_path / "full").as_posix())
+    assert extract(tmp_path / "asl-signs.zip", tmp_path / "part", per_sign=2, spare=1) == 9
+    full = load_sequences(tmp_path / "full", per_sign=2)
+    part = load_sequences(tmp_path / "part", per_sign=2)
+    assert [c.signer for c in full] == [c.signer for c in part]
+    assert all(np.array_equal(a.frames, b.frames) for a, b in zip(full, part))

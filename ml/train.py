@@ -2,6 +2,8 @@
 
     python train.py --clips ../server/data/clips --out ../server/models/signs.onnx
     python train.py --clips ../server/data/clips data/collected   # several folders
+    python train.py --clips ../server/data/clips data/public/fingerspelling-letters/train \\
+        --test-clips data/public/fingerspelling-letters/test         # letters by many signers
 
 data/collected is where pull_samples.py puts takes from the training page.
 
@@ -152,10 +154,22 @@ class SignNet(nn.Module):
         return self.head(self.norm(encoded[:, 0]))
 
 
+def macro_f1(predicted: np.ndarray, truth: np.ndarray) -> float:
+    """Mean F1 over the classes present in `truth`."""
+    scores = []
+    for k in np.unique(truth):
+        hits = np.sum((predicted == k) & (truth == k))
+        wrong = np.sum((predicted == k) & (truth != k)) + np.sum((predicted != k) & (truth == k))
+        scores.append(2 * hits / (2 * hits + wrong) if hits else 0.0)
+    return float(np.mean(scores)) if scores else 0.0
+
+
 def clip_source(signer: str) -> str:
     """"recorded" for clips made in the app (/record, or /train via pull_samples.py),
-    otherwise the outside source's id."""
-    return "recorded" if re.fullmatch(r"u\d+|t[0-9a-f]{16}", signer) else signer
+    otherwise the outside source's id (one id for all the signers of a many-signer set)."""
+    if re.fullmatch(r"u\d+|t[0-9a-f]{16}", signer):
+        return "recorded"
+    return "fsboard" if signer.startswith("fsboard-") else signer
 
 
 def split(clips: list[Clip], test_signer: str | None, rng: np.random.Generator):
@@ -275,7 +289,10 @@ def export(model: nn.Module, out: Path, labels: list[str], pass_score: float | N
 
 
 def train(clips_dir: Path | list[Path], out: Path, epochs: int, seed: int, test_signer: str | None, runs: Path,
-          init: Path | None = None, temporal_conv: bool = True):
+          init: Path | None = None, temporal_conv: bool = True, test_dirs: list[Path] | None = None):
+    """`test_dirs` are extra held-out clips by signers who are in none of `clips_dir` (such as
+    letter_clips.py's test folder). With them, outside clips in `clips_dir` are all trained on
+    and only clips recorded in the app are split as usual."""
     rng = np.random.default_rng(seed)
     torch.manual_seed(seed)
 
@@ -283,7 +300,19 @@ def train(clips_dir: Path | list[Path], out: Path, epochs: int, seed: int, test_
     clips = [clip for folder in folders for clip in load_clips(folder)]
     if len({c.label for c in clips} - {IDLE_LABEL}) < 2:
         raise SystemExit(f"Need clips for at least two signs; found {len(clips)} clips.")
-    train_clips, test_clips, split_note = split(clips, test_signer, rng)
+    extra_test = [clip for folder in test_dirs or [] for clip in load_clips(folder)]
+    if extra_test:
+        outside = [c for c in clips if clip_source(c.signer) != "recorded"]
+        if {c.signer for c in outside} & {c.signer for c in extra_test}:
+            raise SystemExit("--test-clips share signers with --clips; the test would not be on new people.")
+        own = [c for c in clips if clip_source(c.signer) == "recorded"]
+        train_clips, test_clips, split_note = split(own, test_signer, rng)
+        train_clips += outside
+        test_clips += extra_test
+        split_note += (f"; plus {len(extra_test)} outside clips by "
+                       f"{len({c.signer for c in extra_test})} signers held out whole")
+    else:
+        train_clips, test_clips, split_note = split(clips, test_signer, rng)
     if len(train_clips) < 2:
         raise SystemExit("Need at least two training clips for batch normalisation; "
                          "record more clips or choose a different test signer.")
@@ -308,11 +337,15 @@ def train(clips_dir: Path | list[Path], out: Path, epochs: int, seed: int, test_
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, epochs)
     loss_fn = nn.CrossEntropyLoss(label_smoothing=0.1)
 
+    # Held-out clips are not augmented, so their inputs are worked out once.
+    test_inputs = model_inputs(test_clips) if test_clips else None
+    test_truth = np.array([labels.index(c.label) for c in test_clips])
     for epoch in range(1, epochs + 1):
         x_all, y_all = training_batch(train_clips, labels, rng)
         x_all, y_all = x_all.to(device), y_all.to(device)
         model.train()
         total = 0.0
+        predicted = torch.empty_like(y_all)
         # Balanced batches stay at most 64 and never leave a singleton, which
         # BatchNorm cannot train on (e.g. 65 clips become batches of 33 and 32).
         batches = torch.from_numpy(rng.permutation(len(train_clips))).tensor_split(
@@ -321,13 +354,23 @@ def train(clips_dir: Path | list[Path], out: Path, epochs: int, seed: int, test_
         for batch in batches:
             batch = batch.to(device)
             optimiser.zero_grad()
-            loss = loss_fn(model(x_all[batch]), y_all[batch])
+            logits = model(x_all[batch])
+            loss = loss_fn(logits, y_all[batch])
             loss.backward()
             optimiser.step()
             total += loss.item() * len(batch)
+            predicted[batch] = logits.argmax(dim=1).detach()
         schedule.step()
         if epoch % 10 == 0 or epoch == epochs:
-            print(f"epoch {epoch:3d}  loss {total / len(train_clips):.3f}")
+            # Training figures are on that epoch's augmented windows, with dropout on.
+            line = (f"epoch {epoch:3d}  loss {total / len(train_clips):.3f}  "
+                    f"train f1 {macro_f1(predicted.cpu().numpy(), y_all.cpu().numpy()):.3f}")
+            if test_inputs is not None:
+                probs = probabilities(model, test_inputs)
+                test_loss = float(nn.functional.nll_loss(torch.from_numpy(np.log(np.clip(probs, 1e-12, None))),
+                                                         torch.from_numpy(test_truth)))
+                line += f"  test loss {test_loss:.3f} f1 {macro_f1(probs.argmax(axis=1), test_truth):.3f}"
+            print(line, flush=True)
 
     report = {"clips": len(clips), "labels": labels, "split": split_note, "epochs": epochs, "seed": seed,
               "temporal_conv": temporal_conv}
@@ -343,6 +386,15 @@ def train(clips_dir: Path | list[Path], out: Path, epochs: int, seed: int, test_
         curve = threshold_curve(probs, truth, labels)
         report |= {"test_clips": len(test_clips), "top1": top1, "top5": top5, "threshold_curve": curve}
         print(f"test top-1 {top1:.1%}  top-5 {top5:.1%}  on {len(test_clips)} clips ({split_note})")
+        origins = np.array([clip_source(c.signer) for c in test_clips])
+        if len(set(origins)) > 1:
+            report["top1_by_source"] = {
+                origin: {"top1": float((ranked[origins == origin, 0] == truth[origins == origin]).mean()),
+                         "clips": int((origins == origin).sum())}
+                for origin in sorted(set(origins))
+            }
+            print("  by source: " + ", ".join(f"{k} {v['top1']:.1%} on {v['clips']}"
+                                              for k, v in report["top1_by_source"].items()))
         # The figures above are on the middle window of each clip, as practice sends
         # it. The translator's window also lands on the start and end of a sign.
         window_top1, windows = window_accuracy(model, test_clips, labels)
@@ -371,9 +423,14 @@ def train(clips_dir: Path | list[Path], out: Path, epochs: int, seed: int, test_
               f"accuracy above does not cover them: {', '.join(untested)}. Record at least 5 clips per sign.")
 
     # Travels inside the model so the app can show learners how much it was trained on.
+    # Signers per sign: a model whose letters come from many people but whose words come
+    # from one has, for those words, still only seen one person's hands. "signers" is the
+    # fewest behind any taught sign, so the app's caution about a one-signer model stays.
+    signers_per_sign = {label: len({c.signer for c in train_clips if c.label == label}) for label in labels}
+    taught = [n for label, n in signers_per_sign.items() if label != IDLE_LABEL and n]
     info = {
         "clips": len(train_clips),
-        "signers": len({c.signer for c in train_clips}),
+        "signers": min(taught) if taught else len({c.signer for c in train_clips}),
         "top1": report.get("top1"),
         "test_clips": len(test_clips),
         "untested_signs": len(untested),
@@ -391,6 +448,7 @@ def train(clips_dir: Path | list[Path], out: Path, epochs: int, seed: int, test_
     info["signs"] = {
         label: {
             "clips": train_counts[label],
+            "signers": signers_per_sign[label],
             "test_clips": test_counts[label],
             "top1": (float(confusion[i, i] / test_counts[label])
                      if confusion is not None and test_counts[label] else None),
@@ -427,8 +485,10 @@ if __name__ == "__main__":
     parser.add_argument("--test-signer", help="signer id to hold out (default: the one with fewest clips)")
     parser.add_argument("--runs", type=Path, default=here / "runs")
     parser.add_argument("--init", type=Path, help="checkpoint from pretrain.py to start from")
+    parser.add_argument("--test-clips", type=Path, nargs="+",
+                        help="extra held-out clip folders, by signers not in --clips (e.g. letter_clips.py's test/)")
     parser.add_argument("--no-temporal-conv", dest="temporal_conv", action="store_false",
                         help="leave out the residual temporal convolution")
     args = parser.parse_args()
     train(args.clips, args.out, args.epochs, args.seed, args.test_signer, args.runs, args.init,
-          args.temporal_conv)
+          args.temporal_conv, args.test_clips)

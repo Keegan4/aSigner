@@ -1,8 +1,11 @@
 """Checks the pipeline end to end on made-up clips. Says nothing about real accuracy."""
+import os
+
 import numpy as np
 import pytest
 import torch
 
+import data
 from data import (
     Clip, augment, close_pool, live_windows, load_clips, middle_window, mirror, to_model_input, window,
     window_frames,
@@ -319,8 +322,10 @@ def test_augmenting_on_several_cores_gives_the_same_batch_as_on_one():
         x_one, y_one = training_batch(clips, labels, np.random.default_rng(9), workers=1)
         x_many, y_many = training_batch(clips, labels, np.random.default_rng(9), workers=3)
         again, _ = training_batch(clips, labels, np.random.default_rng(10), workers=3)
+        shared = data._pool_file  # where spawned workers read the frames from (None when forked)
     finally:
         close_pool()
+    assert shared is None or not os.path.exists(shared)  # the frames file goes with the pool
     assert x_one.shape == (24, CLIP_FRAMES, NORMALISED_SIZE)
     assert torch.equal(x_one, x_many) and torch.equal(y_one, y_many)
     assert not torch.equal(x_many, again)  # a new epoch is augmented afresh
@@ -420,3 +425,23 @@ def test_ablation_pairs_each_seed_and_leaves_no_model_behind(tmp_path):
     assert result["difference"]["top1"]["runs"] == pytest.approx(paired)
     assert list((tmp_path / "runs").glob("ablation-*/ablation.json"))
     assert not list(tmp_path.rglob("*.onnx"))  # the served model is never touched
+
+
+def test_held_out_outside_signers_are_tested_and_one_signer_words_keep_the_caution(tmp_path):
+    """Letters by many outside signers, words by one person: the model must not claim many signers."""
+    write_clips(tmp_path / "own", signers=("u1",), per_sign=6)
+    write_clips(tmp_path / "letters", signers=("fsboard-1", "fsboard-2"), per_sign=3, counts={"C": 0})
+    write_clips(tmp_path / "held", signers=("fsboard-9",), per_sign=2, counts={"C": 0})
+    out = tmp_path / "signs.onnx"
+    report = train([tmp_path / "own", tmp_path / "letters"], out, epochs=1, seed=0, test_signer=None,
+                   runs=tmp_path / "runs", test_dirs=[tmp_path / "held"])
+    assert set(report["top1_by_source"]) == {"recorded", "fsboard"}
+    assert report["top1_by_source"]["fsboard"]["clips"] == 4
+    info = load_recogniser(str(out)).info
+    assert info["sources"]["fsboard"] == 12
+    assert info["signs"]["A"]["signers"] == 3 and info["signs"]["C"]["signers"] == 1
+    assert info["signers"] == 1  # C was only ever signed by u1
+
+    with pytest.raises(SystemExit, match="share signers"):
+        train([tmp_path / "letters"], out, epochs=1, seed=0, test_signer=None, runs=tmp_path / "runs",
+              test_dirs=[tmp_path / "letters"])

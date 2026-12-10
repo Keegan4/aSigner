@@ -106,6 +106,8 @@ With few clips of your own, the model can start from weights learned on public l
 | [ASLNow!](https://huggingface.co/datasets/sid220/asl-now-fingerspelling) | 2,122 single-frame hand samples of the ASL letters A to Z: still hands, no body or movement | MIT |
 | [CASL-W60](https://huggingface.co/datasets/luciayen/CASL-W60-Landmarks) (optional) | 5,889 videos of 60 Central African Sign Language signs: pose and both hands over 64 frames, with the dataset's own train/test split | MIT |
 | [WLASL landmarks](https://huggingface.co/datasets/Kibalama/poseformer-sign-language) (optional) | 11,980 videos of 2,000 ASL words: pose and both hands, up to 150 frames | [C-UDA](https://github.com/dxli94/WLASL): academic, non-commercial use only |
+| [asl-signs](https://www.kaggle.com/competitions/asl-signs) (optional) | About 94,000 clips of 250 ASL signs by 21 signers, as MediaPipe Holistic landmarks (`asl_signs.py`) | Kaggle competition rules; accept them on Kaggle first |
+| [ASL Fingerspelling](https://www.kaggle.com/competitions/asl-fingerspelling) (optional) | Fingerspelled phrases by 93 Deaf signers in its main training set, as MediaPipe Holistic landmarks; cut into one-second A–Z letter clips (see below) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), © Google; accept the competition rules on Kaggle first |
 
 ```bash
 cd ml
@@ -119,6 +121,29 @@ python train.py --init runs/pretrained.pt
 ```
 
 `pretrain.py` uses CASL-W60 and WLASL when their parquet files are there. It saves loss and macro-F1 for every epoch in `runs/pretrained.json`, and `plot_pretrain.py` (needs `pip install matplotlib`) draws them. Neither video set has the face blendshapes the app uses, so the face counts as not tracked. WLASL's points are in an undocumented order. `public_data.py` explains how they were mapped and how its 9 pose points are filled out to the app's 25. Labels get `casl:` and `wlasl:` prefixes so they never collide with SgSL glosses. When `train.py` starts from the checkpoint, it keeps the learned layers, and labels the checkpoint never saw get a fresh output row. The checkpoint is never served, and a model started this way records it in its training details. Because WLASL is for non-commercial use only, a checkpoint pretrained with it is for academic use; leave out `data/public/wlasl-landmarks` to train without it.
+
+### Letters from many signers (optional)
+
+The clips recorded in the app come from essentially one signer, so letter accuracy on new people cannot be measured from them. Kaggle's Google ASL Fingerspelling data has phrases (addresses, URLs, phone numbers, sentences) fingerspelled by 93 Deaf signers (in the main training set). The SgSL manual alphabet matches the ASL one-handed alphabet (checked against the [SgSL Sign Bank chart](https://blogs.ntu.edu.sg/sgslsignbank/alphabet/)), so its letters can teach the A–Z rows directly. The data says which phrase was spelled, not when each letter was made, so letters are found first:
+
+```bash
+cd ml
+python fingerspelling.py fetch          # download, convert and delete one 1.6 GB file at a time (102 GB in all)
+python fingerspelling.py check          # layout and frame-rate checks
+python spell_ctc.py features            # normalise every frame once
+python spell_ctc.py train               # CTC phrase-to-letters model; prints validation character error rate
+python spell_ctc.py align               # place every letter in time (Viterbi forced alignment)
+python letter_clips.py                  # one-second clips under data/public/fingerspelling-letters/{train,test}
+python pretrain.py --epochs 200         # picks the letters up from there
+python train.py --init runs/pretrained.pt --clips ../server/data/clips data/public/fingerspelling-letters/train \
+    --test-clips data/public/fingerspelling-letters/test
+```
+
+`fetch` keeps hands and pose only (`fingerspelling.py`), and refuses a file whose y and z values are its x values shifted along, as in the same recordings' FSboard release, whose landmarks are broken that way. The speller (`spell_ctc.py`) reads the app's own normalised frames and outputs a–z, a blank, and one token for anything else. CTC tends to mark a letter on a single frame, so a letter's stretch runs halfway to its neighbours. In that stretch `letter_clips.py` takes the few frames where the signing hand's shape changes least and holds them for one second, as ASLNow!'s still hands are. J and Z keep their whole movement. Letters the speller was unsure of are skipped. Clips are capped per letter and per signer, because E, A and O are far more common than Q, Z and J. Whole participants are held out (`fingerspelling.participant_split`): a few for the speller's validation, and a tenth whose letters land in `test/` and are never trained on. `pretrain.py` and `train.py --test-clips` score those, which gives a letter accuracy on people the model never saw. A model trained with them still counts its signers per sign, so words recorded by one person keep the one-signer caution in the app.
+
+The letter clips are derived from the "Google - American Sign Language Fingerspelling Recognition" data by Google, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); they were cut into single letters and resampled. A model trained on them should carry that attribution.
+
+For asl-signs, `python asl_signs.py extract asl-signs.zip` unpacks only the clips pretraining reads (100 per sign, plus spares), so the 40 GB archive can be deleted afterwards. Its clips are mostly portrait phone video, so x is narrowed (`asl_signs.X_SCALE`, measured from body proportions) to match the app's 640×480 camera.
 
 ### Ablation: the temporal convolution
 

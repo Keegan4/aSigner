@@ -1,12 +1,16 @@
-"""Pretrain the sign model on public data: ASLNow! fingerspelling, plus CASL-W60, WLASL and asl-signs when present.
+"""Pretrain the sign model on public data: ASLNow! fingerspelling, plus CASL-W60, WLASL, asl-signs and
+many-signer fingerspelled letters when present.
 
     python pretrain.py --data data/public/asl-now-fingerspelling --casl data/public/casl-w60 \\
-        --wlasl data/public/wlasl-landmarks --asl-signs data/public/asl-signs --out runs/pretrained.pt
+        --wlasl data/public/wlasl-landmarks --asl-signs data/public/asl-signs \\
+        --letters data/public/fingerspelling-letters --out runs/pretrained.pt
     python train.py --init runs/pretrained.pt
 
 ASLNow! samples are still hands with no body; CASL-W60 and WLASL add movement
 and pose (see public_data.py), and so does Kaggle's much larger asl-signs
-(see asl_signs.py). Loss and macro-F1 for every
+(see asl_signs.py). The fingerspelled letters (letter_clips.py) are cut from
+Kaggle's ASL Fingerspelling phrases by many signers; they carry plain A-Z labels,
+since the SgSL manual alphabet matches ASL's, and whole signers are held out. Loss and macro-F1 for every
 epoch go into runs/pretrained.json next to the checkpoint (plot_pretrain.py
 draws them). Training on recorded clips afterwards (train.py --init) is what makes the
 model fit the signs as they are made here; the checkpoint is never served.
@@ -22,9 +26,10 @@ from torch import nn
 from asl_signs import SOURCE as ASL_SIGNS_SOURCE
 from asl_signs import load_asl_signs
 from checkpoint import save_checkpoint
-from data import Clip
+from data import Clip, load_clips
+from fingerspelling import SOURCE as LETTERS_SOURCE
 from public_data import CASL_SOURCE, SOURCE, WLASL_SOURCE, load_casl, load_samples, load_wlasl
-from train import SignNet, model_inputs, pick_device, probabilities, training_batch
+from train import SignNet, macro_f1, model_inputs, pick_device, probabilities, training_batch
 
 from app.recognition.features import IDLE_LABEL  # path set up by data.py
 
@@ -44,16 +49,6 @@ def split(clips: list[Clip], rng: np.random.Generator) -> tuple[list[Clip], list
     return train, test
 
 
-def macro_f1(predicted: np.ndarray, truth: np.ndarray) -> float:
-    """Mean F1 over the classes present in `truth`."""
-    scores = []
-    for k in np.unique(truth):
-        hits = np.sum((predicted == k) & (truth == k))
-        wrong = np.sum((predicted == k) & (truth != k)) + np.sum((predicted != k) & (truth == k))
-        scores.append(2 * hits / (2 * hits + wrong) if hits else 0.0)
-    return float(np.mean(scores)) if scores else 0.0
-
-
 def evaluate(model: nn.Module, clips: list[Clip], labels: list[str], loss_fn: nn.Module,
              inputs: np.ndarray | None = None) -> dict:
     """Score held-out clips. `inputs` are their `model_inputs`, when already worked out."""
@@ -70,7 +65,7 @@ def evaluate(model: nn.Module, clips: list[Clip], labels: list[str], loss_fn: nn
 
 def pretrain(data: Path, out: Path, epochs: int, seed: int, casl: Path | None = None,
              wlasl: Path | None = None, warmup: int | None = None, asl_signs: Path | None = None,
-             per_sign: int | None = 100) -> dict:
+             per_sign: int | None = 100, letters: Path | None = None) -> dict:
     """`warmup` is how many epochs the learning rate climbs for before it starts
     to fall; left out, it is the first 30% of them. `per_sign` limits how many
     asl-signs clips of each sign are read (None for all, about 380 a sign)."""
@@ -110,6 +105,16 @@ def pretrain(data: Path, out: Path, epochs: int, seed: int, casl: Path | None = 
               f"({len({c.signer for c in asl_test})} whole signers)")
     elif asl_signs:
         print(f"no asl-signs train.csv under {asl_signs}; leaving it out")
+    letters_train = load_clips(letters / "train") if letters and (letters / "train").is_dir() else []
+    letters_test = load_clips(letters / "test") if letters_train and (letters / "test").is_dir() else []
+    if letters_train:
+        train_clips += letters_train
+        held_out["fingerspelling"] = letters_test
+        sources.append(LETTERS_SOURCE)
+        print(f"fingerspelled letters: {len(letters_train)} training clips, {len(letters_test)} held out "
+              f"({len({c.signer for c in letters_test})} whole signers)")
+    elif letters:
+        print(f"no letter clips under {letters / 'train'}; leaving them out")
     source = " + ".join(sources)
     # Same label set shape as train.py: windows split evenly between two signs are labelled idle.
     labels = sorted({c.label for c in train_clips} | {IDLE_LABEL})
@@ -150,11 +155,13 @@ def pretrain(data: Path, out: Path, epochs: int, seed: int, casl: Path | None = 
         row |= {name: evaluate(model, group, labels, loss_fn, held_out_inputs[name])
                 for name, group in held_out.items()}
         history.append(row)
-        print(f"epoch {epoch:3d}  loss {row['train']['loss']:.3f}  "
-              + "  ".join(f"{name} f1 {row[name]['f1']:.3f}" for name in held_out))
+        if epoch % 10 == 0 or epoch == epochs:  # every epoch is in the history; the screen gets every tenth
+            print(f"epoch {epoch:3d}  loss {row['train']['loss']:.3f}  train f1 {row['train']['f1']:.3f}  "
+                  + "  ".join(f"{name} loss {row[name]['loss']:.3f} f1 {row[name]['f1']:.3f}" for name in held_out),
+                  flush=True)
 
     report = {"samples": (len(clips) + len(casl_train) + len(casl_test) + len(wlasl_train) + len(wlasl_test)
-                          + len(asl_train) + len(asl_test)),
+                          + len(asl_train) + len(asl_test) + len(letters_train) + len(letters_test)),
               "labels": labels, "epochs": epochs, "warmup_epochs": warmup if warmup else 0.3 * epochs,
               "seed": seed, "source": source, "history": history}
     if "asl-now" in held_out:
@@ -171,6 +178,10 @@ def pretrain(data: Path, out: Path, epochs: int, seed: int, casl: Path | None = 
         report["asl_signs_top1"] = history[-1]["asl-signs"]["top1"]
         print(f"asl-signs held-out top-1 {report['asl_signs_top1']:.1%} on {len(held_out['asl-signs'])} clips "
               "(signers the model never saw)")
+    if "fingerspelling" in held_out:
+        report["letters_top1"] = history[-1]["fingerspelling"]["top1"]
+        print(f"fingerspelled letters held-out top-1 {report['letters_top1']:.1%} on "
+              f"{len(held_out['fingerspelling'])} clips (signers the model never saw)")
     save_checkpoint(model, labels, source, out)
     out.with_suffix(".json").write_text(json.dumps(report, indent=1))
     print(f"checkpoint: {out}\nhistory: {out.with_suffix('.json')}")
@@ -188,6 +199,8 @@ if __name__ == "__main__":
                         help="WLASL landmark parquet files (academic, non-commercial); used when present")
     parser.add_argument("--asl-signs", type=Path, default=here / "data" / "public" / "asl-signs",
                         help="Kaggle's asl-signs folder (the one holding train.csv); used when present")
+    parser.add_argument("--letters", type=Path, default=here / "data" / "public" / "fingerspelling-letters",
+                        help="letter clips from letter_clips.py (train/ and test/ inside); used when present")
     parser.add_argument("--per-sign", type=int, default=100,
                         help="asl-signs clips to read for each sign (default 100; 0 for all of them)")
     parser.add_argument("--epochs", type=int, default=30)
@@ -196,4 +209,4 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     pretrain(args.data, args.out, args.epochs, args.seed, args.casl, args.wlasl, args.warmup,
-             args.asl_signs, args.per_sign or None)
+             args.asl_signs, args.per_sign or None, args.letters)

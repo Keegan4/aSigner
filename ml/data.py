@@ -9,9 +9,11 @@ translator's window and the length of a practice attempt and of a take on
 /record. So every training input and every held-out input is cut to that
 length too, whatever the length of the clip it comes from.
 """
+import atexit
 import multiprocessing
 import os
 import sys
+import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -212,16 +214,47 @@ def worker_count() -> int:
     return os.cpu_count() or 1
 
 
-# The pool is kept between epochs: each worker holds its own copy of the clips,
-# so only an index and a seed go out per clip and one input array comes back.
+# The pool is kept between epochs, so only an index and a seed go out per clip
+# and one input array comes back. On Linux the workers are forked and share the
+# clips already in memory. Elsewhere they are spawned, and sending each one a
+# copy of the public sets (several gigabytes) runs a 16 GB machine out of
+# memory, so the frames are written once to a file every worker maps read-only.
 _pool: ProcessPoolExecutor | None = None
 _pool_for: tuple[list[Clip], int] | None = None
+_pool_file: str | None = None
 _worker_clips: list[Clip] = []
+# Each spawned worker also imports PyTorch with the training script, which
+# costs a few hundred megabytes; this many are enough to keep up with the GPU.
+MAX_SPAWNED_WORKERS = 6
 
 
 def _start_worker(clips: list[Clip]) -> None:
     global _worker_clips
     _worker_clips = clips
+
+
+def _start_mapped_worker(path: str, ends: np.ndarray, labels: list[str], signers: list[str],
+                         fps: list[float | None]) -> None:
+    global _worker_clips
+    frames = np.load(path, mmap_mode="r")
+    starts = np.concatenate([[0], ends[:-1]])
+    _worker_clips = [Clip(frames[a:b], label, signer, rate)
+                     for a, b, label, signer, rate in zip(starts, ends, labels, signers, fps)]
+
+
+def _write_frames(clips: list[Clip]) -> tuple[str, np.ndarray]:
+    """Every clip's frames, end to end, in one .npy file; and where each clip ends."""
+    ends = np.cumsum([len(c.frames) for c in clips])
+    handle, path = tempfile.mkstemp(suffix=".npy", prefix="asigner-clips-")
+    os.close(handle)
+    out = np.lib.format.open_memmap(path, mode="w+", dtype=np.float32, shape=(int(ends[-1]), clips[0].frames.shape[1]))
+    start = 0
+    for clip, end in zip(clips, ends):
+        out[start:end] = clip.frames
+        start = end
+    out.flush()
+    del out
+    return path, ends
 
 
 def _worker_sample(job: tuple[int, int]) -> tuple[np.ndarray, str]:
@@ -230,10 +263,19 @@ def _worker_sample(job: tuple[int, int]) -> tuple[np.ndarray, str]:
 
 def close_pool() -> None:
     """Stop the augmentation workers, if any are running."""
-    global _pool, _pool_for
+    global _pool, _pool_for, _pool_file
     if _pool is not None:
         _pool.shutdown(cancel_futures=True)
     _pool = _pool_for = None
+    if _pool_file is not None:
+        try:
+            os.remove(_pool_file)
+        except OSError:
+            pass
+        _pool_file = None
+
+
+atexit.register(close_pool)
 
 
 def augmented_samples(clips: list[Clip], seeds: np.ndarray, workers: int | None = None) -> list[tuple[np.ndarray, str]]:
@@ -242,20 +284,26 @@ def augmented_samples(clips: list[Clip], seeds: np.ndarray, workers: int | None 
     By default small sets are done in this process. The answer is the same for
     any number of workers.
     """
-    global _pool, _pool_for
+    global _pool, _pool_for, _pool_file
+    forked = sys.platform == "linux"
     if workers is None:
         workers = worker_count() if len(clips) >= MIN_CLIPS_FOR_WORKERS else 1
+        if not forked and not os.environ.get("AUGMENT_WORKERS"):
+            workers = min(workers, MAX_SPAWNED_WORKERS)
     workers = min(workers, len(clips))
     jobs = [(index, int(seed)) for index, seed in enumerate(seeds)]
     if workers <= 1:
         return [augmented_sample(clips, *job) for job in jobs]
     if _pool is None or _pool_for is None or _pool_for[0] is not clips or _pool_for[1] != workers:
         close_pool()
-        # On Linux, fork: the workers share the clips already in memory instead of
-        # each being sent a copy, which for the public sets is several gigabytes.
-        # They only run numpy, so the threads PyTorch has started do not matter.
-        context = multiprocessing.get_context("fork" if sys.platform == "linux" else None)
-        _pool = ProcessPoolExecutor(workers, mp_context=context, initializer=_start_worker, initargs=(clips,))
+        if forked:
+            # The workers only run numpy, so the threads PyTorch has started do not matter.
+            context = multiprocessing.get_context("fork")
+            _pool = ProcessPoolExecutor(workers, mp_context=context, initializer=_start_worker, initargs=(clips,))
+        else:
+            _pool_file, ends = _write_frames(clips)
+            _pool = ProcessPoolExecutor(workers, initializer=_start_mapped_worker, initargs=(
+                _pool_file, ends, [c.label for c in clips], [c.signer for c in clips], [c.fps for c in clips]))
         _pool_for = (clips, workers)
     return list(_pool.map(_worker_sample, jobs, chunksize=max(1, len(jobs) // (workers * 8))))
 

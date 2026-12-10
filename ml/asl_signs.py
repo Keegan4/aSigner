@@ -8,12 +8,19 @@ competition rules; read its licence terms there before using it.
 
     kaggle competitions download -c asl-signs -p data/public/asl-signs
 
-Unzip it so that train.csv sits in data/public/asl-signs/, which is under
+Unzip it so that train.csv sits in data/public/asl-signs/ (or, short of disk, unpack only the
+clips pretraining reads: `python asl_signs.py extract asl-signs.zip`), which is under
 ml/data/ and not committed. Unlike the fingerspelling samples it has movement,
 both hands and the body. What it does not have: face blendshapes or head angles
 (it has a face mesh the app does not use), so the face part stays empty. The
 signs are ASL, not SgSL: labels carry an "asl:" prefix so none of them is ever
 taken for a sign taught here.
+
+The clips are mostly portrait phone video, so in MediaPipe's 0..1 coordinates
+a hand comes out much wider than through the app's 640x480 camera. Shoulder
+width over neck height is 2.50 across these clips (10th-90th percentile 2.21 to
+2.87) and 1.31 in clips recorded with the app, so x is scaled about the middle
+by X_SCALE to match, as fingerspelling.py does for its 9:16 video.
 
 The dataset says who signed each clip, so whole signers are held out to measure
 with (load_asl_signs). Reading the files is the slow part, one small parquet
@@ -40,6 +47,8 @@ SIGNER_PREFIX = "asl-signs-"
 # and a window is half of one of these clips (data.window_frames), so this is
 # enough for a full window while bounding memory.
 MAX_FRAMES = 64
+# Measured, not derived: the app's shoulder/neck ratio (1.31) over this data's (2.50).
+X_SCALE = 0.525
 
 # Holistic's part names, where each goes in a raw frame, and how many points the app keeps.
 _PARTS = (("left_hand", LEFT_HAND, HAND_POINTS), ("right_hand", RIGHT_HAND, HAND_POINTS), ("pose", POSE, POSE_POINTS))
@@ -59,6 +68,7 @@ def sequence_to_clip(path: Path, max_frames: int = MAX_FRAMES) -> np.ndarray | N
         index = table.column(index_name).to_numpy().astype(np.int64)
         # Missing coordinates arrive as NaN whether the file stores them as NaN or as nulls.
         xyz = np.stack([table.column(c).to_numpy(zero_copy_only=False).astype(np.float32) for c in "xyz"], axis=1)
+        xyz[:, 0] = 0.5 + (xyz[:, 0] - 0.5) * X_SCALE  # to the app camera's proportions; NaN stays NaN
     except (OSError, KeyError, ValueError, TypeError):  # pyarrow's errors derive from these
         return None
     if not len(frame):
@@ -98,6 +108,31 @@ def _read_all(paths: list[Path], max_frames: int, workers: int | None) -> list[n
         return list(pool.map(_read, jobs, chunksize=max(1, len(jobs) // (workers * 16))))
 
 
+def _shuffled(rows: list[dict]) -> list[dict]:
+    """The fixed order clips are taken in when they are limited per sign."""
+    return [rows[i] for i in np.random.default_rng(0).permutation(len(rows))]
+
+
+def extract(archive: Path, folder: Path, per_sign: int = 100, spare: int = 30) -> int:
+    """Unpack train.csv and only the clips `load_sequences(folder, per_sign)` would read, plus
+    `spare` more of each sign in case some are unusable. Returns how many clips were unpacked."""
+    import io
+    import zipfile
+
+    with zipfile.ZipFile(archive) as z:
+        rows = list(csv.DictReader(io.TextIOWrapper(z.open("train.csv"), encoding="utf-8", newline="")))
+        seen, wanted = Counter(), ["train.csv"]
+        for row in _shuffled(rows):
+            seen[row["sign"]] += 1
+            if seen[row["sign"]] <= per_sign + spare:
+                wanted.append(row["path"])
+        for name in wanted:
+            done = folder / name
+            if not (done.exists() and done.stat().st_size == z.getinfo(name).file_size):
+                z.extract(name, folder)  # skips what an interrupted run already unpacked
+    return len(wanted) - 1
+
+
 def load_sequences(folder: Path, per_sign: int | None = None, max_frames: int = MAX_FRAMES,
                    workers: int | None = None) -> list[Clip]:
     """Every usable clip listed in `folder`/train.csv, or `per_sign` of each sign.
@@ -109,7 +144,7 @@ def load_sequences(folder: Path, per_sign: int | None = None, max_frames: int = 
         rows = list(csv.DictReader(file))
     spare = defaultdict(list)  # rows over the limit, tried only if a chosen file turns out unusable
     if per_sign is not None:
-        rows = [rows[i] for i in np.random.default_rng(0).permutation(len(rows))]
+        rows = _shuffled(rows)
         chosen, seen = [], Counter()
         for row in rows:
             seen[row["sign"]] += 1
@@ -152,3 +187,16 @@ def load_asl_signs(folder: Path, per_sign: int | None = None, held_out: float = 
 
 
 assert FACE - POSE == POSE_POINTS * 3
+
+
+if __name__ == "__main__":
+    import argparse
+
+    here = Path(__file__).resolve().parent
+    parser = argparse.ArgumentParser(description="Unpack only the asl-signs clips pretraining reads.")
+    parser.add_argument("command", choices=["extract"])
+    parser.add_argument("archive", type=Path, help="the downloaded asl-signs.zip")
+    parser.add_argument("--out", type=Path, default=here / "data" / "public" / "asl-signs")
+    parser.add_argument("--per-sign", type=int, default=100)
+    args = parser.parse_args()
+    print(f"unpacked {extract(args.archive, args.out, args.per_sign)} clips into {args.out}")
