@@ -57,8 +57,9 @@ services:
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS}
     ports:
-      - "80:80"
-      - "443:443"
+      # HTTP_PORT and HTTPS_PORT change the ports on this machine, if 80 or 443 are taken.
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -103,6 +104,8 @@ services:
       TS_HOSTNAME: ${TS_HOSTNAME:-asigner-train}
       TS_STATE_DIR: /var/lib/tailscale
       # Funnel serves HTTPS on 443 and forwards plain HTTP to Caddy's internal port 8080.
+      # It also forwards port 5432 to Postgres for the owner's own Tailscale devices only
+      # (not public), so takes can be pulled from wherever this runs.
       TS_SERVE_CONFIG: /config/serve.json
       # No TUN device or extra privileges needed: this container only serves, it never
       # routes traffic for the VM.

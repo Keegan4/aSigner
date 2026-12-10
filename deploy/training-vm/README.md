@@ -135,13 +135,48 @@ Copy `caddy-root.crt` to each device and add it to the trusted root certificates
 
 With a domain pointing at your home IP and ports 80 and 443 forwarded to the VM, putting that domain in `SITE_ADDRESS` gets a real certificate from Let's Encrypt instead. That opens your network to the internet, which the tunnel avoids.
 
-## Running it on a Windows PC instead of a VM
+## Running it on a Windows PC with Docker Desktop (simplest)
 
-The same stack runs under Docker Engine inside WSL 2. Set up once: install WSL with Ubuntu (`wsl --install -d Ubuntu-22.04`), turn on systemd (`[boot] systemd=true` in `/etc/wsl.conf`, then `wsl --shutdown`), install Docker in Ubuntu as in step 2, and do step 3 with `SITE_ADDRESS=localhost` (set `POSTGRES_PORT` if Ubuntu already runs its own Postgres).
+For an always-on Windows PC, such as a friend's. The site comes back by itself after a restart, and the link stays the same.
+
+**The owner, once:** set up Tailscale as in T above (steps 1–4) and send the auth key to whoever runs the PC, privately. Install Tailscale on your own PC too and sign in to the same account, so you can pull takes later.
+
+**On the PC, once:**
+
+```powershell
+winget install -e --id Git.Git
+winget install -e --id Docker.DockerDesktop
+```
+
+Restart, open Docker Desktop, accept its terms and wait for "Engine running". Then:
+
+```powershell
+git clone https://github.com/Keegan4/aSigner.git asigner
+cd asigner\deploy\training-vm
+.\setup-on-windows.cmd
+```
+
+`setup-on-windows` checks Docker, writes `.env` with new random passwords (it asks only for the Tailscale auth key, without showing it), picks free ports if 80, 443 or 5432 are taken, builds and starts everything with the Funnel link, offers to stop the PC sleeping while plugged in, and prints the link, the access code and a database address. Send those to the owner privately. The first build takes 5–15 minutes.
+
+**The owner, after that:** in the Tailscale admin console, disable key expiry for `asigner-train` (step 6 of T).
+
+**On the PC, after new code is merged:**
+
+```powershell
+cd asigner\deploy\training-vm
+git pull
+.\setup-on-windows.cmd
+```
+
+It keeps `.env` and rebuilds with the new code. Nothing needs to be run after a restart: Docker Desktop starts when Windows signs in (Settings → General → "Start Docker Desktop when you sign in", on by default), and the containers start with it. The PC must be on, awake and signed in; if Windows Update restarts it to the sign-in screen, the site is down until someone signs in. `.\start-on-windows.cmd` shows the link again, and `.\start-on-windows.ps1 -StopTunnel` takes it offline.
+
+## Running it on a Windows PC with Docker inside WSL
+
+The same stack runs under Docker Engine inside WSL 2, without Docker Desktop. Set up once: install WSL with Ubuntu (`wsl --install -d Ubuntu-22.04`), turn on systemd (`[boot] systemd=true` in `/etc/wsl.conf`, then `wsl --shutdown`), install Docker in Ubuntu as in step 2, and do step 3 with `SITE_ADDRESS=localhost` (set `POSTGRES_PORT` if Ubuntu already runs its own Postgres).
 
 For a permanent link, also set up Tailscale Funnel (T above): put `TS_AUTHKEY` in `.env`, run `start-on-windows.ps1` once, then disable key expiry for the machine.
 
-After every restart, double-click **`start-on-windows.cmd`** in this folder (or a desktop shortcut to it). It keeps WSL running in the background (WSL otherwise stops when idle, and the containers with it), waits for `https://localhost/train`, starts the public link, and prints the link and the access code, with the link copied to the clipboard. The public link is Tailscale Funnel once it is set up (a key in `TS_AUTHKEY`, or a funnel container from an earlier start), and the quick tunnel otherwise. From PowerShell:
+(`setup-on-windows.ps1` is for Docker Desktop and does not apply here.) After every restart, double-click **`start-on-windows.cmd`** in this folder (or a desktop shortcut to it). It keeps WSL running in the background (WSL otherwise stops when idle, and the containers with it), waits for `https://localhost/train`, starts the public link, and prints the link and the access code, with the link copied to the clipboard. The public link is Tailscale Funnel once it is set up (a key in `TS_AUTHKEY`, or a funnel container from an earlier start), and the quick tunnel otherwise. From PowerShell:
 
 ```powershell
 .\start-on-windows.ps1               # start and show the link
@@ -154,7 +189,16 @@ The site only runs while the PC is on and awake. The Funnel link stays the same 
 
 ## 5. Pull the data for training
 
-On your own machine, with the ML environment from the main README:
+**With Tailscale Funnel**, the funnel container also forwards Postgres to your own Tailscale devices (never to the public link). With Tailscale running on your PC and signed in to the same account, no SSH is needed:
+
+```bash
+cd ml
+.venv/Scripts/python pull_samples.py --db postgresql://asigner:<POSTGRES_PASSWORD>@asigner-train:5432/asigner
+```
+
+If `asigner-train` does not resolve, use the machine's `100.x.y.z` address from the Tailscale admin console.
+
+**Otherwise**, through SSH. On your own machine, with the ML environment from the main README:
 
 ```bash
 ssh -N -L 5433:localhost:5432 you@the-vm

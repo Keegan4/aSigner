@@ -1,24 +1,28 @@
 <#
 .SYNOPSIS
-  Starts the training site on a Windows PC (Docker Engine inside WSL) and shows the link to share.
+  Starts the training site on a Windows PC and shows the link to share.
 
 .DESCRIPTION
-  For running this folder's Docker stack on Windows instead of a VM. Run it after every restart,
-  or double-click start-on-windows.cmd next to it. It:
-    1. starts WSL in the background and keeps it running (WSL otherwise stops when idle,
-       taking the containers with it),
-    2. waits until https://localhost/train answers,
+  For running this folder's Docker stack on Windows instead of a VM, with either Docker Desktop
+  or Docker Engine inside WSL. With Docker Desktop the site comes back by itself after a restart
+  and this only shows the link; with Docker inside WSL, run it after every restart (or
+  double-click start-on-windows.cmd next to it). It:
+    1. with Docker Desktop: starts it if it is not running. With Docker inside WSL: starts WSL
+       in the background and keeps it running (WSL otherwise stops when idle, taking the
+       containers with it),
+    2. waits until https://localhost/train answers (on HTTPS_PORT from .env, if set),
     3. starts the public link, unless -NoTunnel:
          - Tailscale Funnel when it is set up (TS_AUTHKEY in .env, or the funnel container
            already exists): a permanent https://<name>.<tailnet>.ts.net link,
          - otherwise the quick tunnel: a trycloudflare.com link that changes on every start,
     4. prints the link and the access code, and copies the link to the clipboard.
 
-  Setup comes first: WSL with Ubuntu, Docker Engine inside it, .env filled in, and one
-  "docker compose up -d --build" (see README.md).
+  Setup comes first. Docker Desktop: setup-on-windows.ps1 does it. Docker inside WSL: WSL with
+  Ubuntu, Docker Engine inside it, .env filled in, and one "docker compose up -d --build"
+  (see README.md).
 
 .PARAMETER Distro
-  The WSL distribution that has Docker. Default: Ubuntu-22.04.
+  The WSL distribution that has Docker, when Docker Desktop is not installed. Default: Ubuntu-22.04.
 
 .PARAMETER NoTunnel
   Do not start a public link; only this PC can reach the site.
@@ -42,9 +46,25 @@ $ErrorActionPreference = "Continue"
 $Here = $PSScriptRoot
 $EnvFile = Join-Path $Here ".env"
 
+# Docker Desktop puts docker.exe on the Windows PATH; Docker Engine inside WSL does not.
+$UseWsl = -not (Get-Command docker -ErrorAction SilentlyContinue)
+
+function Docker([string[]]$Arguments) {
+    if ($UseWsl) {
+        # Inside WSL, as root so the docker group does not matter.
+        & wsl.exe -d $Distro --cd $Here -u root -- docker @Arguments
+    } else {
+        & docker @Arguments
+    }
+}
+
 function Compose([string[]]$Arguments) {
-    # Runs "docker compose" in this folder inside WSL, as root so the docker group does not matter.
-    & wsl.exe -d $Distro --cd $Here -u root -- docker compose @Arguments
+    # Runs "docker compose" with this folder's docker-compose.yml and .env.
+    if ($UseWsl) {
+        Docker (@("compose") + $Arguments)
+    } else {
+        Docker (@("compose", "-f", (Join-Path $Here "docker-compose.yml")) + $Arguments)
+    }
 }
 
 function Read-EnvValue([string]$Name) {
@@ -70,28 +90,46 @@ if (-not (Test-Path $EnvFile)) {
 
 if ($StopTunnel) {
     Compose @("--profile", "quick-tunnel", "--profile", "funnel", "stop", "quick-tunnel", "funnel") 2>$null | Out-Null
-    Write-Host "Public link is offline. The site still runs at https://localhost/train" -ForegroundColor Yellow
+    Write-Host "Public link is offline. The site still runs on this PC." -ForegroundColor Yellow
     exit 0
 }
 
-# 1. Keep WSL running. One hidden "sleep infinity" is enough; do not start a second.
-$keeper = Get-CimInstance Win32_Process -Filter "name='wsl.exe'" |
-    Where-Object { $_.CommandLine -match "sleep infinity" -and $_.CommandLine -match [regex]::Escape($Distro) }
-if ($keeper) {
-    Write-Host "WSL is already being kept running."
+# 1. Get Docker running.
+if ($UseWsl) {
+    # Keep WSL running. One hidden "sleep infinity" is enough; do not start a second.
+    $keeper = Get-CimInstance Win32_Process -Filter "name='wsl.exe'" |
+        Where-Object { $_.CommandLine -match "sleep infinity" -and $_.CommandLine -match [regex]::Escape($Distro) }
+    if ($keeper) {
+        Write-Host "WSL is already being kept running."
+    } else {
+        Write-Host "Starting WSL ($Distro) in the background..."
+        Start-Process wsl.exe -ArgumentList "-d", $Distro, "-u", "root", "--exec", "sleep", "infinity" -WindowStyle Hidden
+    }
 } else {
-    Write-Host "Starting WSL ($Distro) in the background..."
-    Start-Process wsl.exe -ArgumentList "-d", $Distro, "-u", "root", "--exec", "sleep", "infinity" -WindowStyle Hidden
+    & docker info *> $null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Starting Docker Desktop..."
+        $desktop = Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"
+        if (Test-Path $desktop) { Start-Process $desktop }
+        for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Seconds 3
+            & docker info *> $null
+            if ($LASTEXITCODE -eq 0) { break }
+        }
+        if ($LASTEXITCODE -ne 0) { throw "Docker Desktop did not start. Open it and run this again." }
+    }
 }
 
-# 2. Wait for the site.
-Write-Host "Waiting for https://localhost/train ..."
-if (-not (Wait-ForPage "https://localhost/train" 60 -Insecure)) {
+# 2. Wait for the site. Its containers start with Docker.
+$httpsPort = Read-EnvValue "HTTPS_PORT"
+$local = if ($httpsPort -and $httpsPort -ne "443") { "https://localhost:$httpsPort" } else { "https://localhost" }
+Write-Host "Waiting for $local/train ..."
+if (-not (Wait-ForPage "$local/train" 60 -Insecure)) {
     Write-Host "The site did not come up. Containers:" -ForegroundColor Red
     Compose @("--profile", "quick-tunnel", "--profile", "funnel", "ps", "-a")
-    throw "Check the containers above; 'docker compose logs server' inside WSL shows server errors."
+    throw "Check the containers above; 'docker compose logs server' shows server errors."
 }
-Write-Host "Site is up: https://localhost/train" -ForegroundColor Green
+Write-Host "Site is up: $local/train" -ForegroundColor Green
 
 $code = Read-EnvValue "TRAINING_ACCESS_CODE"
 
@@ -130,7 +168,7 @@ if ($useFunnel) {
         throw "Tailscale is not logged in. Put a fresh auth key in TS_AUTHKEY in .env and run this again (README.md, 'Tailscale Funnel')."
     }
     if (-not $link) {
-        throw "Tailscale did not come up. Inside WSL: docker compose logs funnel"
+        throw "Tailscale did not come up. See: docker compose logs funnel"
     }
 
     # The first start fetches a certificate for the name, which can take a minute.
@@ -156,8 +194,8 @@ Write-Host "Starting the quick tunnel..."
 Compose @("--profile", "quick-tunnel", "up", "-d", "quick-tunnel") 2>$null | Out-Null
 # The container's log keeps links from earlier starts, so read only since its latest start.
 $id = (Compose @("ps", "-q", "quick-tunnel") | Select-Object -First 1)
-if (-not $id) { throw "The quick-tunnel container is not running. Inside WSL: docker compose --profile quick-tunnel up -d" }
-$since = (& wsl.exe -d $Distro -u root -- docker inspect -f "{{.State.StartedAt}}" $id.Trim()) | Select-Object -First 1
+if (-not $id) { throw "The quick-tunnel container is not running. Try: docker compose --profile quick-tunnel up -d" }
+$since = (Docker @("inspect", "-f", "{{.State.StartedAt}}", $id.Trim())) | Select-Object -First 1
 $link = $null
 for ($i = 0; $i -lt 45; $i++) {
     $log = (Compose @("logs", "--no-log-prefix", "--since", $since.Trim(), "quick-tunnel") 2>&1) -join "`n"
@@ -169,7 +207,7 @@ for ($i = 0; $i -lt 45; $i++) {
     Start-Sleep -Seconds 2
 }
 if (-not $link) {
-    throw "The quick tunnel did not report a link. Inside WSL: docker compose logs quick-tunnel"
+    throw "The quick tunnel did not report a link. See: docker compose logs quick-tunnel"
 }
 
 # Cloudflare can take a few seconds before a new link answers.
