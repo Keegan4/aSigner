@@ -8,7 +8,10 @@
     1. starts WSL in the background and keeps it running (WSL otherwise stops when idle,
        taking the containers with it),
     2. waits until https://localhost/train answers,
-    3. starts the quick tunnel (unless -NoTunnel) and waits for its trycloudflare.com link,
+    3. starts the public link, unless -NoTunnel:
+         - Tailscale Funnel when it is set up (TS_AUTHKEY in .env, or the funnel container
+           already exists): a permanent https://<name>.<tailnet>.ts.net link,
+         - otherwise the quick tunnel: a trycloudflare.com link that changes on every start,
     4. prints the link and the access code, and copies the link to the clipboard.
 
   Setup comes first: WSL with Ubuntu, Docker Engine inside it, .env filled in, and one
@@ -18,14 +21,18 @@
   The WSL distribution that has Docker. Default: Ubuntu-22.04.
 
 .PARAMETER NoTunnel
-  Do not start the quick tunnel; only this PC can reach the site.
+  Do not start a public link; only this PC can reach the site.
+
+.PARAMETER QuickTunnel
+  Use the quick tunnel even when Tailscale Funnel is set up.
 
 .PARAMETER StopTunnel
-  Take the public link offline and exit. The site keeps running on this PC.
+  Take the public link (Funnel or quick tunnel) offline and exit. The site keeps running on this PC.
 #>
 param(
     [string]$Distro = "Ubuntu-22.04",
     [switch]$NoTunnel,
+    [switch]$QuickTunnel,
     [switch]$StopTunnel
 )
 
@@ -33,18 +40,36 @@ param(
 # progress lines) would then abort the script. Failures are checked explicitly instead.
 $ErrorActionPreference = "Continue"
 $Here = $PSScriptRoot
+$EnvFile = Join-Path $Here ".env"
 
 function Compose([string[]]$Arguments) {
     # Runs "docker compose" in this folder inside WSL, as root so the docker group does not matter.
     & wsl.exe -d $Distro --cd $Here -u root -- docker compose @Arguments
 }
 
-if (-not (Test-Path (Join-Path $Here ".env"))) {
+function Read-EnvValue([string]$Name) {
+    $line = Get-Content $EnvFile | Where-Object { $_ -match "^$Name=" } | Select-Object -First 1
+    if ($line) { return ($line -replace "^$Name=", "").Trim() }
+    return ""
+}
+
+function Wait-ForPage([string]$Url, [int]$Tries, [switch]$Insecure) {
+    # curl.exe ships with Windows. -k only for Caddy's self-signed certificate on localhost.
+    $flags = if ($Insecure) { "-sk" } else { "-s" }
+    for ($i = 0; $i -lt $Tries; $i++) {
+        $status = & curl.exe $flags -o NUL -w "%{http_code}" --max-time 8 $Url 2>$null
+        if ($status -eq "200") { return $true }
+        Start-Sleep -Seconds 3
+    }
+    return $false
+}
+
+if (-not (Test-Path $EnvFile)) {
     throw "No .env in $Here. Copy .env.example to .env and fill it in first (see README.md)."
 }
 
 if ($StopTunnel) {
-    Compose @("--profile", "quick-tunnel", "stop", "quick-tunnel") | Out-Null
+    Compose @("--profile", "quick-tunnel", "--profile", "funnel", "stop", "quick-tunnel", "funnel") 2>$null | Out-Null
     Write-Host "Public link is offline. The site still runs at https://localhost/train" -ForegroundColor Yellow
     exit 0
 }
@@ -59,29 +84,74 @@ if ($keeper) {
     Start-Process wsl.exe -ArgumentList "-d", $Distro, "-u", "root", "--exec", "sleep", "infinity" -WindowStyle Hidden
 }
 
-# 2. Wait for the site. curl.exe ships with Windows; -k because Caddy's certificate is self-signed.
+# 2. Wait for the site.
 Write-Host "Waiting for https://localhost/train ..."
-$up = $false
-for ($i = 0; $i -lt 60; $i++) {
-    $code = & curl.exe -sk -o NUL -w "%{http_code}" --max-time 5 https://localhost/train 2>$null
-    if ($code -eq "200") { $up = $true; break }
-    Start-Sleep -Seconds 3
-}
-if (-not $up) {
+if (-not (Wait-ForPage "https://localhost/train" 60 -Insecure)) {
     Write-Host "The site did not come up. Containers:" -ForegroundColor Red
-    Compose @("--profile", "quick-tunnel", "ps", "-a")
+    Compose @("--profile", "quick-tunnel", "--profile", "funnel", "ps", "-a")
     throw "Check the containers above; 'docker compose logs server' inside WSL shows server errors."
 }
 Write-Host "Site is up: https://localhost/train" -ForegroundColor Green
 
-$code = (Get-Content (Join-Path $Here ".env") | Where-Object { $_ -match "^TRAINING_ACCESS_CODE=" }) -replace "^TRAINING_ACCESS_CODE=", ""
+$code = Read-EnvValue "TRAINING_ACCESS_CODE"
 
 if ($NoTunnel) {
     Write-Host "Access code: $code"
     exit 0
 }
 
-# 3. Start the quick tunnel (a no-op if it is already running) and wait for its link.
+# 3. Pick the public link. Funnel once it has been set up: an auth key in .env, or a funnel
+# container from an earlier start (its login is kept, so the key may since have been blanked).
+$funnelExists = [bool](Compose @("--profile", "funnel", "ps", "-a", "-q", "funnel") 2>$null | Select-Object -First 1)
+$useFunnel = (-not $QuickTunnel) -and ((Read-EnvValue "TS_AUTHKEY") -or $funnelExists)
+
+if ($useFunnel) {
+    Write-Host "Starting Tailscale Funnel..."
+    # Only one public link at a time.
+    Compose @("--profile", "quick-tunnel", "stop", "quick-tunnel") 2>$null | Out-Null
+    Compose @("--profile", "funnel", "up", "-d", "funnel") 2>$null | Out-Null
+
+    $link = $null
+    $state = $null
+    for ($i = 0; $i -lt 30; $i++) {
+        $json = (Compose @("exec", "-T", "funnel", "tailscale", "status", "--json") 2>$null) -join "`n"
+        try { $status = $json | ConvertFrom-Json } catch { $status = $null }
+        if ($status) {
+            $state = $status.BackendState
+            if ($state -eq "Running" -and $status.Self.DNSName) {
+                $link = "https://" + $status.Self.DNSName.TrimEnd(".")
+                break
+            }
+            if ($state -eq "NeedsLogin") { break }
+        }
+        Start-Sleep -Seconds 2
+    }
+    if ($state -eq "NeedsLogin") {
+        throw "Tailscale is not logged in. Put a fresh auth key in TS_AUTHKEY in .env and run this again (README.md, 'Tailscale Funnel')."
+    }
+    if (-not $link) {
+        throw "Tailscale did not come up. Inside WSL: docker compose logs funnel"
+    }
+
+    # The first start fetches a certificate for the name, which can take a minute.
+    Write-Host "Waiting for $link/train ..."
+    if (-not (Wait-ForPage "$link/train" 40)) {
+        Write-Host "The link does not answer yet. Funnel settings:" -ForegroundColor Yellow
+        Compose @("exec", "-T", "funnel", "tailscale", "funnel", "status")
+        throw "Check that HTTPS and Funnel are allowed for your tailnet (README.md, 'Tailscale Funnel'), then: docker compose logs funnel"
+    }
+
+    Set-Clipboard -Value "$link"
+    Write-Host ""
+    Write-Host "Share this (it stays the same after restarts):" -ForegroundColor Green
+    Write-Host "  Link:        $link   (copied to the clipboard)"
+    Write-Host "  Access code: $code"
+    Write-Host ""
+    Write-Host "To take it offline:  .\start-on-windows.ps1 -StopTunnel"
+    exit 0
+}
+
+# Quick tunnel (a no-op if it is already running); wait for its link.
 Write-Host "Starting the quick tunnel..."
 Compose @("--profile", "quick-tunnel", "up", "-d", "quick-tunnel") 2>$null | Out-Null
 # The container's log keeps links from earlier starts, so read only since its latest start.
@@ -103,11 +173,7 @@ if (-not $link) {
 }
 
 # Cloudflare can take a few seconds before a new link answers.
-for ($i = 0; $i -lt 15; $i++) {
-    $status = & curl.exe -s -o NUL -w "%{http_code}" --max-time 8 "$link/train" 2>$null
-    if ($status -eq "200") { break }
-    Start-Sleep -Seconds 2
-}
+Wait-ForPage "$link/train" 10 | Out-Null
 
 Set-Clipboard -Value "$link"
 Write-Host ""
@@ -115,5 +181,6 @@ Write-Host "Share this with your friend:" -ForegroundColor Green
 Write-Host "  Link:        $link   (copied to the clipboard)"
 Write-Host "  Access code: $code"
 Write-Host ""
-Write-Host "The link changes whenever the tunnel restarts. To take it offline:"
+Write-Host "The link changes whenever the tunnel restarts. For one that does not, set up"
+Write-Host "Tailscale Funnel (README.md). To take it offline:"
 Write-Host "  .\start-on-windows.ps1 -StopTunnel"

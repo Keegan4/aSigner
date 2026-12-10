@@ -8,7 +8,7 @@ Signs people add go in `training_signs` (name and an optional "how it is made" n
 
 ```
 Contributor's browser ──HTTPS──▶ Caddy ─▶ web (/train)
-   (or via Cloudflare)              └──▶ server (/api) ─▶ Postgres
+(or via Tailscale/Cloudflare)       └──▶ server (/api) ─▶ Postgres
                                                            ▲
 Your PC / GPU machine ──SSH tunnel─────────────────────────┘  pull_samples.py, deploy/trainer
 ```
@@ -53,13 +53,45 @@ If the VM already runs a Postgres on port 5432, set `POSTGRES_PORT` in `.env` to
 
 Browsers only give a page the camera over HTTPS with a certificate they trust, so how people reach the VM decides how much setup they need. Pick one.
 
-| | Who can reach it | Certificate | What it takes |
+| | Who can reach it | Link | What it takes |
 |---|---|---|---|
-| **A. Cloudflare tunnel, own account** (recommended) | Anyone, anywhere | Real, nothing to install | Free Cloudflare account and a domain on it |
-| B. Quick tunnel | Anyone with the link | Real | Nothing; the link changes on every restart |
-| C. The VM's address | Your network only | Self-signed | Each device trusts `caddy-root.crt` once |
+| **T. Tailscale Funnel** (recommended) | Anyone, anywhere | Permanent, `https://asigner-train.<tailnet>.ts.net` | Free Tailscale account; no domain |
+| A. Cloudflare tunnel, own account | Anyone, anywhere | Permanent, on your own domain | Free Cloudflare account and a domain on it |
+| B. Quick tunnel | Anyone with the link | Changes on every restart | Nothing |
+| C. The VM's address | Your network only | Fixed, self-signed certificate | Each device trusts `caddy-root.crt` once |
 
-Tunnels connect out from the VM, so no ports are opened on your router. They send plain HTTP to Caddy's port 8080 inside Docker's network, which is not published on the VM. Traffic passes through Cloudflare: landmark numbers and labels, never video.
+T, A and B give a real certificate, so contributors install nothing. They connect out from the VM, so no ports are opened on your router, and send plain HTTP to Caddy's port 8080 inside Docker's network, which is not published on the VM. Traffic passes through Tailscale or Cloudflare: landmark numbers and labels, never video.
+
+### T. Tailscale Funnel (permanent link, no domain)
+
+Funnel gives the page a fixed public address under `ts.net`, with a certificate Tailscale arranges. Visitors do not need Tailscale; only the VM joins your tailnet.
+
+1. Sign up at [login.tailscale.com](https://login.tailscale.com) (the free Personal plan is enough).
+2. In the admin console, **DNS**: check that **MagicDNS** is on and turn on **HTTPS Certificates**. The tailnet name shown there (for example `tail1a2b3c.ts.net`) is the end of your link; **Rename tailnet** lets you pick a friendlier one, once, before you share the link.
+3. **Access controls**: check that the policy lets members use Funnel. New tailnets have this already; if your policy has no `"funnel"` entry, add:
+
+   ```json
+   "nodeAttrs": [{ "target": ["autogroup:member"], "attr": ["funnel"] }]
+   ```
+
+4. **Settings → Keys → Generate auth key**. Leave it not reusable and not ephemeral. Copy it.
+5. On the VM (or in WSL):
+
+   ```bash
+   nano .env    # TS_AUTHKEY=<the key>; TS_HOSTNAME is the first part of the link
+   docker compose --profile funnel up -d
+   docker compose exec funnel tailscale funnel status
+   ```
+
+   The last command prints the link, `https://asigner-train.<tailnet>.ts.net`. The first visit can take up to a minute while the certificate is issued.
+6. In the admin console, **Machines**, open `asigner-train`'s **…** menu and choose **Disable key expiry**. Otherwise the machine is logged out after 180 days and the link stops working until you log it in again.
+7. Send the link and the access code to contributors.
+
+The login is kept in the `tailscale` Docker volume, so the link survives restarts and `TS_AUTHKEY` is needed only once (you can blank it after the first start). To take the link offline: `docker compose --profile funnel stop funnel`. To bring it back: `docker compose --profile funnel up -d funnel`. On Windows, `start-on-windows.ps1` does both (below).
+
+If `docker compose logs funnel` shows the login failing, the key was used or has expired (keys last 90 days at most): make a new one, put it in `.env`, and `docker compose --profile funnel up -d --force-recreate funnel`. If you later delete the `tailscale` volume, the machine is logged out: remove the old `asigner-train` from **Machines** first, or the new one gets `asigner-train-1` and a different link.
+
+Funnel has a bandwidth limit that is far above what landmark takes need.
 
 ### A. Cloudflare tunnel with a free account (fixed address)
 
@@ -107,15 +139,18 @@ With a domain pointing at your home IP and ports 80 and 443 forwarded to the VM,
 
 The same stack runs under Docker Engine inside WSL 2. Set up once: install WSL with Ubuntu (`wsl --install -d Ubuntu-22.04`), turn on systemd (`[boot] systemd=true` in `/etc/wsl.conf`, then `wsl --shutdown`), install Docker in Ubuntu as in step 2, and do step 3 with `SITE_ADDRESS=localhost` (set `POSTGRES_PORT` if Ubuntu already runs its own Postgres).
 
-After every restart, double-click **`start-on-windows.cmd`** in this folder (or a desktop shortcut to it). It keeps WSL running in the background (WSL otherwise stops when idle, and the containers with it), waits for `https://localhost/train`, starts the quick tunnel, and prints the link and the access code, with the link copied to the clipboard. From PowerShell:
+For a permanent link, also set up Tailscale Funnel (T above): put `TS_AUTHKEY` in `.env`, run `start-on-windows.ps1` once, then disable key expiry for the machine.
+
+After every restart, double-click **`start-on-windows.cmd`** in this folder (or a desktop shortcut to it). It keeps WSL running in the background (WSL otherwise stops when idle, and the containers with it), waits for `https://localhost/train`, starts the public link, and prints the link and the access code, with the link copied to the clipboard. The public link is Tailscale Funnel once it is set up (a key in `TS_AUTHKEY`, or a funnel container from an earlier start), and the quick tunnel otherwise. From PowerShell:
 
 ```powershell
-.\start-on-windows.ps1              # start and show the link
-.\start-on-windows.ps1 -NoTunnel    # this PC only
-.\start-on-windows.ps1 -StopTunnel  # take the public link offline
+.\start-on-windows.ps1               # start and show the link
+.\start-on-windows.ps1 -QuickTunnel  # a trycloudflare.com link even when Funnel is set up
+.\start-on-windows.ps1 -NoTunnel     # this PC only
+.\start-on-windows.ps1 -StopTunnel   # take the public link offline
 ```
 
-The site only runs while the PC is on and awake, and the quick-tunnel link changes after each restart.
+The site only runs while the PC is on and awake. The Funnel link stays the same across restarts (visitors get an error while the PC is off); the quick-tunnel link changes after each one.
 
 ## 5. Pull the data for training
 
@@ -150,7 +185,7 @@ SELECT id, label, frame_count, fps, contributor, frames FROM training_samples;
 
 ## Looking after it
 
-- Update after new code is merged: `git pull && docker compose up -d --build` (add `--profile tunnel` if you use it).
+- Update after new code is merged: `git pull && docker compose up -d --build` (add `--profile funnel` or `--profile tunnel` if you use one).
 - Back up: `docker compose exec postgres pg_dump -U asigner asigner > backup.sql`
 - Delete a bad take: `docker compose exec postgres psql -U asigner -c "DELETE FROM training_samples WHERE id = 123"`
 - Remove a sign someone added by mistake: on the page, while it has no takes, or with `DELETE FROM training_signs WHERE label = 'TYPO'` (and its takes, if any, from `training_samples`).

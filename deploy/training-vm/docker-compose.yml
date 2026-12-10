@@ -7,6 +7,7 @@
 # Optional, to reach it from anywhere through Cloudflare (README.md, "Cloudflare tunnel"):
 #   docker compose --profile tunnel up -d         # your Cloudflare account and hostname
 #   docker compose --profile quick-tunnel up -d   # no account; a random trycloudflare.com link
+#   docker compose --profile funnel up -d         # Tailscale Funnel: a fixed ts.net link, no domain
 name: asigner-training
 
 services:
@@ -89,7 +90,31 @@ services:
     depends_on:
       - caddy
 
+  # A permanent https://<TS_HOSTNAME>.<your tailnet>.ts.net link through Tailscale Funnel,
+  # with no domain to buy (README.md, "Tailscale Funnel"). Visitors need no Tailscale.
+  funnel:
+    image: tailscale/tailscale:v1.104.7
+    profiles: [funnel]
+    restart: unless-stopped
+    hostname: ${TS_HOSTNAME:-asigner-train}
+    environment:
+      # Only needed for the first start; the login is then kept in the tailscale volume.
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${TS_HOSTNAME:-asigner-train}
+      TS_STATE_DIR: /var/lib/tailscale
+      # Funnel serves HTTPS on 443 and forwards plain HTTP to Caddy's internal port 8080.
+      TS_SERVE_CONFIG: /config/serve.json
+      # No TUN device or extra privileges needed: this container only serves, it never
+      # routes traffic for the VM.
+      TS_USERSPACE: "true"
+    volumes:
+      - tailscale:/var/lib/tailscale
+      - ./tailscale-serve.json:/config/serve.json:ro
+    depends_on:
+      - caddy
+
 volumes:
   pgdata:
   caddy_data:
   caddy_config:
+  tailscale:
