@@ -133,8 +133,24 @@ def pretrain(data: Path, out: Path, epochs: int, seed: int, casl: Path | None = 
 
     # Held-out clips are not augmented, so their inputs are the same every epoch.
     held_out_inputs = {name: model_inputs(group) for name, group in held_out.items()}
-    history = []
-    for epoch in range(1, epochs + 1):
+    history, first = [], 1
+    # Everything needed to carry on is saved after every epoch, so a run cut short
+    # (a crash, or Windows restarting for an update) picks up where it stopped when
+    # the same command is run again. It is only used for the same labels, length and seed.
+    resume = out.with_name(out.stem + ".resume.pt")
+    fingerprint = {"labels": labels, "epochs": epochs, "seed": seed, "clips": len(train_clips)}
+    if resume.is_file():
+        state = torch.load(resume, map_location="cpu", weights_only=False)
+        if state["fingerprint"] == fingerprint:
+            model.load_state_dict(state["model"])
+            optimiser.load_state_dict(state["optimiser"])
+            schedule.load_state_dict(state["schedule"])
+            rng.bit_generator.state = state["rng"]
+            history, first = state["history"], state["epoch"] + 1
+            print(f"resuming after epoch {state['epoch']} from {resume}")
+        else:
+            print(f"ignoring {resume}: it is from a run with other data or settings")
+    for epoch in range(first, epochs + 1):
         # The epoch's inputs stay in main memory and go to the device a batch at
         # a time: with asl-signs they are too big to sit on a small GPU whole.
         x_all, y_all = training_batch(train_clips, labels, rng)
@@ -159,6 +175,10 @@ def pretrain(data: Path, out: Path, epochs: int, seed: int, casl: Path | None = 
             print(f"epoch {epoch:3d}  loss {row['train']['loss']:.3f}  train f1 {row['train']['f1']:.3f}  "
                   + "  ".join(f"{name} loss {row[name]['loss']:.3f} f1 {row[name]['f1']:.3f}" for name in held_out),
                   flush=True)
+        torch.save({"fingerprint": fingerprint, "epoch": epoch, "model": model.state_dict(),
+                    "optimiser": optimiser.state_dict(), "schedule": schedule.state_dict(),
+                    "rng": rng.bit_generator.state, "history": history}, resume.with_suffix(".part"))
+        resume.with_suffix(".part").replace(resume)  # never leaves half a file behind
 
     report = {"samples": (len(clips) + len(casl_train) + len(casl_test) + len(wlasl_train) + len(wlasl_test)
                           + len(asl_train) + len(asl_test) + len(letters_train) + len(letters_test)),
@@ -184,6 +204,7 @@ def pretrain(data: Path, out: Path, epochs: int, seed: int, casl: Path | None = 
               f"{len(held_out['fingerspelling'])} clips (signers the model never saw)")
     save_checkpoint(model, labels, source, out)
     out.with_suffix(".json").write_text(json.dumps(report, indent=1))
+    resume.unlink(missing_ok=True)
     print(f"checkpoint: {out}\nhistory: {out.with_suffix('.json')}")
     return report
 

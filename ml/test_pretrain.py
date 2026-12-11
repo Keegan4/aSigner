@@ -142,6 +142,38 @@ def test_pretrain_with_casl_records_both_sources_and_every_epoch(tmp_path):
     assert json.loads((tmp_path / "pretrained.json").read_text())["history"] == report["history"]
 
 
+def test_a_run_cut_short_resumes_where_it_stopped(tmp_path, monkeypatch, capsys):
+    import pretrain as module
+
+    write_samples(tmp_path / "public")
+    whole = pretrain(tmp_path / "public", tmp_path / "whole.pt", epochs=4, seed=0)
+
+    evaluate, calls = module.evaluate, []
+
+    def stop_in_epoch_three(*args, **kwargs):  # held-out scoring runs once per epoch here
+        calls.append(1)
+        if len(calls) == 3:
+            raise KeyboardInterrupt  # as if the machine went down
+        return evaluate(*args, **kwargs)
+
+    monkeypatch.setattr(module, "evaluate", stop_in_epoch_three)
+    with pytest.raises(KeyboardInterrupt):
+        pretrain(tmp_path / "public", tmp_path / "cut.pt", epochs=4, seed=0)
+    assert (tmp_path / "cut.resume.pt").is_file() and not (tmp_path / "cut.pt").exists()
+    monkeypatch.setattr(module, "evaluate", evaluate)
+
+    resumed = pretrain(tmp_path / "public", tmp_path / "cut.pt", epochs=4, seed=0)
+    assert "resuming after epoch 2" in capsys.readouterr().out
+    assert [row["epoch"] for row in resumed["history"]] == [1, 2, 3, 4]
+    assert resumed["history"][-1]["train"]["loss"] == pytest.approx(whole["history"][-1]["train"]["loss"], rel=0.05)
+    assert not (tmp_path / "cut.resume.pt").exists()  # finished: nothing left to resume
+
+    # A saved state from a different run is not picked up.
+    torch.save({"fingerprint": {"epochs": 99}}, tmp_path / "other.resume.pt")
+    assert len(pretrain(tmp_path / "public", tmp_path / "other.pt", epochs=2, seed=0)["history"]) == 2
+    assert "ignoring" in capsys.readouterr().out
+
+
 def test_warmup_is_a_number_of_epochs_inside_the_run(tmp_path):
     write_samples(tmp_path / "public")
     report = pretrain(tmp_path / "public", tmp_path / "pretrained.pt", epochs=4, seed=0, warmup=2)
