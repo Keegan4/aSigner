@@ -42,13 +42,13 @@ export function Meter({
       aria-valuenow={Math.max(0, Math.min(max, value))}
       aria-valuetext={valueText}
       className={cn(
-        "w-full overflow-hidden rounded-full bg-sunken ring-1 ring-line ring-inset",
+        "w-full overflow-hidden rounded-full bg-sunken ring-1 ring-line ring-inset forced-colors:border",
         size === "md" ? "h-2" : "h-1.5",
         className,
       )}
     >
       <div
-        className={cn("h-full rounded-full transition-[width] duration-300 ease-standard", TONE[tone])}
+        className={cn("h-full rounded-full transition-[width] duration-300 ease-standard", TONE[tone], "forced-colors:bg-[Highlight]")}
         style={{ width: `${share * 100}%` }}
       />
     </div>

@@ -28,11 +28,11 @@ export function Switch({
         <input type="checkbox" role="switch" className="peer absolute inset-0 m-0 size-full cursor-[inherit] opacity-0" {...rest} />
         <span
           aria-hidden
-          className="h-6 w-10 rounded-full border border-line-strong bg-sunken transition-colors duration-150 ease-standard peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
+          className="h-6 w-10 rounded-full border border-line-strong bg-sunken transition-colors duration-150 ease-standard peer-checked:border-accent peer-checked:bg-accent forced-colors:peer-checked:bg-[Highlight] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
         />
         <span
           aria-hidden
-          className="absolute top-1 left-1 size-4 rounded-full bg-line-strong shadow-card transition-transform duration-150 ease-standard peer-checked:translate-x-4 peer-checked:bg-on-accent"
+          className="absolute top-1 left-1 size-4 rounded-full bg-line-strong shadow-card transition-transform duration-150 ease-standard peer-checked:translate-x-4 peer-checked:bg-on-accent forced-colors:bg-[ButtonText] forced-colors:peer-checked:bg-[HighlightText]"
         />
       </span>
       <span className="flex flex-col">

@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import axe from "axe-core";
 
 import { comeBack, expect, saveClip, show, signIn, test } from "./test";
@@ -232,4 +232,26 @@ test("nothing moves for those who prefer reduced motion", async ({ page, api }) 
   await expect.poll(moving).toBe(0);
   await expect(page.getByText(/match for A/)).toBeVisible();
   expect(await moving()).toBe(0);
+});
+
+test.describe("forced colours", () => {
+  test.use({ contextOptions: { forcedColors: "active", reducedMotion: "reduce" } });
+
+  test("a switch shows whether it is on, a bar how full it is, and a button its edge", async ({ page, api }) => {
+    await api.reset({ due: ["A", "B"] });
+    await page.goto("/review");
+    const colour = (of: Locator) => of.evaluate((e) => getComputedStyle(e).backgroundColor);
+    const keepGoing = page.getByRole("switch", { name: "Keep going" });
+    const track = keepGoing.locator("xpath=following-sibling::span[1]");
+    const knob = keepGoing.locator("xpath=following-sibling::span[2]");
+    expect(await colour(knob)).not.toBe(await colour(track));
+    const off = await colour(track);
+    await keepGoing.check();
+    expect(await colour(track)).not.toBe(off);
+    expect(await colour(knob)).not.toBe(await colour(track));
+
+    const bar = page.getByRole("progressbar");
+    expect(await colour(bar.locator("div"))).not.toBe(await colour(bar));
+    await expect(page.getByRole("button", { name: "Record" })).toHaveCSS("border-top-width", "1px");
+  });
 });

@@ -8,14 +8,15 @@ import { cn } from "@/lib/cn";
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "danger-ghost";
 export type ButtonSize = "sm" | "md" | "lg";
 
-// Full literal class strings so Tailwind can see them.
+// Full literal class strings so Tailwind can see them. Forced colours take backgrounds away, so
+// buttons that are only a background get a border there.
 const VARIANT: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent text-on-accent shadow-card hover:bg-accent-hover aria-disabled:hover:bg-accent disabled:hover:bg-accent",
+    "bg-accent text-on-accent shadow-card hover:bg-accent-hover aria-disabled:hover:bg-accent disabled:hover:bg-accent forced-colors:border",
   secondary:
     "border border-line-strong/60 bg-surface text-foreground shadow-card hover:bg-sunken hover:border-line-strong disabled:hover:bg-surface",
   ghost: "text-foreground hover:bg-sunken disabled:hover:bg-transparent",
-  danger: "bg-danger text-on-danger shadow-card hover:bg-danger-hover disabled:hover:bg-danger",
+  danger: "bg-danger text-on-danger shadow-card hover:bg-danger-hover disabled:hover:bg-danger forced-colors:border",
   /** A quiet destructive action that asks for confirmation before it does anything. */
   "danger-ghost": "text-danger-fg hover:bg-danger-soft disabled:hover:bg-transparent",
 };
