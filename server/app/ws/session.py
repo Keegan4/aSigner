@@ -14,6 +14,11 @@ from app.core.db import get_session_factory
 from app.models import User
 
 TOO_MANY_SOCKETS = 4429
+SOMEBODY_ELSE = 4409
+
+# A page names the user it was opened for by offering this subprotocol with the id after
+# it: browsers let a page set no other header, and an address would end up in logs.
+FOR_USER = "asigner.user."
 
 # How many sockets each signed-in user has open here. Only touched on the event
 # loop, so it needs no lock. Each server process counts its own.
@@ -64,9 +69,15 @@ async def authorise(ws: WebSocket, sessions: sessionmaker[Session]) -> int | Non
 
     Browsers attach cookies to WebSocket handshakes from any page, so the
     Origin header is checked to stop other sites riding the user's session.
-    A foreign origin is refused before the handshake. A missing session, or
-    one whose account has been deleted, is accepted and then closed, because a browser only sees the close code
-    (4401, which the client turns into a sign-in prompt) after accepting.
+    A foreign origin is refused before the handshake.
+
+    The session cookie alone says who it is. A page may also name the user it was
+    opened for (FOR_USER), and is refused if that is not them: another tab may have
+    signed in as somebody else since. That is the X-User-Id of routes/deps.py.
+
+    A missing session, or one whose account has been deleted, is accepted and
+    then closed, because a browser only sees the close code (4401, which the
+    client turns into a sign-in prompt) after accepting.
     """
     if ws.headers.get("origin") != get_settings().frontend_url:
         await ws.close(code=4403, reason="Origin not allowed")
@@ -74,8 +85,13 @@ async def authorise(ws: WebSocket, sessions: sessionmaker[Session]) -> int | Non
     user_id = ws.session.get("user_id")
     # Looked up before accepting: from then on the client counts this socket as open, and so must we.
     known = bool(user_id) and await run_in_threadpool(_has_account, sessions, user_id)
-    await ws.accept()
+    # Whoever offers a subprotocol hangs up unless it is taken up, so it is even when refused.
+    named = next((p for p in ws.scope.get("subprotocols", ()) if p.startswith(FOR_USER)), None)
+    await ws.accept(subprotocol=named)
     if not known:
         await ws.close(code=4401, reason="Not signed in")
+        return None
+    if named is not None and named != f"{FOR_USER}{user_id}":
+        await ws.close(code=SOMEBODY_ELSE, reason="Somebody else has signed in")
         return None
     return user_id

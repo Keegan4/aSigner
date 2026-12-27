@@ -14,10 +14,11 @@ import { Meter } from "@/components/ui/Meter";
 import { ModelNote } from "@/components/ui/ModelNote";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { Shell } from "@/components/ui/Shell";
-import { SignInPrompt } from "@/components/ui/States";
+import { SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
+import { usePageUser } from "@/hooks/useSession";
 import { type ModelInfo, WS_URL } from "@/lib/api";
-import { TOO_MANY, TOO_MANY_TEXT } from "@/lib/reconnect";
+import { forUser, OTHER_USER, TOO_MANY, TOO_MANY_TEXT } from "@/lib/reconnect";
 import { FRAME_SIZE, packFrame } from "@/lib/tracking/features";
 import type { Trackers } from "@/lib/tracking/landmarkers";
 
@@ -41,7 +42,8 @@ type Status =
   | { kind: "done" }
   | { kind: "stopped" }
   | { kind: "error"; message: string }
-  | { kind: "signed-out" };
+  | { kind: "signed-out" }
+  | { kind: "other-user" };
 
 // The video is drawn at most this wide for tracking; larger frames only slow MediaPipe down.
 const MAX_WIDTH = 640;
@@ -86,6 +88,7 @@ const SILENCE_MS = 30_000;
  * and only landmark coordinates, each with its time in the video, are sent.
  */
 export function VideoTranslator() {
+  const user = usePageUser();
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const trackers = useRef<Trackers | null>(null);
@@ -160,7 +163,7 @@ export function VideoTranslator() {
 
   function connect() {
     return new Promise<WebSocket>((resolve, reject) => {
-      const ws = new WebSocket(`${WS_URL}/ws/translate-video${save ? "?save=true" : ""}`);
+      const ws = new WebSocket(`${WS_URL}/ws/translate-video${save ? "?save=true" : ""}`, forUser(user ?? null));
       ws.binaryType = "arraybuffer";
       socket.current = ws;
       let ready = false;
@@ -213,6 +216,7 @@ export function VideoTranslator() {
       ws.onclose = (e) => {
         clearTimeout(patience.current);
         if (e.code === 4401) reject(new Error("signed-out"));
+        else if (e.code === OTHER_USER) reject(new Error("other-user"));
         else if (e.code === TOO_MANY) reject(new Error(TOO_MANY_TEXT));
         else fail(ready ? LOST : "The aSigner server cannot be reached right now.");
       };
@@ -281,7 +285,7 @@ export function VideoTranslator() {
       if (run.current !== mine) return;
       socket.current?.close();
       const message = err instanceof Error ? err.message : String(err);
-      setStatus(message === "signed-out" ? { kind: "signed-out" } : { kind: "error", message });
+      setStatus(message === "signed-out" || message === "other-user" ? { kind: message } : { kind: "error", message });
     }
   }
 
@@ -362,7 +366,7 @@ export function VideoTranslator() {
                   Stop
                 </Button>
               ) : (
-                <Button variant="primary" onClick={translate} disabled={!url}>
+                <Button variant="primary" onClick={translate} disabled={!url || user === undefined}>
                   {finished ? "Translate again" : "Translate"}
                 </Button>
               )}
@@ -395,6 +399,7 @@ export function VideoTranslator() {
             </Callout>
           )}
           {status.kind === "signed-out" && <SignInPrompt role="alert" to="translate" />}
+          {status.kind === "other-user" && <SomebodyElse />}
 
           {!url && (
             <EmptyState icon={<IconFilm size={24} />} title="No video chosen">

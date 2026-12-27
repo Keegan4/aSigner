@@ -22,10 +22,19 @@ export const ANSWER_MS = 25_000;
  * Close codes after which trying again cannot help: the server ended the
  * conversation on purpose (1000, for example when it has no usable model),
  * refused a message as too big (1009), or refused who is asking (4401, 4403,
- * and TOO_MANY for someone with too many sockets open).
+ * TOO_MANY for someone with too many sockets open, and OTHER_USER when that is
+ * not the user the page was opened for).
  */
 export const TOO_MANY = 4429;
-const FINAL_CODES = new Set([1000, 1009, 4401, 4403, TOO_MANY]);
+export const OTHER_USER = 4409;
+const FINAL_CODES = new Set([1000, 1009, 4401, 4403, TOO_MANY, OTHER_USER]);
+
+/**
+ * Names the user a page was opened for, as `actingAs` does in a request: the
+ * only header a page can set for a WebSocket. Must match server/app/ws/session.py,
+ * which refuses with OTHER_USER. Null names nobody.
+ */
+export const forUser = (user: number | null) => (user === null ? [] : [`asigner.user.${user}`]);
 
 export const TOO_MANY_TEXT =
   "aSigner is open in too many tabs. Close some that are practising or translating, then try again.";
@@ -46,6 +55,8 @@ export type ConnectionState =
   /** Dropped; the next try is on its way. */
   | "reconnecting"
   | "signed-out"
+  /** Somebody other than the user it was opened for has signed in since. */
+  | "other-user"
   /** This user has too many sockets open. `retry` helps once one is closed. */
   | "too-many"
   /** Gave up, or the server ended it. `retry` starts again. */
@@ -68,6 +79,7 @@ export type ReconnectingSocket = {
 export function openReconnecting(
   url: string,
   on: { state: (state: ConnectionState) => void; message: (data: string) => void },
+  user: number | null = null,
 ): ReconnectingSocket {
   let ws: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -79,7 +91,7 @@ export function openReconnecting(
   function connect() {
     let openedAt: number | null = null;
     lost = false;
-    const socket = new WebSocket(url);
+    const socket = new WebSocket(url, forUser(user));
     ws = socket;
     socket.binaryType = "arraybuffer";
     overdue = setTimeout(drop, CONNECT_MS);
@@ -97,6 +109,7 @@ export function openReconnecting(
       answered();
       if (openedAt !== null && Date.now() - openedAt >= STABLE_MS) tried = 0;
       if (e.code === 4401) on.state("signed-out");
+      else if (e.code === OTHER_USER) on.state("other-user");
       else if (e.code === TOO_MANY) on.state("too-many");
       else if (FINAL_CODES.has(e.code)) on.state("closed");
       else if (tried >= MAX_TRIES) {

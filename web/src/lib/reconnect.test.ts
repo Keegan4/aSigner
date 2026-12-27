@@ -15,7 +15,10 @@ class FakeSocket {
   onmessage: ((e: { data: string }) => void) | null = null;
   onclose: ((e: { code: number }) => void) | null = null;
   close = vi.fn();
-  constructor() {
+  constructor(
+    readonly url: string,
+    readonly protocols: string[],
+  ) {
     FakeSocket.all.push(this);
   }
   send(data: unknown) {
@@ -78,6 +81,25 @@ describe("openReconnecting", () => {
     expect(states).toEqual(["open", "reconnecting", "open"]);
     expect(FakeSocket.all.map((s) => s.sent)).toEqual([[], ["hello"]]);
     expect(messages).toEqual(["hi"]);
+  });
+
+  it("names the user it is for each time, and nobody else's session is tried again", () => {
+    const states: ConnectionState[] = [];
+    openReconnecting("ws://test", { state: (s) => states.push(s), message: () => {} }, 7);
+    FakeSocket.last.drops();
+    vi.advanceTimersByTime(1000);
+    expect(FakeSocket.all.map((s) => [s.url, s.protocols])).toEqual([
+      ["ws://test", ["asigner.user.7"]],
+      ["ws://test", ["asigner.user.7"]],
+    ]);
+    FakeSocket.last.opens();
+    FakeSocket.last.drops(4409);
+    vi.advanceTimersByTime(600_000);
+    globalThis.dispatchEvent?.(new Event("online"));
+    expect(FakeSocket.all).toHaveLength(2);
+    expect(states).toEqual(["reconnecting", "open", "other-user"]);
+    open();
+    expect(FakeSocket.last.protocols).toEqual([]);
   });
 
   it("gives up after its tries, then starts afresh when asked", () => {

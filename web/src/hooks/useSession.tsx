@@ -42,6 +42,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 }
 
+/**
+ * The user this page was opened for, whose name is in the header, to be named to the
+ * server by whatever stores something. Undefined until it is known, null when nobody is.
+ */
+export function usePageUser(): number | null | undefined {
+  const { me } = useSession();
+  return me && me.id;
+}
+
 export function useSession(): Session {
   const session = useContext(SessionContext);
   if (!session) throw new Error("useSession needs a SessionProvider (app/layout.tsx).");

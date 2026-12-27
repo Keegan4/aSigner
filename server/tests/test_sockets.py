@@ -60,6 +60,36 @@ def test_other_users_and_strangers_do_not_count(signed_in, db_factory):
                 assert refused(signed_in, "/ws/echo") == 4401
 
 
+@pytest.mark.parametrize("path", SOCKETS)
+def test_a_page_opened_for_somebody_else_is_refused(signed_in, user, path):
+    app.dependency_overrides[get_recogniser] = lambda: test_translate.FakeRecogniser()
+    # The headers are copied, because the test client adds the subprotocol to them.
+    for named in (user.id + 1, 0, "", "me", f"0{user.id}"):
+        offered = [f"{session.FOR_USER}{named}"]
+        with signed_in.websocket_connect(path, headers={**ORIGIN}, subprotocols=offered) as ws:
+            assert ws.accepted_subprotocol == offered[0]  # or the browser would not see the code
+            with pytest.raises(WebSocketDisconnect) as closed:
+                ws.receive_json()
+        assert closed.value.code == session.SOMEBODY_ELSE
+    # Its own user's page goes on, and so does a client that names nobody or offers something else.
+    for offered, taken in (([f"{session.FOR_USER}{user.id}"], True), ([], False), (["chat"], False)):
+        with signed_in.websocket_connect(path, headers={**ORIGIN}, subprotocols=offered) as ws:
+            assert ws.accepted_subprotocol == (offered[0] if taken else None)
+            assert session._open[user.id] == 1
+
+
+def test_naming_a_user_does_not_sign_in(client, user):
+    offered = [f"{session.FOR_USER}{user.id}"]
+    with client.websocket_connect("/ws/practice", headers={**ORIGIN}, subprotocols=offered) as ws:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_json()
+    assert closed.value.code == 4401
+    with pytest.raises(WebSocketDisconnect) as closed:
+        with client.websocket_connect("/ws/practice", headers={"origin": "https://evil.example"}, subprotocols=offered):
+            pass
+    assert closed.value.code == 4403
+
+
 def test_a_place_is_given_back_when_the_handler_fails(signed_in, db_factory):
     class Broken(test_practice.FakeRecogniser):
         def predict(self, frames):

@@ -55,8 +55,9 @@ export async function request(path: string, init: RequestInit = {}, timeoutMs = 
 }
 
 /** The answer's JSON, or null when signed out. Any other refusal is a RequestError. */
-export async function getJson<T>(path: string): Promise<T | null> {
-  const answer = await request(path);
+export async function getJson<T>(path: string, init?: RequestInit): Promise<T | null> {
+  const answer = await request(path, init);
+  if (answer.status === 409) throw new RequestError(SOMEBODY_ELSE, 409);
   if (answer.status === 401) return null;
   if (!answer.ok) throw new RequestError(BROKEN, answer.status);
   return answer.json<T>();

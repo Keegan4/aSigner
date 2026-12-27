@@ -10,9 +10,10 @@ import { IconAlert, IconArrowRight, IconCircleCheck, IconClose, IconRecord } fro
 import { Kbd } from "@/components/ui/Kbd";
 import { Meter } from "@/components/ui/Meter";
 import { ModelNote } from "@/components/ui/ModelNote";
-import { ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 import { SHORTCUT_SETTING, useCharacterKeys } from "@/hooks/useCharacterKeys";
+import { usePageUser } from "@/hooks/useSession";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import type { ModelInfo, Sign } from "@/lib/api";
@@ -26,7 +27,7 @@ import {
 } from "@/lib/practice";
 import { cn } from "@/lib/cn";
 import { handsFreeStep, MAX_MISSES, RESULT_PAUSE_MS } from "@/lib/handsFree";
-import { TOO_MANY_TEXT } from "@/lib/reconnect";
+import { type ConnectionState, TOO_MANY_TEXT } from "@/lib/reconnect";
 import { hasHand, watchHand } from "@/lib/handWatch";
 import { COUNTDOWN_SECONDS } from "@/lib/takes";
 
@@ -34,7 +35,7 @@ import { COUNTDOWN_SECONDS } from "@/lib/takes";
 // (hooks/useTakes.ts), so that an attempt looks like them.
 const RECORD_MS = CLIP_SECONDS * 1000;
 
-type Link_ = "connecting" | "open" | "reconnecting" | "signed-out" | "too-many" | "closed";
+type Link_ = "connecting" | ConnectionState;
 type Phase =
   | { name: "idle"; error?: string }
   | { name: "countdown"; left: number }
@@ -81,6 +82,7 @@ export function PracticeSession({
   /** Goes on by itself once the sign is recognised, also without "Keep going". */
   moveOn?: boolean;
 }) {
+  const user = usePageUser();
   const link = useRef<PracticeLink | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const recording = useRef(false);
@@ -149,15 +151,7 @@ export function PracticeSession({
           break;
         case "reconnecting":
         case "closed":
-          setStatus(
-            event.type === "reconnecting"
-              ? "reconnecting"
-              : event.signedOut
-                ? "signed-out"
-                : event.tooMany
-                  ? "too-many"
-                  : "closed",
-          );
+          setStatus(event.type === "reconnecting" ? "reconnecting" : (event.why ?? "closed"));
           abandon("The connection dropped during that attempt. Try it again.");
           break;
         case "ready":
@@ -211,7 +205,8 @@ export function PracticeSession({
   }, [abandon, begin, moveOn, retryMisses, setPhase, setRun, signId]);
 
   useEffect(() => {
-    const opened = openPractice((event) => handlers.current(event));
+    if (user === undefined) return; // not known yet
+    const opened = openPractice((event) => handlers.current(event), user);
     link.current = opened;
     return () => {
       opened.close();
@@ -219,7 +214,7 @@ export function PracticeSession({
       setStatus("connecting");
       abandon();
     };
-  }, [abandon]);
+  }, [abandon, user]);
 
   // A new sign abandons whatever attempt was in flight; a run carries on with it.
   useEffect(() => {
@@ -322,6 +317,8 @@ export function PracticeSession({
 
       {status === "signed-out" ? (
         <SignInPrompt role="alert" to="practise and keep your progress" />
+      ) : status === "other-user" ? (
+        <SomebodyElse />
       ) : status === "closed" || status === "too-many" ? (
         <ServerUnreachable
           message={status === "too-many" ? TOO_MANY_TEXT : undefined}

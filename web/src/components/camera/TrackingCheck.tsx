@@ -62,13 +62,14 @@ export function TrackingCheck() {
     open: `Connected, ${acked} frames received`,
     "signed-out": "Sign in to send frames to the server",
     "too-many": "Not connected: aSigner is open in too many tabs",
+    "other-user": "Not connected",
     closed: "Not connected",
   }[link];
   const linkTone = {
     connecting: "warning",
     reconnecting: "warning",
     open: "success", "signed-out": "danger",
-    "too-many": "danger",
+    "too-many": "danger", "other-user": "danger",
     closed: "danger",
   } as const;
 

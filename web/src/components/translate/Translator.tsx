@@ -22,15 +22,16 @@ import { GlossTokens } from "@/components/ui/Gloss";
 import { ModelNote } from "@/components/ui/ModelNote";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { Shell } from "@/components/ui/Shell";
-import { ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
+import { usePageUser } from "@/hooks/useSession";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type ModelInfo, type Translation, WS_URL } from "@/lib/api";
 import { addPending, losePending, type PendingSentence, settlePending } from "@/lib/pendingSentences";
 import { hush, speak as say, unlockSpeech, unlockSpeechLater } from "@/lib/speech";
-import { openReconnecting, type ReconnectingSocket, TOO_MANY_TEXT } from "@/lib/reconnect";
+import { type ConnectionState, openReconnecting, type ReconnectingSocket, TOO_MANY_TEXT } from "@/lib/reconnect";
 
-type Link_ = "connecting" | "open" | "reconnecting" | "signed-out" | "too-many" | "closed";
+type Link_ = "connecting" | ConnectionState;
 
 /** Messages of the server's /ws/translate endpoint (server/app/ws/translate.py). */
 type Message =
@@ -51,6 +52,7 @@ type Message =
 const ANSWERED_AFTER_MS = 500;
 
 export function Translator() {
+  const user = usePageUser();
   const socket = useRef<ReconnectingSocket | null>(null);
   const heardAt = useRef(0);
   const speakRef = useRef(false);
@@ -73,6 +75,7 @@ export function Translator() {
   }, [speak]);
 
   useEffect(() => {
+    if (user === undefined) return; // not known yet
     const onMessage = (data: string) => {
       heardAt.current = performance.now();
       const message: Message = JSON.parse(data);
@@ -118,7 +121,7 @@ export function Translator() {
         setGlosses([]); // the server forgets an unfinished sentence with the connection
         setPending(losePending);
       },
-    });
+    }, user);
     socket.current = ws;
     return () => {
       ws.close();
@@ -126,7 +129,7 @@ export function Translator() {
       setLink("connecting"); // leaving the page only hides it; it may be shown again
       hush();
     };
-  }, []);
+  }, [user]);
 
   const onFrame = useCallback((frame: Float32Array) => {
     feed.current.frame = frame;
@@ -150,6 +153,7 @@ export function Translator() {
     open: { tone: "success", text: "Connected" },
     reconnecting: { tone: "warning", text: "Reconnecting…" },
     "signed-out": { tone: "danger", text: "Signed out" },
+    "other-user": { tone: "danger", text: "Not connected" },
     "too-many": { tone: "danger", text: "Not connected" },
     closed: { tone: "danger", text: "Not connected" },
   } as const;
@@ -200,6 +204,8 @@ export function Translator() {
             </Callout>
           ) : link === "signed-out" ? (
             <SignInPrompt role="alert" to="translate" />
+          ) : link === "other-user" ? (
+            <SomebodyElse />
           ) : (
             <>
               {(link === "closed" || link === "too-many") && (

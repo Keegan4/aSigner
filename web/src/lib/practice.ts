@@ -23,7 +23,7 @@ export type PracticeEvent =
   | { type: "error"; code: string; message: string }
   /** Dropped, and trying again by itself. Whatever attempt was under way is lost. */
   | { type: "reconnecting" }
-  | { type: "closed"; signedOut: boolean; tooMany?: true };
+  | { type: "closed"; why?: "signed-out" | "too-many" | "other-user" };
 
 export type PracticeLink = {
   start(signId: number): void;
@@ -36,19 +36,22 @@ export type PracticeLink = {
 
 export { MOCK_PRACTICE };
 
-export function openPractice(onEvent: (event: PracticeEvent) => void): PracticeLink {
-  return MOCK_PRACTICE ? openMock(onEvent) : openSocket(onEvent);
+export function openPractice(onEvent: (event: PracticeEvent) => void, user: number | null): PracticeLink {
+  return MOCK_PRACTICE ? openMock(onEvent) : openSocket(onEvent, user);
 }
 
-function openSocket(onEvent: (event: PracticeEvent) => void): PracticeLink {
-  const socket = openReconnecting(`${WS_URL}/ws/practice`, {
-    state: (state) => {
-      if (state === "open" || state === "reconnecting") onEvent({ type: state });
-      else if (state === "too-many") onEvent({ type: "closed", signedOut: false, tooMany: true });
-      else onEvent({ type: "closed", signedOut: state === "signed-out" });
+function openSocket(onEvent: (event: PracticeEvent) => void, user: number | null): PracticeLink {
+  const socket = openReconnecting(
+    `${WS_URL}/ws/practice`,
+    {
+      state: (state) => {
+        if (state === "open" || state === "reconnecting") onEvent({ type: state });
+        else onEvent({ type: "closed", why: state === "closed" ? undefined : state });
+      },
+      message: (data) => onEvent(JSON.parse(data)),
     },
-    message: (data) => onEvent(JSON.parse(data)),
-  });
+    user,
+  );
   const ask = (command: object) => {
     socket.send(JSON.stringify(command));
     socket.expectAnswer();

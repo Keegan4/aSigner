@@ -53,7 +53,7 @@ describe("practice socket", () => {
     const { openPractice, MOCK_PRACTICE } = await load(false);
     expect(MOCK_PRACTICE).toBe(false);
     const events: PracticeEvent[] = [];
-    const link = openPractice((e) => events.push(e));
+    const link = openPractice((e) => events.push(e), 7);
     const ws = FakeSocket.last;
     expect(ws.url).toMatch(/\/ws\/practice$/);
     expect(ws.binaryType).toBe("arraybuffer");
@@ -75,21 +75,21 @@ describe("practice socket", () => {
   it("reports a 4401 close as signed out", async () => {
     const { openPractice } = await load(false);
     const events: PracticeEvent[] = [];
-    openPractice((e) => events.push(e));
+    openPractice((e) => events.push(e), 7);
     FakeSocket.last.onclose?.({ code: 4401 });
-    expect(events).toEqual([{ type: "closed", signedOut: true }]);
+    expect(events).toEqual([{ type: "closed", why: "signed-out" }]);
 
     events.length = 0;
-    openPractice((e) => events.push(e));
+    openPractice((e) => events.push(e), 7);
     FakeSocket.last.onclose?.({ code: 4429 });
-    expect(events).toEqual([{ type: "closed", signedOut: false, tooMany: true }]);
+    expect(events).toEqual([{ type: "closed", why: "too-many" }]);
   });
 
   it("reconnects after a drop and reports when it has given up", async () => {
     vi.useFakeTimers();
     const { openPractice } = await load(false);
     const events: PracticeEvent[] = [];
-    const link = openPractice((e) => events.push(e));
+    const link = openPractice((e) => events.push(e), 7);
     FakeSocket.last.serverOpens();
     FakeSocket.last.onclose?.({ code: 1006 });
     vi.advanceTimersByTime(1000);
@@ -99,7 +99,7 @@ describe("practice socket", () => {
       { type: "open" },
       { type: "reconnecting" },
       { type: "open" },
-      { type: "closed", signedOut: false },
+      { type: "closed", why: undefined },
     ]);
     link.retry();
     link.start(7);
@@ -111,7 +111,7 @@ describe("practice socket", () => {
   it("does not report its own close", async () => {
     const { openPractice } = await load(false);
     const events: PracticeEvent[] = [];
-    const link = openPractice((e) => events.push(e));
+    const link = openPractice((e) => events.push(e), 7);
     const ws = FakeSocket.last;
     link.close();
     ws.onclose?.({ code: 1005 });
@@ -134,7 +134,7 @@ describe("mock practice", () => {
     const { openPractice, MOCK_PRACTICE } = await load(true);
     expect(MOCK_PRACTICE).toBe(true);
     const events: PracticeEvent[] = [];
-    const link = openPractice((e) => events.push(e));
+    const link = openPractice((e) => events.push(e), 7);
     for (let attempt = 0; attempt < 2; attempt++) {
       link.start(3);
       for (let i = 0; i < 10; i++) link.frame(withHand());
@@ -152,7 +152,7 @@ describe("mock practice", () => {
   it("fails with no_sign when no hand was seen", async () => {
     const { openPractice } = await load(true);
     const events: PracticeEvent[] = [];
-    const link = openPractice((e) => events.push(e));
+    const link = openPractice((e) => events.push(e), 7);
     link.start(3);
     for (let i = 0; i < 10; i++) link.frame(new Float32Array(FRAME_SIZE));
     link.score();
@@ -164,7 +164,7 @@ describe("mock practice", () => {
   it("ignores frames and score outside an attempt, and goes quiet once closed", async () => {
     const { openPractice } = await load(true);
     const events: PracticeEvent[] = [];
-    const link = openPractice((e) => events.push(e));
+    const link = openPractice((e) => events.push(e), 7);
     link.frame(withHand());
     link.score();
     link.start(1);

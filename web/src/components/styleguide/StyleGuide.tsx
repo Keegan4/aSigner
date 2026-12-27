@@ -22,7 +22,7 @@ import { SessionSummary } from "@/components/ui/SessionSummary";
 import { Demo, Mastery, Shell } from "@/components/ui/Shell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Stat, StatGrid } from "@/components/ui/Stat";
-import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 
 // Tokens as they are named in globals.css; each swatch reads its colour from the CSS variable.
@@ -210,6 +210,7 @@ export function StyleGuide() {
         <SignInPrompt to="see your progress" />
         <ServerUnreachable message="You are offline. Check your connection." onRetry={() => {}} />
         <ServerUnreachable onRetry={() => {}} />
+        <SomebodyElse />
         <LoadingBlock lines={2} />
         <EmptyState
           icon={<Icons.IconClock size={24} />}

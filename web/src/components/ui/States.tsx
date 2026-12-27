@@ -7,6 +7,7 @@ import { Callout } from "@/components/ui/Callout";
 import { IconRefresh, IconSignIn } from "@/components/ui/Icons";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { visibleMain } from "@/lib/focusMain";
+import { SOMEBODY_ELSE } from "@/lib/request";
 
 /**
  * "Sign in with Google to …". `to` finishes the sentence, for example
@@ -54,6 +55,26 @@ export function ServerUnreachable({ message = LOST, onRetry }: { message?: React
       }
     >
       {message}
+    </Callout>
+  );
+}
+
+/**
+ * The server refused to act, because the user the page was opened for is no longer
+ * the one signed in. Only the whole page afresh is right for whoever is.
+ */
+export function SomebodyElse() {
+  return (
+    <Callout
+      tone="warning"
+      role="alert"
+      actions={
+        <Button size="sm" icon={<IconRefresh size={16} />} onClick={() => window.location.reload()}>
+          Reload the page
+        </Button>
+      }
+    >
+      {SOMEBODY_ELSE} Reload it to go on as them, or sign in again as yourself.
     </Callout>
   );
 }

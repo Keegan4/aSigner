@@ -9,14 +9,16 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { GlossTokens } from "@/components/ui/Gloss";
 import { IconChat, IconCheck, IconClock, IconCopy, IconSpeaker, IconTrash } from "@/components/ui/Icons";
 import { Shell } from "@/components/ui/Shell";
-import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
-import { getJson, type Translation } from "@/lib/api";
+import { getJson, type Me, type Translation } from "@/lib/api";
 import { visibleMain } from "@/lib/focusMain";
-import { request } from "@/lib/request";
+import { actingAs, request, RequestError } from "@/lib/request";
 import { hush, speak } from "@/lib/speech";
 
 type History = {
+  /** Whose they are. */
+  user: number;
   rows: Translation[];
   /** The oldest id fetched, deleted since or not: older ones are asked for from here. Null at the end. */
   before: number | null;
@@ -24,19 +26,36 @@ type History = {
 
 const PAGE = 50;
 
-/** One page of translations, newest first; null when signed out. */
-async function fetchPage(before?: number): Promise<History | null> {
-  const older = before === undefined ? "" : `&before=${before}`;
-  const rows = await getJson<Translation[]>(`/api/translations?limit=${PAGE}${older}`);
-  return rows && { rows, before: rows.length < PAGE ? null : rows[rows.length - 1].id };
+const page = (user: number, rows: Translation[]): History => ({
+  user,
+  rows,
+  before: rows.length < PAGE ? null : rows[rows.length - 1].id,
+});
+
+/** The newest translations; null when signed out. */
+async function fetchFirst(): Promise<History | null> {
+  const [me, rows] = await Promise.all([
+    getJson<Me>("/api/me"),
+    getJson<Translation[]>(`/api/translations?limit=${PAGE}`),
+  ]);
+  return me && rows && page(me.id, rows);
+}
+
+/** Those before the given one, of the same user. */
+async function fetchOlder({ user }: History, before: number): Promise<History | null> {
+  const path = `/api/translations?limit=${PAGE}&before=${before}`;
+  const rows = await getJson<Translation[]>(path, { headers: actingAs(user) });
+  return rows && page(user, rows);
 }
 
 const MAIN = "main#main";
 
 export function TranslationHistory() {
-  const { state, setData, retry } = useLoad(() => fetchPage());
+  const { state, setData, retry } = useLoad(fetchFirst);
   const history = state.status === "ready" ? state.data : null;
   const [failed, setFailed] = useState<string | null>(null);
+  /** The user whose list this was when the server said that somebody else is signed in. */
+  const [replaced, setReplaced] = useState<number | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [notice, setNotice] = useState("");
   const focusAfter = useRef<string | null>(null);
@@ -51,13 +70,16 @@ export function TranslationHistory() {
     };
   }, []);
 
-  async function loadMore(before: number) {
+  async function loadMore(from: History, before: number) {
     setLoadingMore(true);
-    const page = await fetchPage(before).catch(() => undefined);
+    const page = await fetchOlder(from, before).catch((e) => {
+      if (e instanceof RequestError && e.status === 409) setReplaced(from.user);
+    });
     setLoadingMore(false);
     if (page === null) return setData(null);
     if (!page) return setFailed("Older translations could not be loaded. Try again.");
     setFailed(null);
+    setReplaced(null);
     // Reading goes on from the first new row, or stays put when there was nothing older.
     focusAfter.current = page.rows.length ? `[data-row-id="${page.rows[0].id}"]` : MAIN;
     setNotice(
@@ -66,7 +88,7 @@ export function TranslationHistory() {
         : `${page.rows.length} older ${page.rows.length === 1 ? "translation" : "translations"} loaded.`,
     );
     // The list may have been fetched afresh meanwhile; these rows would then leave a gap.
-    setData((h) => (h && h.before === before ? { rows: [...h.rows, ...page.rows], before: page.before } : h));
+    setData((h) => (h && h.before === before ? { ...h, rows: [...h.rows, ...page.rows], before: page.before } : h));
   }
 
   async function copy(text: string) {
@@ -82,13 +104,20 @@ export function TranslationHistory() {
   }
 
   async function remove(id: number) {
-    const res = await request(`/api/translations/${id}`, { method: "DELETE" }).catch(() => null);
+    if (!history) return false;
+    const headers = actingAs(history.user);
+    const res = await request(`/api/translations/${id}`, { method: "DELETE", headers }).catch(() => null);
+    if (res?.status === 409) {
+      setReplaced(history.user);
+      return false;
+    }
     // 404 means it is already gone, which is what was asked for.
     if (!res || (!res.ok && res.status !== 404)) {
       setFailed("That translation could not be deleted. Try again.");
       return false;
     }
     setFailed(null);
+    setReplaced(null);
     setData((h) => h && { ...h, rows: h.rows.filter((r) => r.id !== id) });
     return true;
   }
@@ -144,7 +173,9 @@ export function TranslationHistory() {
           <p role="status" className="sr-only">
             {notice}
           </p>
-          {failed && (
+          {replaced === history.user ? (
+            <SomebodyElse />
+          ) : failed && (
             <Callout tone="danger" role="alert">
               {failed}
             </Callout>
@@ -172,7 +203,7 @@ export function TranslationHistory() {
                 <Button
                   className="self-center"
                   loading={loadingMore}
-                  onClick={() => history.before !== null && loadMore(history.before)}
+                  onClick={() => history.before !== null && loadMore(history, history.before)}
                 >
                   Load more
                 </Button>
