@@ -43,6 +43,25 @@ for (const [name, viewport] of [
   });
 }
 
+test("a page that is come back to begins at its top, not at the outcome that was seen before", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto("/lessons/alphabet/practice");
+  await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
+  await show(page, null);
+  await page.getByRole("button", { name: "Record" }).click();
+  await whole(result(page));
+  await page.getByRole("link", { name: "Back to lesson" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Fingerspelling A-Z" })).toBeVisible();
+  await page.getByRole("link", { name: /^Practise/ }).first().click();
+  await expect(result(page)).toBeAttached();
+  await page.waitForTimeout(700); // longer than scrolling takes
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  await page.getByRole("button", { name: "Try again" }).click(); // the next one is shown as ever
+  await expect(page.getByText("Get the sign ready…").first()).toBeAttached();
+  await whole(result(page));
+});
+
 test("nothing jumps when what a page loads arrives", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/api/**", async (route) => {

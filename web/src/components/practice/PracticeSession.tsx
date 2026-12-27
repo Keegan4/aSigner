@@ -103,6 +103,7 @@ export function PracticeSession({
   const banner = useRef<HTMLDivElement>(null);
   const trouble = useRef<HTMLDivElement>(null);
   const shownTag = useRef<string>(undefined);
+  const shownEnd = useRef<PracticeResult | string>(undefined);
   const recording = useRef(false);
   const frames = useRef<Float32Array[]>([]);
   const seconds = useRef(0);
@@ -272,14 +273,14 @@ export function PracticeSession({
     shownTag.current = tag;
   }, [tag]);
   // Not when the next attempt is about to start by itself: that outcome is drawn on the video.
-  const settled = phase.name === "result" && !phase.then ? phase.result : null;
-  useEffect(() => {
-    if (settled) bringIntoView(banner.current);
-  }, [settled]);
+  const settled = phase.name === "result" && !phase.then ? phase.result : undefined;
   const error = phase.name === "idle" ? phase.error : undefined;
   useEffect(() => {
-    if (error) bringIntoView(trouble.current);
-  }, [error]);
+    // Once each: this runs again when the page is come back to, which begins at its top.
+    if (settled && settled !== shownEnd.current) bringIntoView(banner.current);
+    if (error && error !== shownEnd.current) bringIntoView(trouble.current);
+    shownEnd.current = settled ?? error;
+  }, [settled, error]);
 
   const onFrame = useCallback((frame: Float32Array) => {
     setCameraRuns(true);
