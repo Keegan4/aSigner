@@ -128,10 +128,11 @@ export function TranslationHistory() {
     const rows = history?.rows ?? [];
     const at = rows.findIndex((r) => r.id === id);
     const next = rows[at + 1] ?? rows[at - 1];
+    const sentence = rows[at]?.sentence;
     const done = await remove(id);
     if (done) {
       focusAfter.current = next ? `[data-delete-id="${next.id}"]` : MAIN;
-      setNotice("Translation deleted.");
+      setNotice(`Translation deleted: ${sentence}`); // named, because the same words again would not be read out
     }
     return done;
   }
