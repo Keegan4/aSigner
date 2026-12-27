@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, show, test } from "./test";
+import { expect, show, signIn, test } from "./test";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
 const target = (page: Page) => page.getByRole("region", { name: "Sign to record" });
@@ -183,3 +183,42 @@ for (const { path, url, ofYours, stored } of [
     expect(consoleErrors.filter((e) => !/ERR_FAILED/.test(e))).toEqual([]);
     consoleErrors.length = 0;
   });
+
+test("takes on a page left open are never stored under whoever signs in since", async ({ page, consoleErrors }) => {
+  const stored = async () => (await page.request.get("/api/clips/counts")).json();
+  await page.route("**/api/clips?*", async (route) => {
+    await route.fetch(); // it is stored, but the answer is lost
+    await route.abort();
+  }, { times: 1 });
+  await page.goto("/record");
+  await expect(target(page)).toContainText("D");
+  await button(page, "Record").click();
+  await expect(waiting(page)).toBeVisible();
+
+  await signIn(page, "somebody else"); // in another tab
+  await button(page, "Save again").click();
+  const alert = page.getByRole("main").getByRole("alert");
+  await expect(alert).toContainText("Somebody else has signed in");
+  expect(await stored()).toEqual({});
+  // Told that it is gone, the first person would think so, and it is not.
+  await button(page, "Discard").click();
+  await expect(alert).toContainText("could not be discarded");
+  await button(page, "Record").click();
+  await expect(waiting(page)).toContainText("2 takes are waiting");
+  expect(await stored()).toEqual({});
+
+  await signIn(page, "developer");
+  await button(page, "Save again").click();
+  await expect(target(page)).toContainText("2 of 25 for this sign");
+  expect(await stored()).toEqual({ D: 2 });
+
+  // Coming back to the page as somebody else starts it afresh.
+  await signIn(page, "somebody else");
+  await page.getByRole("link", { name: "Camera check" }).first().click();
+  await expect(page).toHaveURL(/check/);
+  await page.goBack();
+  await expect(target(page)).toContainText("0 of 25 for this sign");
+  await expect(button(page, "Delete last take")).toBeDisabled();
+  expect(consoleErrors.filter((e) => !/ERR_FAILED|409 \(Conflict\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
