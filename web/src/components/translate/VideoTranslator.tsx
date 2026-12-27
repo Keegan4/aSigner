@@ -1,6 +1,5 @@
 "use client";
 
-import { DrawingUtils, HandLandmarker } from "@mediapipe/tasks-vision";
 import { useEffect, useRef, useState } from "react";
 
 import { Button, TextLink } from "@/components/ui/Button";
@@ -19,7 +18,7 @@ import { SignInPrompt } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 import { type ModelInfo, WS_URL } from "@/lib/api";
 import { FRAME_SIZE, packFrame } from "@/lib/tracking/features";
-import { closeTrackers, detect, loadTrackers, type Trackers } from "@/lib/tracking/landmarkers";
+import type { Trackers } from "@/lib/tracking/landmarkers";
 
 /** Messages of the server's /ws/translate-video endpoint (server/app/ws/translate.py). */
 type Message =
@@ -78,6 +77,7 @@ export function VideoTranslator() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const trackers = useRef<Trackers | null>(null);
+  const closeTrackers = useRef<((trackers: Trackers) => void) | null>(null);
   const socket = useRef<WebSocket | null>(null);
   const cancel = useRef(false);
   // MediaPipe's video mode needs timestamps that always increase, across runs too.
@@ -98,7 +98,7 @@ export function VideoTranslator() {
     return () => {
       cancel.current = true;
       socket.current?.close();
-      if (trackers.current) closeTrackers(trackers.current);
+      if (trackers.current) closeTrackers.current?.(trackers.current);
     };
   }, []);
 
@@ -191,9 +191,16 @@ export function VideoTranslator() {
     setSentences([]);
     setStatus({ kind: "running", progress: 0 });
     try {
+      // Fetched here, not with the page: most visits to the site never track anything.
+      const [{ DrawingUtils, HandLandmarker }, tracking] = await Promise.all([
+        import("@mediapipe/tasks-vision"),
+        import("@/lib/tracking/landmarkers"),
+      ]);
+      const { detect } = tracking;
+      closeTrackers.current = tracking.closeTrackers;
       const [ws, loaded] = await Promise.all([
         connect(),
-        trackers.current ? Promise.resolve(trackers.current) : loadTrackers(),
+        trackers.current ? Promise.resolve(trackers.current) : tracking.loadTrackers(),
       ]);
       socket.current = ws;
       trackers.current = loaded;

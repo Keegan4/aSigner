@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CameraStage, StagePill } from "@/components/camera/CameraStage";
-import { CameraTracker } from "@/components/camera/CameraTracker";
+import { CameraTracker } from "@/components/camera/Camera";
 import { StatusDot } from "@/components/ui/Badge";
 import { IconEye, IconEyeOff, IconShield } from "@/components/ui/Icons";
 import { SectionHeading } from "@/components/ui/SectionHeading";

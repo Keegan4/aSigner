@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CameraStage, StagePill } from "@/components/camera/CameraStage";
-import { CameraTracker } from "@/components/camera/CameraTracker";
+import { CameraTracker } from "@/components/camera/Camera";
 import {
   emptyFeed,
   type FrameFeed,

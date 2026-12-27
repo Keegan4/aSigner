@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CameraStage, type StageOverlay } from "@/components/camera/CameraStage";
-import { CameraTracker } from "@/components/camera/CameraTracker";
+import { CameraTracker } from "@/components/camera/Camera";
 import { CaptureControls, CaptureSign, SignChips } from "@/components/camera/CapturePanel";
 import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
