@@ -228,3 +228,28 @@ test("the camera check gives up on a server that stays away, and connects when a
   await expect(page.getByText(/^Connected, \d+ frames received$/)).toBeVisible();
   await expect(alert(page)).toHaveCount(0);
 });
+
+test("a translator left in a tab behind others keeps its connection and unfinished sentence", async ({ page }) => {
+  await page.clock.install();
+  let connections = 0;
+  await page.routeWebSocket("**/ws/translate", (ws) => {
+    connections++;
+    ws.connectToServer();
+  });
+  await page.goto("/translate");
+  const sign = page.getByRole("region", { name: "Signs so far" }).getByText("A", { exact: true });
+  await expect(async () => {
+    await page.clock.runFor(100);
+    await expect(sign).toBeVisible({ timeout: 20 });
+  }).toPass({ intervals: [20] });
+  // The last frame before the pause comes too soon after the one before to be answered.
+  await page.waitForTimeout(300);
+  await page.clock.runFor(34);
+  await page.waitForTimeout(100);
+  await page.clock.runFor(34);
+  await page.evaluate(() => (window.e2ePaused = true));
+  await page.clock.runFor(40_000);
+  await page.waitForTimeout(500);
+  expect(connections).toBe(1);
+  await expect(sign).toBeVisible();
+});

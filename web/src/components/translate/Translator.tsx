@@ -43,8 +43,16 @@ type Message =
   | { type: "cleared" }
   | { type: "error"; code: string; message: string };
 
+/**
+ * The server answers a frame that comes this long after its last answer: twice
+ * STRIDE_SECONDS (server/app/services/segmentation.py) and more. One that comes
+ * sooner may get none, and none may follow it, as from a tab that is not in front.
+ */
+const ANSWERED_AFTER_MS = 500;
+
 export function Translator() {
   const socket = useRef<ReconnectingSocket | null>(null);
+  const heardAt = useRef(0);
   const speakRef = useRef(false);
   const [link, setLink] = useState<Link_>("connecting");
   const [unavailable, setUnavailable] = useState<string | null>(null);
@@ -66,6 +74,7 @@ export function Translator() {
 
   useEffect(() => {
     const onMessage = (data: string) => {
+      heardAt.current = performance.now();
       const message: Message = JSON.parse(data);
       switch (message.type) {
         case "ready":
@@ -123,7 +132,7 @@ export function Translator() {
     feed.current.sent++;
     feed.current.points += landmarkCount(frame);
     socket.current?.send(frame);
-    socket.current?.expectAnswer(); // to every few frames
+    if (performance.now() - heardAt.current > ANSWERED_AFTER_MS) socket.current?.expectAnswer();
   }, []);
 
   const onVideoFrame = useCallback((presentedFrames: number) => {

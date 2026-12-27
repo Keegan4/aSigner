@@ -8,6 +8,8 @@ declare global {
   interface Window {
     /** What the learner is doing in front of the camera. Undefined means "A". */
     e2eSign?: "A" | "B" | "C" | null;
+    /** Whether the camera gives no frames, as in a browser tab that is not in front. */
+    e2ePaused?: boolean;
   }
 }
 
@@ -36,6 +38,7 @@ export function CameraTracker({ onFrame }: { onFrame?: (frame: Float32Array) => 
   }, [onFrame]);
   useEffect(() => {
     const timer = setInterval(() => {
+      if (window.e2ePaused) return;
       latest.current?.(frameOf(window.e2eSign === undefined ? "A" : window.e2eSign));
     }, 1000 / FPS);
     return () => clearInterval(timer);
