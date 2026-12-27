@@ -10,6 +10,7 @@ from app.core.db import get_session_factory
 from app.models import Sign
 from app.recognition.features import decode
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
+from app.services.inference import run_inference
 from app.services.model_info import describe
 from app.services.practice import MAX_FRAMES, MIN_FRAMES, last_window, score_clip, store_attempt
 from app.ws.session import authorise
@@ -106,7 +107,7 @@ async def practice(
                 elif len(attempt := last_window(frames)) < MIN_FRAMES:
                     await error("too_short", "Not enough frames were received to score.")
                 else:
-                    result = await run_in_threadpool(score_clip, recogniser, attempt, sign.gloss)
+                    result = await run_inference(score_clip, recogniser, attempt, sign.gloss)
                     progress = await run_in_threadpool(
                         store_attempt, sessions, user_id, sign.id, result.score, result.passed
                     )

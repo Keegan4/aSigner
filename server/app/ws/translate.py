@@ -1,17 +1,19 @@
+import asyncio
 import json
 import math
 import struct
 import time
 
+import numpy as np
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
-from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.db import get_session_factory
 from app.recognition.features import FRAME_SIZE, decode
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
+from app.services.inference import run_inference
 from app.services.model_info import describe
-from app.services.segmentation import Segmenter
+from app.services.segmentation import Segmenter, Update
 from app.services.sentence import make_sentence
 from app.services.translations import save_translation
 from app.ws.practice import BAD_MODEL
@@ -40,6 +42,19 @@ async def has_model(ws: WebSocket, recogniser: Recogniser | None) -> bool:
     )
     await ws.close()
     return False
+
+
+async def push(segmenter: Segmenter, frame: np.ndarray, at: float) -> Update:
+    """`segmenter.push`, leaving the event loop only when a prediction is due.
+
+    Sockets wait for this before reading their next message, so a segmenter is
+    never used by two threads at once.
+    """
+    if not segmenter.add(frame, at):
+        await asyncio.sleep(0)  # receiving a queued frame does not yield, so a flood would starve others
+        return Update()
+    return await run_inference(segmenter.predict, at)
+
 
 # When a frame arrived. A name of its own so tests can replace it.
 clock = time.monotonic
@@ -86,7 +101,7 @@ async def translate(
                     frame = decode(payload)
                 except ValueError:
                     continue
-                update = await run_in_threadpool(segmenter.push, frame, clock())
+                update = await push(segmenter, frame, clock())
                 if update.window is not None:
                     await ws.send_json(
                         {"type": "window", "label": update.seen, "top": update.window}
@@ -168,7 +183,7 @@ async def translate_video(
                 if not math.isfinite(at) or at <= last_time:
                     continue
                 last_time = at
-                update = await run_in_threadpool(segmenter.push, frame, at)
+                update = await push(segmenter, frame, at)
                 if update.window is not None:
                     await ws.send_json(
                         {"type": "window", "t": at, "label": update.seen, "top": update.window}

@@ -142,3 +142,9 @@ def test_training_info_travels_with_the_model(tmp_path):
     info = {"clips": 240, "signers": 2, "top1": 0.91, "test_clips": 60, "trained_at": "2026-11-10T08:00:00+00:00"}
     assert load_recogniser(str(write_model(plain))).info is None
     assert load_recogniser(str(write_model(described, info=info))).info == info
+
+
+def test_each_prediction_stays_on_one_thread(tmp_path):
+    """The server runs one prediction per core, so none may spread over all of them."""
+    options = load_recogniser(str(write_model(tmp_path)))._session.get_session_options()
+    assert (options.intra_op_num_threads, options.inter_op_num_threads) == (1, 1)

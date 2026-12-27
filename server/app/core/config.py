@@ -1,6 +1,7 @@
 from functools import lru_cache
 from urllib.parse import urlparse
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LOCAL_HOSTS = ("localhost", "127.0.0.1")
@@ -23,6 +24,9 @@ class Settings(BaseSettings):
     clips_dir: str = "data/clips"
     # Written by ml/train.py; labels and pass score are inside the file.
     model_path: str = "models/signs.onnx"
+    # Model predictions run at once (app/services/inference.py); 0 means one per CPU core.
+    # Set it when a container is given fewer cores than the machine has.
+    inference_threads: int = Field(default=0, ge=0)
     # Local development only: enables /api/auth/dev-login. Refused unless FRONTEND_URL is localhost.
     dev_login: bool = False
     # The training page (/train) takes takes from anyone with this code. It may be

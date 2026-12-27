@@ -24,8 +24,16 @@ INFO_KEY = "asigner.info"  # optional JSON object: how much data the model was t
 
 class OnnxRecogniser:
     def __init__(self, model_path: Path):
-        # InferenceSession.run may be called from several threads at once.
-        self._session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+        # InferenceSession.run may be called from several threads at once. The server
+        # does, one per core, so each call stays on its own thread: letting every call
+        # spread over all the cores makes them fight for them (a third fewer
+        # predictions a second with four callers on four cores).
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 1
+        options.inter_op_num_threads = 1
+        self._session = ort.InferenceSession(
+            str(model_path), options, providers=["CPUExecutionProvider"]
+        )
         metadata = self._session.get_modelmeta().custom_metadata_map
         if LABELS_KEY not in metadata:
             raise ValueError(f"{model_path} carries no labels; export it with ml/train.py")
