@@ -23,6 +23,7 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 import { Shell } from "@/components/ui/Shell";
 import { ServerUnreachable, SignInPrompt } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
+import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type ModelInfo, type Translation, WS_URL } from "@/lib/api";
 import { openReconnecting, type ReconnectingSocket } from "@/lib/reconnect";
 
@@ -44,11 +45,11 @@ export function Translator() {
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [glosses, setGlosses] = useState<string[]>([]);
   const [sentences, setSentences] = useState<Translation[]>([]);
-  const [speak, setSpeak] = useState(false);
+  const [speak, setSpeak] = useStoredFlag("speak-sentences", false);
   const [model, setModel] = useState<ModelInfo | null>(null);
   const [prediction, setPrediction] = useState<Prediction | null>(null);
   const [live, setLive] = useState<LiveSeen>({});
-  const [debug, setDebug] = useState(true);
+  const [debug, setDebug] = useStoredFlag("debug-panels", true);
   const feed = useRef<FrameFeed>(emptyFeed());
 
   useEffect(() => {
