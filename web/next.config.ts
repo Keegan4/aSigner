@@ -9,6 +9,8 @@ const e2e = process.env.E2E === "1";
 
 const nextConfig: NextConfig = {
   ...(e2e && { distDir: ".next-e2e", typescript: { tsconfigPath: "e2e/tsconfig.json" } }),
+  // For the image: .next/standalone is a server with only the modules it uses.
+  ...(process.env.STANDALONE === "1" && { output: "standalone" as const }),
   cacheComponents: true,
   // A link followed while offline waits for the connection. Without this the browser leaves
   // the app for an error page of its own, unless the page had been prefetched.

@@ -41,7 +41,7 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: server/requirements.txt
+          cache-dependency-path: server/requirements*.txt
       - run: pip install -r requirements.txt
       - name: Tests (SQLite)
         run: pytest
@@ -93,7 +93,18 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run lint
       - run: npm test
+      # As in the image; "next start" would work with this build too, but warns.
       - run: npm run build
+        env:
+          STANDALONE: "1"
+      - name: The image's server starts with only what the image has
+        run: |
+          sh scripts/standalone.sh "$RUNNER_TEMP/web"
+          cd "$RUNNER_TEMP/web"
+          PORT=3000 node server.js &
+          trap "kill $!" EXIT
+          curl -sf --retry 10 --retry-connrefused -o /dev/null http://localhost:3000/lessons/alphabet
+          curl -sf -o /dev/null http://localhost:3000/mediapipe/wasm/vision_wasm_internal.wasm
       - name: No part of the browser tests is in the build
         run: "! grep -rlE 'e2eSign|e2eRealPractice' .next/static .next/server"
 
@@ -111,7 +122,7 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: server/requirements.txt
+          cache-dependency-path: server/requirements*.txt
       - uses: actions/setup-node@v4
         with:
           node-version: 24
