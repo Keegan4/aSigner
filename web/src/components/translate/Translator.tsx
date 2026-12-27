@@ -79,6 +79,7 @@ export function Translator() {
       switch (message.type) {
         case "ready":
           setModel(message.model);
+          setUnavailable(null); // there may have been none on an earlier visit
           setLink("open");
           break;
         case "window":

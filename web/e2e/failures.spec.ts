@@ -253,3 +253,20 @@ test("a translator left in a tab behind others keeps its connection and unfinish
   expect(connections).toBe(1);
   await expect(sign).toBeVisible();
 });
+
+test("the translator is usable again once the server has a model", async ({ page }) => {
+  let installed = false;
+  await page.routeWebSocket("**/ws/translate", (ws) => {
+    if (installed) return void ws.connectToServer();
+    ws.send(JSON.stringify({ type: "error", code: "no_model", message: "No sign model is installed." }));
+    ws.close({ code: 1000 });
+  });
+  await page.goto("/translate");
+  await expect(alert(page)).toContainText("No sign model is installed.");
+  installed = true;
+  await page.getByRole("link", { name: "Past translations" }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Past translations" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("region", { name: "Signs so far" }).getByText("A", { exact: true })).toBeVisible();
+  await expect(alert(page)).toHaveCount(0);
+});
