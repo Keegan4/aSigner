@@ -11,7 +11,7 @@ Built so far:
 - Next.js app: home page with lessons, camera check page with hand, body and face tracking.
 - Landmark frame format (256 floats per frame) and the shared normaliser.
 - Practice scoring over a WebSocket, spaced repetition and a progress API, waiting on the model.
-- Lesson, practice, quiz, review and progress screens.
+- Lesson, practice, quiz, review and progress screens. Progress includes the last two weeks of attempts and the signs recognised least often.
 - Translator: live sign segmentation over a WebSocket, local Ollama sentence layer with a plain-gloss fallback, and a history page with delete and speech. Waiting on the model.
 - Video translator (`/translate/video`): translate a recorded video instead of the live camera, with every model window's top guesses shown and downloadable as JSON. A debugging aid for the model. The video is tracked in the browser; only landmarks and their video times are sent, and sentences are only saved when asked.
 
@@ -53,6 +53,14 @@ npm run dev
 ```
 
 Open http://localhost:3000.
+
+Browser tests, with the server's Python environment active:
+
+```bash
+cd web
+npx playwright install chromium   # once
+npm run e2e
+```
 
 ### Google sign-in
 

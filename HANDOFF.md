@@ -19,7 +19,7 @@ A portfolio project (not commercial) that teaches Singapore Sign Language (SgSL)
 
 ## Current state
 
-Working and tested (server and training tests, web unit tests (`npm test`, Vitest: frame packing and the practice client), type-check, lint and build; CI runs all of it on every pull request, the server tests on SQLite and Postgres 16):
+Working and tested (server and training tests, web unit tests (`npm test`, Vitest: frame packing and the practice client), browser tests (`npm run e2e`), type-check, lint and build; CI runs all of it on every pull request, the server tests on SQLite and Postgres 16):
 
 - Auth, session cookie, lessons API, translation history API, delete-my-data, authenticated `/ws/echo`.
 - Schema and Alembic migrations (applied to Postgres 16; `alembic check` reports no drift); seed with the Alphabet lesson.
@@ -30,7 +30,7 @@ Working and tested (server and training tests, web unit tests (`npm test`, Vites
 - Review: `/review` goes through every due sign in one session. The queue is fixed when it loads, because a missed sign stays due. Practice also has keyboard shortcuts and a "Keep going" switch that starts the next attempt by itself.
 - The practice and translate sockets reconnect by themselves (`web/src/lib/reconnect.ts`): growing, partly random waits for about a minute, then a button. They do not when signed out or when the server closed on purpose, so a server error that is final must close normally (1000). Code 4429 means the user has too many sockets open; the page says so.
 - Translator groundwork (T5): `server/app/services/sentence.py` asks Ollama for a sentence and falls back to the glosses; `POST /api/translations` stores one; `/translations` lists them with delete and browser speech. Tested against a fake Ollama only.
-- Live translator (T5): `server/app/services/segmentation.py` segments a frame stream into glosses, `/ws/translate` stores each finished sentence, `/translate` shows it. Tested with a fake model only; the page was loaded in headless Chromium but no sign was ever recognised in a browser.
+- Live translator (T5): `server/app/services/segmentation.py` segments a frame stream into glosses, `/ws/translate` stores each finished sentence, `/translate` shows it. Sentences are written in the background (`server/app/ws/writer.py`), in order and at most four at a time unwritten, so signing goes on meanwhile. Tested with a fake model only; the page was loaded in headless Chromium but no sign was ever recognised in a browser.
 - Model honesty: practice and translate show what the loaded model was trained on, with a caution when that is one signer, few held-out clips or untested signs (`server/app/services/model_info.py`). A model file that will not load (for example one exported before the feature layout changed) gives a "needs retraining" message instead of a dead socket.
 - Docker (T6): both images build and `postgres`, `server` and `web` start and serve. The `ollama` service was not started.
 
@@ -52,7 +52,7 @@ Never verified:
 | `server/app/recognition/` | Frame decode and normalise (`features.py`), the model interface (`recogniser.py`), the ONNX loader (`onnx_recogniser.py`). Imports nothing but numpy and onnxruntime, because `ml/` imports it too |
 | `server/app/services/` | Logic with no HTTP in it: scoring and review schedule (`practice.py`), segmentation for the translator (`segmentation.py`), the Ollama sentence layer (`sentence.py`), clip storage (`clips.py`), saving translations (`translations.py`), the threads the model runs on (`inference.py`) |
 | `server/app/routes/` | REST endpoints, one module per resource, including Google OAuth (`auth.py`) and the signed-in user dependency (`deps.py`) |
-| `server/app/ws/` | WebSocket endpoints, one module per socket (message formats in their docstrings); `session.py` has `socket_user`, the signed-in user of a socket and the limit on how many each may open; `inbox.py` notes when live frames arrived |
+| `server/app/ws/` | WebSocket endpoints, one module per socket (message formats in their docstrings); `session.py` has `socket_user`, the signed-in user of a socket and the limit on how many each may open; `inbox.py` notes when live frames arrived; `writer.py` writes finished sentences behind the signing |
 | `server/seed/lessons.yaml` | Lesson content |
 | `server/tests/` | pytest; `conftest.py` has the signed-in client fixture |
 | `ml/` | Training: `data.py` (loading, augmentation), `train.py` (model, evaluation, export), `pull_samples.py` (takes from the training page's database into clip files) |
@@ -86,8 +86,11 @@ Never verified:
 - **Limits are per process.** `MAX_SOCKETS_PER_USER`, `INFERENCE_THREADS` and the database pool are counted by each server process on its own, so two processes allow twice as much.
 - **Hand model and private windows.** Chromium keeps no file above about 6 MB in the memory cache of a private window (or a Playwright context), so the 7.6 MB hand model is fetched again on every visit there. A normal profile keeps it; this is not a bug.
 - **WebSocket message size.** The Dockerfile caps messages at 4096 bytes (`--ws-max-size`); a frame is at most 1032. Raise it there if a message ever grows.
+- **WebSocket compression stays on.** uvicorn's default. With 64 sockets at 30 fps and recorded frames it takes 40% off the traffic (1147 to 687 bytes a frame on the wire) for 3 to 4% of a core and about 50 KB per socket. `--ws-per-message-deflate=false` turns it off if memory ever matters more.
+- **Days on the progress page** begin at midnight in the browser's time zone (`server/app/services/insights.py`). Signs are compared from `MIN_ATTEMPTS` attempts on. Demo mode stores no attempts, so nothing shows up there.
 - **Tests on Postgres.** Set `TEST_DATABASE_URL` to an empty database; every table in it is dropped for each test.
 - **Web unit tests.** `npm test` runs Vitest on `src/**/*.test.ts`, in Node with no browser. Keep them to code without React or DOM APIs, or add a DOM environment first.
+- **Browser tests.** `npm run e2e` in `web/` runs Playwright and axe on a build of its own (`.next-e2e`, ports 3100 and 8100), against the real server on a throwaway SQLite file (`web/e2e/server.py`). `e2e/FakeTracker.tsx` takes the place of `CameraTracker`, so the tracking itself, the camera and MediaPipe are not covered. It needs the server's Python packages (`PYTHON=` names the interpreter) and once `npx playwright install chromium`. `@playwright/test` is pinned to its browser version. Afterwards run `npx next typegen` if `tsc` misses route types.
 - **Trying the practice UI without a model.** Build the web app with `NEXT_PUBLIC_MOCK_PRACTICE=1`: results are made up and nothing is stored.
 
 ## Open tasks
@@ -135,4 +138,4 @@ Tested: server endpoints (pytest, SQLite), the pull script against made-up rows,
 
 ## Running and testing
 
-See [README.md](README.md). Before opening a PR: `pytest` in `server/`, and `npx next typegen`, `npx tsc --noEmit` and `npm run lint` in `web/`.
+See [README.md](README.md). Before opening a PR: `pytest` in `server/`, and `npx next typegen`, `npx tsc --noEmit`, `npm run lint`, `npm test` and `npm run e2e` in `web/`.
