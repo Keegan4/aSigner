@@ -17,13 +17,13 @@ os.chdir(SERVER)
 import httpx  # noqa: E402
 import numpy as np  # noqa: E402
 import uvicorn  # noqa: E402
-from fastapi import Body  # noqa: E402
+from fastapi import Body, Request  # noqa: E402
 from sqlalchemy import delete, select  # noqa: E402
 
 from app.core.config import get_settings  # noqa: E402
 from app.core.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import Attempt, Progress, Sign, TrainingSample, Translation, now  # noqa: E402
+from app.models import Attempt, Progress, Sign, TrainingSample, Translation, User, now  # noqa: E402
 from app.recognition.features import IDLE_LABEL  # noqa: E402
 from app.recognition.recogniser import get_recogniser  # noqa: E402
 from app.routes.auth import upsert_user  # noqa: E402
@@ -76,6 +76,7 @@ def reset(
         # Not the user: the test is signed in as them, and a new one would have another id.
         for table in (Attempt, Progress, Translation, TrainingSample):
             db.execute(delete(table))
+        db.execute(delete(User).where(User.google_sub != "dev-local"))
         user = upsert_user(db, {"sub": "dev-local", "email": "dev@localhost", "name": "Local developer"})
         sign_ids = {gloss: id_ for id_, gloss in db.execute(select(Sign.id, Sign.gloss))}
         for i in range(translations):
@@ -95,8 +96,17 @@ def reset(
             folder = get_clips_dir() / label
             folder.mkdir(parents=True)
             for i in range(clips.get(label, clips.get("*", 0))):
-                (folder / f"{signer_id(user)}_{i}.npz").touch()
+                (folder / f"{signer_id(user.id)}_{i}.npz").touch()
         db.commit()
+
+
+@app.post("/e2e/other-user", status_code=204)
+def other_user(request: Request):
+    """Signs the browser in as somebody else, until the next reset."""
+    with SessionLocal() as db:
+        user = upsert_user(db, {"sub": "other", "email": "other@localhost", "name": "Somebody else"})
+    request.session.clear()
+    request.session["user_id"] = user.id
 
 
 @app.post("/e2e/sentences/{state}", status_code=204)

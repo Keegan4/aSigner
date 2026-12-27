@@ -18,7 +18,7 @@ from app.core.db import get_db
 from app.models import Sign, User
 from app.recognition.features import IDLE_LABEL, decode_take
 from app.routes.deps import TakeId, current_user, read_take
-from app.services.clips import find_clips, get_clips_dir, signer_id, write_clip
+from app.services.clips import count_clips, find_clips, get_clips_dir, signer_id, write_clip
 
 router = APIRouter(prefix="/api/clips", tags=["clips"])
 
@@ -40,13 +40,14 @@ async def save_clip(
     With a `take` id this user has sent before, the first clip is the answer and
     nothing is stored. Pages from before there were ids send none."""
     body = await read_take(request)
-    return await run_in_threadpool(_store_clip, db, clips_dir, signer_id(user), label, fps, body, take)
+    return await run_in_threadpool(_store_clip, db, clips_dir, user.id, label, fps, body, take)
 
 
 def _store_clip(
-    db: Session, clips_dir: Path, signer: str, label: str, fps: float, body: bytes, take: str | None
+    db: Session, clips_dir: Path, user_id: int, label: str, fps: float, body: bytes, take: str | None
 ) -> dict:
     """The blocking part of save_clip: check the label, then compress and write the file."""
+    signer = signer_id(user_id)
     for path in find_clips(clips_dir, signer, take) if take else ():
         with np.load(path) as clip:
             return {"id": path.stem, "label": path.parent.name, "frames": len(clip["frames"])}
@@ -60,22 +61,21 @@ def _store_clip(
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     clip_id = f"{signer}_{take or uuid.uuid4().hex}"
-    write_clip(clips_dir / label / f"{clip_id}.npz", frames, label, signer, fps)
+    path = clips_dir / label / f"{clip_id}.npz"
+    write_clip(path, frames, label, signer, fps)
+    # Deleting an account removes its clips last. If it was gone before this one was
+    # written, that may have been too early to find it, so it is removed here.
+    db.commit()
+    if db.scalar(select(User.id).where(User.id == user_id)) is None:
+        path.unlink(missing_ok=True)
+        raise HTTPException(401, "Not signed in")
     return {"id": clip_id, "label": label, "frames": len(frames)}
 
 
 @router.get("/counts")
 def clip_counts(user: User = Depends(current_user), clips_dir: Path = Depends(get_clips_dir)):
     """How many clips this user has recorded for each sign."""
-    prefix = f"{signer_id(user)}_"
-    if not clips_dir.is_dir():
-        return {}
-    counts = {
-        folder.name: sum(1 for _ in folder.glob(f"{prefix}*.npz"))
-        for folder in clips_dir.iterdir()
-        if folder.is_dir()
-    }
-    return {label: n for label, n in counts.items() if n}
+    return count_clips(clips_dir, signer_id(user.id))
 
 
 @router.delete("", status_code=204)
@@ -83,7 +83,7 @@ def discard_clip(
     take: TakeId, user: User = Depends(current_user), clips_dir: Path = Depends(get_clips_dir)
 ):
     """Make sure that the user's clip with this `take` id is not kept, whether or not it ever arrived."""
-    for path in find_clips(clips_dir, signer_id(user), take):
+    for path in find_clips(clips_dir, signer_id(user.id), take):
         path.unlink(missing_ok=True)
 
 
@@ -95,7 +95,7 @@ def delete_clip(
     clips_dir: Path = Depends(get_clips_dir),
 ):
     """Remove one of the user's own clips, for undoing a bad take."""
-    owned = clip_id.startswith(f"{signer_id(user)}_")
+    owned = clip_id.startswith(f"{signer_id(user.id)}_")
     if not (owned and _SAFE.fullmatch(label) and _SAFE.fullmatch(clip_id)):
         raise HTTPException(404, "Clip not found.")
     path = clips_dir / label / f"{clip_id}.npz"

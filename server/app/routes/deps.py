@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Query, Request
+from fastapi import Depends, Header, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
@@ -13,9 +13,24 @@ from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 TakeId = Annotated[str, Query(pattern="^[0-9a-f]{32}$")]
 
 
-def current_user(request: Request, db: Session = Depends(get_db)) -> User:
+def session_user_id(
+    request: Request, x_user_id: Annotated[int | None, Header()] = None
+) -> int:
+    """The id in the session cookie, whose account may be gone.
+
+    A page left open does not notice that another tab has signed in as somebody else.
+    Where that would do harm, it names the user it is showing in X-User-Id, and nothing
+    is done for anyone else."""
     user_id = request.session.get("user_id")
-    user = db.get(User, user_id) if user_id else None
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Not signed in")
+    if x_user_id is not None and x_user_id != user_id:
+        raise HTTPException(status_code=409, detail="Somebody else has signed in")
+    return user_id
+
+
+def current_user(user_id: int = Depends(session_user_id), db: Session = Depends(get_db)) -> User:
+    user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=401, detail="Not signed in")
     # Hands the connection back, so it is not held while the route waits for a

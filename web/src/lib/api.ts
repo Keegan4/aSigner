@@ -1,6 +1,17 @@
 export { getJson } from "@/lib/request";
 
 export type Me = { id: number; email: string; name: string; avatar_url: string | null };
+/** What there is of the signed-in user (GET /api/me/stored). */
+export type Stored = {
+  id: number;
+  email: string;
+  name: string;
+  attempts: number;
+  /** Signs with progress. */
+  progress: number;
+  translations: number;
+  clips: number;
+};
 export type LessonSummary = {
   slug: string;
   title: string;

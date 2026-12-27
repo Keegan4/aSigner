@@ -62,5 +62,12 @@ export async function getJson<T>(path: string): Promise<T | null> {
   return answer.json<T>();
 }
 
+/**
+ * Names the user a page is showing, for what must not be done as anyone else: another
+ * tab may have signed in as somebody else since. The server then answers 409.
+ */
+export const actingAs = (userId: number) => ({ "X-User-Id": String(userId) });
+export const SOMEBODY_ELSE = "Somebody else has signed in to aSigner in this browser since this page was opened.";
+
 /** What to tell the user about something that was thrown. */
 export const problem = (error: unknown) => (error instanceof RequestError ? error.message : BROKEN);

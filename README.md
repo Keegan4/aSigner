@@ -6,7 +6,7 @@ Learn Singapore Sign Language (SgSL) by signing to your camera and getting live 
 
 Built so far:
 
-- FastAPI server: Google sign-in, session cookie, lessons API, translation history API, delete-my-data, authenticated WebSocket.
+- FastAPI server: Google sign-in, session cookie, lessons API, translation history API, a copy of your data and account deletion, authenticated WebSocket.
 - Database schema and migrations (users, signs, lessons, attempts, progress, translations).
 - Next.js app: home page with lessons, camera check page with hand, body and face tracking.
 - Landmark frame format (256 floats per frame) and the shared normaliser.
@@ -29,7 +29,7 @@ FastAPI: normalise -> sign model -> scoring / captions -> Postgres
 
 ![Landmark pipeline and SignNet architecture](docs/figures/fig1_architecture.png)
 
-Video never leaves the browser. Only landmark coordinates are sent. Progress and past translations are stored as text. Training clips recorded on `/record` are stored as landmark coordinates (no video) until you delete them or your account.
+Video never leaves the browser. Only landmark coordinates are sent. Progress and past translations are stored as text. Training clips recorded on `/record` are stored as landmark coordinates (no video) until you delete them (on that page, during the same visit) or your account. `/account` (follow your name in the header) shows how much is stored, downloads it as one JSON file (without the clips' coordinates) and deletes the account with all of it. Takes from `/train` are anonymous, so they are not part of an account and stay.
 
 ## Run locally
 

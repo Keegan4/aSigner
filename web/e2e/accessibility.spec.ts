@@ -18,6 +18,7 @@ const PAGES: [path: string, ready: (page: Page) => Promise<unknown>][] = [
   ["/translations", (p) => p.getByText("Sentence 1.", { exact: true }).waitFor()],
   ["/train", (p) => p.getByRole("region", { name: "Sign to record" }).waitFor()],
   ["/record", (p) => p.getByRole("heading", { level: 1 }).waitFor()],
+  ["/account", (p) => p.getByRole("button", { name: "Delete my account…" }).waitFor()],
   ["/check", (p) => p.getByRole("heading", { level: 1 }).waitFor()],
   ["/styleguide", (p) => p.getByRole("heading", { level: 1 }).waitFor()],
 ];
@@ -82,6 +83,15 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.getByText("Delete for good?")).toBeVisible();
       await expectAccessible(page, "confirming a deletion");
 
+      await page.goto("/account");
+      await page.getByRole("button", { name: "Delete my account…" }).click();
+      await expectAccessible(page, "deleting the account");
+      await page.route("**/api/me", (route) => route.fulfill({ status: 401 }), { times: 1 });
+      await page.getByLabel(/^Type/).fill("delete");
+      await page.getByRole("button", { name: "Delete my account for good" }).click();
+      await expect(page.getByText("so this did nothing")).toBeVisible();
+      await expectAccessible(page, "a deletion that failed");
+
       await page.goto("/translate");
       await api.sentences("hold");
       await page.getByRole("button", { name: "End sentence" }).click();
@@ -93,11 +103,14 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expectAccessible(page, "phone menu");
 
       await page.context().clearCookies();
-      for (const path of ["/", "/progress", "/review", "/translations"]) {
+      for (const path of ["/", "/progress", "/review", "/translations", "/account"]) {
         await page.goto(path);
         await expect(page.getByRole("link", { name: /^Sign in/ }).first()).toBeVisible();
         await expectAccessible(page, `${path} signed out`);
       }
+      await page.goto("/account?deleted");
+      await expect(page.getByRole("heading", { name: "Your account is deleted" })).toBeVisible();
+      await expectAccessible(page, "account deleted");
       // The browser reports each question the server answers with "sign in first", and nothing else.
       expect(consoleErrors.filter((e) => !e.includes("401 (Unauthorized)"))).toEqual([]);
       consoleErrors.length = 0;

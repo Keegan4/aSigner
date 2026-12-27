@@ -191,7 +191,7 @@ function Nav({ pathname }: { pathname: string | null }) {
 
       <div className="ml-auto flex items-center gap-2">
         <div className="hidden items-center gap-2 lg:flex">
-          <Account session={session} />
+          <Account session={session} pathname={pathname} />
         </div>
         {me === null && !session.failed && (
           <ButtonLink native href="/api/auth/login" variant="primary" size="sm" className="lg:hidden">
@@ -226,7 +226,7 @@ function Nav({ pathname }: { pathname: string | null }) {
             ))}
           </ul>
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-            <Account session={session} stacked />
+            <Account session={session} pathname={pathname} stacked onNavigate={close} />
           </div>
         </nav>
       </div>
@@ -280,7 +280,17 @@ function MenuLink({
   );
 }
 
-function Account({ session, stacked = false }: { session: Session; stacked?: boolean }) {
+function Account({
+  session,
+  pathname,
+  stacked = false,
+  onNavigate,
+}: {
+  session: Session;
+  pathname: string | null;
+  stacked?: boolean;
+  onNavigate?: () => void;
+}) {
   const { me, failed, retry, devLogin, signOut } = session;
   const [stuck, setStuck] = useState(false);
   if (failed) {
@@ -302,7 +312,15 @@ function Account({ session, stacked = false }: { session: Session; stacked?: boo
           title={me.email}
         >
           {stacked ? "Signed in as " : ""}
-          <span className="font-medium text-foreground">{me.name || me.email}</span>
+          <Link
+            href="/account"
+            onClick={onNavigate}
+            aria-current={pathname === "/account" ? "page" : undefined}
+            className="inline-flex min-h-9 items-center rounded-control px-1 font-medium text-foreground underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-foreground"
+          >
+            <span className="sr-only">Your account: </span>
+            {me.name || me.email}
+          </Link>
         </span>
         <Button size="sm" variant="ghost" icon={<IconSignOut size={16} />} onClick={async () => setStuck(!(await signOut()))}>
           {stuck ? "Sign out failed. Try again" : "Sign out"}

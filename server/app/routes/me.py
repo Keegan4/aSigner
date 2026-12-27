@@ -1,12 +1,14 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy.orm import Session
+from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.db import get_db
-from app.models import User
-from app.routes.deps import current_user
-from app.services.clips import delete_clips_for, get_clips_dir
+from app.core.db import get_db, get_session_factory
+from app.models import User, now
+from app.routes.deps import current_user, session_user_id
+from app.services.account import count_rows, export
+from app.services.clips import count_clips, delete_clips_for, get_clips_dir, signer_id
 
 router = APIRouter(prefix="/api/me", tags=["me"])
 
@@ -16,15 +18,56 @@ def read_me(user: User = Depends(current_user)):
     return {"id": user.id, "email": user.email, "name": user.name, "avatar_url": user.avatar_url}
 
 
-@router.delete("", status_code=204)
-def delete_me(
-    request: Request,
+@router.get("/stored")
+def stored(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
     clips_dir: Path = Depends(get_clips_dir),
 ):
-    """Remove the account and everything stored for it, including recorded clips."""
-    delete_clips_for(user, clips_dir)
-    db.delete(user)
-    db.commit()
+    """What there is of the user: how many rows of each kind, and clips."""
+    counts = count_rows(db, user.id)
+    db.commit()  # hands the connection back before looking through the files
+    clips = sum(count_clips(clips_dir, signer_id(user.id)).values())
+    return {"id": user.id, "email": user.email, "name": user.name, "clips": clips, **counts}
+
+
+@router.get("/export")
+def download(
+    user: User = Depends(current_user),
+    sessions: sessionmaker[Session] = Depends(get_session_factory),
+    clips_dir: Path = Depends(get_clips_dir),
+):
+    """Everything stored for the user as a JSON file, except the clips' frames."""
+    clips = count_clips(clips_dir, signer_id(user.id))
+    return StreamingResponse(
+        export(sessions, user, clips),
+        media_type="application/json",
+        headers={
+            "Content-Disposition": f'attachment; filename="asigner-data-{now():%Y-%m-%d}.json"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.delete("", status_code=204)
+def delete_me(
+    request: Request,
+    user_id: int = Depends(session_user_id),
+    db: Session = Depends(get_db),
+    clips_dir: Path = Depends(get_clips_dir),
+):
+    """Remove the account and everything stored for it, including recorded clips.
+
+    Asked again after the account is gone, because the first answer was lost, it says
+    the same. No other account can be meant: ids are never used twice.
+
+    Other sites cannot ask: the session cookie is SameSite=Lax, and browsers send a
+    DELETE from another origin only if this server allows it, which it never does."""
+    delete_clips_for(signer_id(user_id), clips_dir)
+    user = db.get(User, user_id)
+    if user is not None:
+        db.delete(user)
+        db.commit()
+    # Once more for a clip that was being saved meanwhile; one saved later removes itself.
+    delete_clips_for(signer_id(user_id), clips_dir)
     request.session.clear()
