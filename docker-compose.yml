@@ -45,7 +45,9 @@ services:
     ports:
       - "3000:3000"
     depends_on:
-      - server
+      # Its Dockerfile has the health check: up, migrated and able to reach the database.
+      server:
+        condition: service_healthy
 
 volumes:
   pgdata:

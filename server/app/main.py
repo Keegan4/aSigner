@@ -1,10 +1,15 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Response
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import routes, ws
 from app.core.config import get_settings
+from app.core.db import get_session_factory
+from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services.sentence import close_client
 
 settings = get_settings()
@@ -33,4 +38,29 @@ app.include_router(ws.router)
 
 @app.get("/api/health")
 def health():
+    """The process is up. Says nothing about what it depends on; see /api/ready."""
     return {"status": "ok"}
+
+
+@app.get("/api/ready")
+def ready(
+    response: Response,
+    sessions: sessionmaker[Session] = Depends(get_session_factory),
+    recogniser: Recogniser | UnusableModel | None = Depends(get_recogniser),
+):
+    """Whether requests can be served: 503 while the database cannot be reached.
+
+    The model is only reported, because lessons and history work without one.
+    """
+    try:
+        with sessions() as db:
+            db.execute(text("SELECT 1"))
+        database = True
+    except SQLAlchemyError:
+        database = False
+        response.status_code = 503
+    return {
+        "status": "ok" if database else "unavailable",
+        "database": database,
+        "model": recogniser is not None and not isinstance(recogniser, UnusableModel),
+    }

@@ -115,7 +115,7 @@ def test_a_socket_waiting_for_the_database_does_not_stop_the_server(signed_in, d
     a = sign_id(db_factory, "A")
     pool = db_factory.kw["bind"].pool
     with signed_in.websocket_connect("/ws/practice", headers=ORIGIN) as ws:
-        taken = [pool.connect() for _ in range(15)]  # 5 + 10 overflow: all there are
+        taken = [pool.connect() for _ in range(pool.size() + pool._max_overflow)]
         try:
             ws.send_json({"type": "start", "sign_id": a})
             began = time.monotonic()

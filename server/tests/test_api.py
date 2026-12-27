@@ -1,13 +1,43 @@
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.orm import sessionmaker
 from starlette.websockets import WebSocketDisconnect
 
+from app.core.config import get_settings
+from app.core.db import get_session_factory, make_engine
+from app.main import app
 from app.models import Attempt, Lesson, Sign, Translation, User, now
+from app.recognition.recogniser import get_recogniser
 from app.routes.auth import upsert_user
 
 
 def test_health(client):
     assert client.get("/api/health").json() == {"status": "ok"}
+
+
+def test_ready_needs_the_database_but_not_a_model(client, tmp_path):
+    response = client.get("/api/ready")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "database": True, "model": False}
+
+    unreachable = make_engine(f"sqlite:///{tmp_path / 'missing' / 'x.db'}")
+    app.dependency_overrides[get_session_factory] = lambda: sessionmaker(bind=unreachable)
+    app.dependency_overrides[get_recogniser] = lambda: object()
+    response = client.get("/api/ready")
+    assert response.status_code == 503
+    assert response.json() == {"status": "unavailable", "database": False, "model": True}
+    assert client.get("/api/health").status_code == 200
+
+
+def test_pool_settings_apply_to_postgres_only(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "db_pool_size", 3)
+    monkeypatch.setattr(settings, "db_max_overflow", 4)
+    monkeypatch.setattr(settings, "db_pool_timeout", 2.5)
+    pool = make_engine("postgresql+psycopg://nobody@localhost/none").pool  # does not connect
+    assert (pool.size(), pool._max_overflow, pool.timeout()) == (3, 4, 2.5)
+    with make_engine("sqlite://").connect() as connection:
+        assert connection.scalar(text("SELECT 1")) == 1
 
 
 def test_protected_routes_need_a_session(client):

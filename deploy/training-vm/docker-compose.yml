@@ -48,7 +48,9 @@ services:
         API_URL: http://server:8000
     restart: unless-stopped
     depends_on:
-      - server
+      # Its Dockerfile has the health check: up, migrated and able to reach the database.
+      server:
+        condition: service_healthy
 
   caddy:
     image: caddy:2

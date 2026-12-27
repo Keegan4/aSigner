@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=("../.env", ".env"), extra="ignore")
 
     database_url: str = "sqlite:///./asigner.db"
+    # Postgres connections kept open, how many more may open under load, and how long
+    # a request waits for one before it fails. SQLite ignores these.
+    db_pool_size: int = Field(default=5, ge=1)
+    db_max_overflow: int = Field(default=10, ge=0)
+    db_pool_timeout: float = Field(default=10, gt=0)
     session_secret: str = "dev-only-secret"
     google_client_id: str = ""
     google_client_secret: str = ""

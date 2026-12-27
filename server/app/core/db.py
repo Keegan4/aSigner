@@ -14,6 +14,11 @@ class Base(DeclarativeBase):
 def make_engine(url: str, **kwargs):
     if url.startswith("sqlite"):
         kwargs.setdefault("connect_args", {"check_same_thread": False})
+    else:
+        settings = get_settings()
+        kwargs.setdefault("pool_size", settings.db_pool_size)
+        kwargs.setdefault("max_overflow", settings.db_max_overflow)
+        kwargs.setdefault("pool_timeout", settings.db_pool_timeout)
     return create_engine(url, pool_pre_ping=True, **kwargs)
 
 
