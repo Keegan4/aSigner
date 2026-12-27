@@ -52,11 +52,17 @@ async function fetchOlder({ user }: History, before: number): Promise<History | 
 const MAIN = "main#main";
 
 export function TranslationHistory() {
-  const { state, setData, retry } = useLoad(fetchFirst);
-  const history = state.status === "ready" ? state.data : null;
   const [failed, setFailed] = useState<string | null>(null);
   /** The user whose list this was when the server said that somebody else is signed in. */
   const [replaced, setReplaced] = useState<number | null>(null);
+  const { state, setData, retry } = useLoad(async () => {
+    const now = await fetchFirst();
+    // Said of the list before, which may have been somebody else's.
+    setFailed(null);
+    setReplaced(null);
+    return now;
+  });
+  const history = state.status === "ready" ? state.data : null;
   const [loadingMore, setLoadingMore] = useState(false);
   const [notice, setNotice] = useState("");
   const focusAfter = useRef<string | null>(null);
@@ -73,12 +79,13 @@ export function TranslationHistory() {
 
   async function loadMore(from: History, before: number) {
     setLoadingMore(true);
-    const page = await fetchOlder(from, before).catch((e) => {
+    const page = await fetchOlder(from, before).catch((e: unknown) => {
       if (e instanceof RequestError && e.status === 409) setReplaced(from.user);
+      else setFailed("Older translations could not be loaded. Try again.");
     });
     setLoadingMore(false);
+    if (page === undefined) return;
     if (page === null) return setData(null);
-    if (!page) return setFailed("Older translations could not be loaded. Try again.");
     setFailed(null);
     setReplaced(null);
     // Reading goes on from the first new row, or stays put when there was nothing older.

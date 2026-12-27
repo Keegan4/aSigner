@@ -37,11 +37,17 @@ const clipsText = (n: number) => `${n} ${n === 1 ? "clip" : "clips"}`;
 
 /** Every clip the user has saved on /record, by sign, to look at and to delete. */
 export function ClipsView() {
-  const { state, setData, retry } = useLoad(load);
-  const overview = state.status === "ready" ? state.data : null;
   const [failed, setFailed] = useState<string | null>(null);
   /** The user whose clips these were when the server said that somebody else is signed in. */
   const [replaced, setReplaced] = useState<number | null>(null);
+  const { state, setData, retry } = useLoad(async () => {
+    const now = await load();
+    // Said of the list before, which may have been somebody else's.
+    setFailed(null);
+    setReplaced(null);
+    return now;
+  });
+  const overview = state.status === "ready" ? state.data : null;
   const [notice, setNotice] = useState("");
   const focusAfter = useRef<string | null>(null);
 

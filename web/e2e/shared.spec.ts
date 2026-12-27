@@ -2,7 +2,7 @@ import path from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { comeBack, expect, realPractice, result, signIn, test } from "./test";
+import { comeBack, expect, realPractice, result, saveClip, signIn, test } from "./test";
 
 // A page is open for one person when another signs in, in another tab of the same
 // browser. What the page does next must not be done as that other person.
@@ -92,6 +92,76 @@ test("past translations are neither said to be deleted nor mixed with those of w
   await signIn(page, "developer");
   expect((await stored(page)).translations).toBe(60);
   expect(consoleErrors.filter((e) => !/409 \(Conflict\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+/** Goes to the lessons and back, with no page load. */
+async function leaveAndReturn(page: Page) {
+  await page.getByRole("link", { name: "Lessons", exact: true }).first().click();
+  await expect(page).toHaveURL(/3100\/$/);
+  const listed = page.waitForResponse(/api\/(translations\?limit=50|clips\/counts)$/);
+  await page.goBack();
+  await listed;
+}
+
+test("what went wrong with the translations of one person is not said to the next", async ({ page, api, consoleErrors }) => {
+  await api.reset({ translations: 60 });
+  await page.goto("/translations");
+  const more = page.getByRole("button", { name: "Load more" });
+  const failed = page.getByRole("alert").filter({ hasText: "Older translations could not be loaded." });
+
+  await page.route("**/api/translations?*before=*", (route) => route.abort(), { times: 1 });
+  await more.click();
+  await expect(failed).toBeVisible();
+  await signIn(page, "somebody else");
+  await leaveAndReturn(page);
+  await expect(page.getByText("No translations yet.")).toBeVisible();
+  await expect(failed).toHaveCount(0);
+
+  // Refused, rather than failed: nor is it said then.
+  await signIn(page, "developer");
+  await leaveAndReturn(page);
+  await expect(more).toBeVisible();
+  await signIn(page, "somebody else");
+  await more.click();
+  await expect(told(page)).toBeVisible();
+  await leaveAndReturn(page);
+  await expect(page.getByText("No translations yet.")).toBeVisible();
+  await expect(failed).toHaveCount(0);
+  await signIn(page, "developer");
+  await leaveAndReturn(page);
+  await expect(more).toBeVisible();
+  await expect(told(page)).toHaveCount(0); // they are the one signed in again
+  expect(consoleErrors.filter((e) => !/ERR_FAILED|409 \(Conflict\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+test("what went wrong with the clips of one person is not said to the next", async ({ page, consoleErrors }) => {
+  for (const who of ["somebody else", "developer"] as const) {
+    await signIn(page, who);
+    await saveClip(page, "A");
+  }
+  await page.goto("/record/clips");
+  const remove = async () => {
+    await page.getByRole("button", { name: "Delete all clips of A" }).click();
+    await page.getByRole("button", { name: "Yes, delete all clips of A" }).click();
+  };
+  await page.route("**/api/clips?*", (route) => route.abort(), { times: 1 });
+  await remove();
+  const failed = page.getByRole("alert").filter({ hasText: "could not be deleted" });
+  await expect(failed).toBeVisible();
+  await signIn(page, "somebody else");
+  await leaveAndReturn(page);
+  await expect(page.getByText("1 clip", { exact: true })).toBeVisible();
+  await expect(failed).toHaveCount(0);
+  await signIn(page, "developer");
+  await remove();
+  await expect(told(page)).toBeVisible();
+  await signIn(page, "somebody else");
+  await leaveAndReturn(page);
+  await expect(page.getByText("1 clip", { exact: true })).toBeVisible();
+  await expect(told(page)).toHaveCount(0);
+  expect(consoleErrors.filter((e) => !/ERR_FAILED|409 \(Conflict\)/.test(e))).toEqual([]);
   consoleErrors.length = 0;
 });
 
