@@ -2,6 +2,13 @@ import type { Locator } from "@playwright/test";
 
 import { expect, realPractice, result, show, test } from "./test";
 
+declare global {
+  interface Window {
+    /** How much of the page has moved by itself (cumulative layout shift). */
+    e2eShift: number;
+  }
+}
+
 const whole = (what: Locator) => expect(what).toBeInViewport({ ratio: 0.99 });
 
 for (const [name, viewport] of [
@@ -35,3 +42,29 @@ for (const [name, viewport] of [
     });
   });
 }
+
+test("nothing jumps when what a page loads arrives", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 700)); // long enough to be painted without it
+    await route.fallback();
+  });
+  await page.addInitScript(() => {
+    window.e2eShift = 0;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) window.e2eShift += (entry as unknown as { value: number }).value;
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+  for (const [path, heading] of [
+    ["/lessons/alphabet", "Fingerspelling A-Z"],
+    ["/lessons/alphabet/quiz", "Quiz: Fingerspelling A-Z"],
+    ["/account", "Your account"],
+    ["/progress", "Your progress"],
+  ]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+    await expect(page.getByText("Loading…")).toHaveCount(0);
+    await page.waitForTimeout(100);
+    expect(await page.evaluate(() => window.e2eShift), path).toBeLessThan(0.05);
+  }
+});

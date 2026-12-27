@@ -54,6 +54,8 @@ export function Shell({
       tabIndex={-1}
       className={cn(
         "mx-auto flex w-full flex-1 flex-col gap-6 px-4 pt-6 pb-16 outline-none sm:gap-8 sm:px-6 sm:pt-8",
+        // With the header (4rem) this fills the screen, so that the footer is not seen to jump when what is loading arrives.
+        "min-h-[calc(100svh-4rem)]",
         WIDTH[width ?? (wide ? "wide" : "narrow")],
       )}
     >
