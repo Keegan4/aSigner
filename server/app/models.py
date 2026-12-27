@@ -26,6 +26,9 @@ def now() -> datetime:
 
 class User(Base):
     __tablename__ = "users"
+    # Session cookies and clip files name a user by id, so the id of a deleted account
+    # must not come back. Postgres never repeats one; SQLite has to be told.
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     google_sub: Mapped[str] = mapped_column(String(64), unique=True, index=True)

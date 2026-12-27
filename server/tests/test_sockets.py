@@ -4,11 +4,12 @@ import threading
 import time
 
 import pytest
+from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import get_settings
 from app.main import app
-from app.models import User
+from app.models import Attempt, Translation, User
 from app.recognition.recogniser import get_recogniser
 from app.ws import session
 from tests import test_practice, test_translate
@@ -118,3 +119,56 @@ def test_a_socket_has_one_prediction_running_at_most(signed_in, db_factory, path
                 pass
     assert total >= 4
     assert most == 1
+
+
+@pytest.mark.parametrize("path", SOCKETS[1:])  # all but the echo, which only takes bytes
+def test_a_session_without_an_account_is_not_signed_in(client, path):
+    app.dependency_overrides[get_recogniser] = lambda: None
+    client.post("/test/login/99")
+    with client.websocket_connect(path, headers=ORIGIN) as ws:
+        ws.send_json({"type": "start"})
+        with pytest.raises(WebSocketDisconnect) as closed:
+            pytest.fail(f"answered with {ws.receive_json()}")
+    assert closed.value.code == 4401
+
+
+@pytest.mark.parametrize("path", ["/ws/practice", "/ws/translate", "/ws/translate-video?save=true"])
+def test_a_socket_whose_account_is_deleted_meanwhile_ends_as_signed_out(
+    signed_in, user, db_factory, connections_held, path
+):
+    fake = test_practice.FakeRecogniser() if "practice" in path else test_translate.FakeRecogniser()
+    app.dependency_overrides[get_recogniser] = lambda: fake
+    with signed_in.websocket_connect(path, headers=ORIGIN) as ws:
+        if "practice" in path:
+            ws.send_json({"type": "start", "sign_id": sign_id(db_factory, "A")})
+        assert ws.receive_json()["type"] == "ready"
+        with db_factory() as db:  # in another tab, by which time someone else has joined
+            db.delete(db.get(User, user.id))
+            db.commit()
+            db.add(User(google_sub="sub-2", email="later@example.com"))
+            db.commit()
+        if "practice" in path:
+            for _ in range(10):
+                ws.send_bytes(recorded_frame(0))
+            ws.send_json({"type": "score"})
+        elif "video" in path:
+            for i in range(1, 2 * test_translate.FPS):
+                ws.send_bytes(test_translate.video_frame("A", i / test_translate.FPS))
+            ws.send_json({"type": "end"})
+        else:
+            began = time.monotonic()
+            while time.monotonic() - began < 1.7:
+                ws.send_bytes(test_translate.frame("A").tobytes())
+                time.sleep(0.01)
+            ws.send_json({"type": "flush"})
+            for _ in range(10):  # the camera goes on, and the failed write is noticed with its next message
+                time.sleep(0.1)
+                ws.send_bytes(test_translate.frame("A").tobytes())
+        with pytest.raises(WebSocketDisconnect) as closed:
+            while (message := ws.receive_json())["type"] not in ("result", "sentence", "done"):
+                pass
+            pytest.fail(f"answered with {message}")
+        assert closed.value.code == 4401
+    assert connections_held() == 0
+    with db_factory() as db:  # nothing went to the newcomer
+        assert db.scalars(select(Attempt)).all() == db.scalars(select(Translation)).all() == []

@@ -292,3 +292,16 @@ def test_session_secret_must_be_strong_off_localhost():
     Settings(
         _env_file=None, frontend_url="https://asigner.example", session_secret="x" * 64
     ).check_session_secret()
+
+
+def test_the_cookie_of_a_deleted_account_never_matches_a_later_one(signed_in, user, db_factory):
+    old = signed_in.cookies.get("session")
+    assert signed_in.delete("/api/me").status_code == 204
+    with db_factory() as db:
+        later = User(google_sub="sub-2", email="later@example.com")
+        db.add(later)
+        db.commit()
+    signed_in.cookies.clear()
+    signed_in.cookies.set("session", old)
+    assert signed_in.get("/api/me").status_code == 401
+    assert later.id != user.id

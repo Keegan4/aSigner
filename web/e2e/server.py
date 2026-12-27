@@ -23,7 +23,7 @@ from sqlalchemy import delete, select  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
 from app.core.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import Attempt, Progress, Sign, TrainingSample, Translation, User, now  # noqa: E402
+from app.models import Attempt, Progress, Sign, TrainingSample, Translation, now  # noqa: E402
 from app.recognition.features import IDLE_LABEL  # noqa: E402
 from app.recognition.recogniser import get_recogniser  # noqa: E402
 from app.routes.auth import upsert_user  # noqa: E402
@@ -73,7 +73,8 @@ def reset(
     write.set()
     shutil.rmtree(get_clips_dir(), ignore_errors=True)
     with SessionLocal() as db:
-        for table in (Attempt, Progress, Translation, TrainingSample, User):
+        # Not the user: the test is signed in as them, and a new one would have another id.
+        for table in (Attempt, Progress, Translation, TrainingSample):
             db.execute(delete(table))
         user = upsert_user(db, {"sub": "dev-local", "email": "dev@localhost", "name": "Local developer"})
         sign_ids = {gloss: id_ for id_, gloss in db.execute(select(Sign.id, Sign.gloss))}
