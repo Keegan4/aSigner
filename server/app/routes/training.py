@@ -5,6 +5,7 @@ the X-Training-Code header. Each browser sends its own random X-Contributor toke
 so its takes can be counted and undone; only a hash of it is stored.
 """
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -74,7 +75,7 @@ async def save_sample(
 ):
     """Store one take. The body is the raw frames back to back, 1024 bytes each."""
     body = await read_take(request)
-    sample = _run(training.save_sample, db, label, fps, body, who)
+    sample = await run_in_threadpool(_run, training.save_sample, db, label, fps, body, who)
     return {"id": sample.id, "label": sample.label, "frames": sample.frame_count}
 
 

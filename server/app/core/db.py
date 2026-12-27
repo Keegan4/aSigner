@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 
+from fastapi import Depends
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -20,6 +21,14 @@ engine = make_engine(get_settings().database_url)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 
-def get_db() -> Iterator[Session]:
-    with SessionLocal() as session:
+def get_session_factory() -> sessionmaker[Session]:
+    """For code that outlives a request, such as a socket: it opens a session for
+    each piece of work, in a thread, so no connection is held in between.
+
+    Tests override this one dependency to point everything at their database."""
+    return SessionLocal
+
+
+def get_db(sessions: sessionmaker[Session] = Depends(get_session_factory)) -> Iterator[Session]:
+    with sessions() as session:
         yield session

@@ -4,7 +4,8 @@ from datetime import datetime, timedelta
 
 import numpy as np
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import Attempt, Progress, now
 from app.recognition.features import IDLE_LABEL, WINDOW_SECONDS, normalise
@@ -73,7 +74,9 @@ def record_attempt(
     at = at or now()
     db.add(Attempt(user_id=user_id, sign_id=sign_id, score=score, passed=passed, created_at=at))
     progress = db.scalar(
-        select(Progress).where(Progress.user_id == user_id, Progress.sign_id == sign_id)
+        select(Progress)
+        .where(Progress.user_id == user_id, Progress.sign_id == sign_id)
+        .with_for_update()  # two tabs may finish the same sign at once (no-op on SQLite)
     )
     if progress is None:
         progress = Progress(user_id=user_id, sign_id=sign_id, mastery=0, streak=0)
@@ -88,3 +91,17 @@ def record_attempt(
         progress.next_review_at = at
     db.commit()
     return progress
+
+
+def store_attempt(
+    sessions: sessionmaker[Session], user_id: int, sign_id: int, score: float, passed: bool
+) -> Progress:
+    """`record_attempt` in a session of its own, for sockets to run in a thread."""
+    try:
+        with sessions() as db:
+            return record_attempt(db, user_id, sign_id, score, passed)
+    except IntegrityError:
+        # Another socket stored this user's first attempt at the sign in the
+        # meantime, so there is a progress row to update now.
+        with sessions() as db:
+            return record_attempt(db, user_id, sign_id, score, passed)

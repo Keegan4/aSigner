@@ -4,14 +4,14 @@ import time
 import numpy as np
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.db import get_db
+from app.core.db import get_session_factory
 from app.models import Sign
 from app.recognition.features import decode
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services.model_info import describe
-from app.services.practice import MAX_FRAMES, MIN_FRAMES, last_window, record_attempt, score_clip
+from app.services.practice import MAX_FRAMES, MIN_FRAMES, last_window, score_clip, store_attempt
 from app.ws.session import authorise
 
 router = APIRouter()
@@ -22,10 +22,15 @@ BAD_MODEL = "The installed sign model cannot be used. It needs retraining with m
 clock = time.monotonic
 
 
+def find_sign(sessions: sessionmaker[Session], sign_id: int) -> Sign | None:
+    with sessions() as db:
+        return db.get(Sign, sign_id)
+
+
 @router.websocket("/ws/practice")
 async def practice(
     ws: WebSocket,
-    db: Session = Depends(get_db),
+    sessions: sessionmaker[Session] = Depends(get_session_factory),
     recogniser: Recogniser | None = Depends(get_recogniser),
 ):
     """Score attempts at a named sign.
@@ -74,7 +79,9 @@ async def practice(
 
             if kind == "start":
                 sign_id = command.get("sign_id")
-                target = db.get(Sign, sign_id) if isinstance(sign_id, int) else None
+                target = None
+                if isinstance(sign_id, int):
+                    target = await run_in_threadpool(find_sign, sessions, sign_id)
                 if target is None:
                     await error("unknown_sign", "That sign does not exist.")
                 elif isinstance(recogniser, UnusableModel):
@@ -100,7 +107,9 @@ async def practice(
                     await error("too_short", "Not enough frames were received to score.")
                 else:
                     result = await run_in_threadpool(score_clip, recogniser, attempt, sign.gloss)
-                    progress = record_attempt(db, user_id, sign.id, result.score, result.passed)
+                    progress = await run_in_threadpool(
+                        store_attempt, sessions, user_id, sign.id, result.score, result.passed
+                    )
                     await ws.send_json(
                         {
                             "type": "result",

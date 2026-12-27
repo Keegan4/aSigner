@@ -11,6 +11,9 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     user = db.get(User, user_id) if user_id else None
     if user is None:
         raise HTTPException(status_code=401, detail="Not signed in")
+    # Hands the connection back, so it is not held while the route waits for a
+    # thread, an upload or the sentence model. The loaded user stays readable.
+    db.commit()
     return user
 
 

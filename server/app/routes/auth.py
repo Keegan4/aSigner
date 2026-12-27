@@ -1,5 +1,6 @@
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -52,7 +53,7 @@ async def callback(request: Request, db: Session = Depends(get_db)):
     info = token.get("userinfo")
     if not info or not info.get("email_verified", False):
         raise HTTPException(400, "Google did not return a verified account.")
-    user = upsert_user(db, info)
+    user = await run_in_threadpool(upsert_user, db, info)
     request.session.clear()
     request.session["user_id"] = user.id
     return RedirectResponse(get_settings().frontend_url)

@@ -5,9 +5,9 @@ import time
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.db import get_db
+from app.core.db import get_session_factory
 from app.recognition.features import FRAME_SIZE, decode
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services.model_info import describe
@@ -48,7 +48,7 @@ clock = time.monotonic
 @router.websocket("/ws/translate")
 async def translate(
     ws: WebSocket,
-    db: Session = Depends(get_db),
+    sessions: sessionmaker[Session] = Depends(get_session_factory),
     recogniser: Recogniser | None = Depends(get_recogniser),
 ):
     """Translate continuous signing.
@@ -70,7 +70,7 @@ async def translate(
 
     async def finish(glosses: list[str]):
         if glosses:
-            saved = await save_translation(db, user_id, glosses)
+            saved = await save_translation(sessions, user_id, glosses)
             saved["created_at"] = saved["created_at"].isoformat()
             await ws.send_json({"type": "sentence", **saved})
 
@@ -114,7 +114,7 @@ async def translate(
 async def translate_video(
     ws: WebSocket,
     save: bool = False,
-    db: Session = Depends(get_db),
+    sessions: sessionmaker[Session] = Depends(get_session_factory),
     recogniser: Recogniser | None = Depends(get_recogniser),
 ):
     """Translate a recorded video, frame by frame. A debugging aid for the model.
@@ -143,7 +143,7 @@ async def translate_video(
         if not glosses:
             return
         if save:
-            sentence = await save_translation(db, user_id, glosses)
+            sentence = await save_translation(sessions, user_id, glosses)
             sentence["created_at"] = sentence["created_at"].isoformat()
         else:
             text, from_model = await make_sentence(glosses)

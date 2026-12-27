@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -34,16 +35,23 @@ async def save_clip(
     clips_dir: Path = Depends(get_clips_dir),
 ):
     """Store one clip. The body is the raw frames back to back, 1024 bytes each."""
+    body = await read_take(request)
+    return await run_in_threadpool(_store_clip, db, clips_dir, signer_id(user), label, fps, body)
+
+
+def _store_clip(
+    db: Session, clips_dir: Path, signer: str, label: str, fps: float, body: bytes
+) -> dict:
+    """The blocking part of save_clip: check the label, then compress and write the file."""
     known = label == IDLE_LABEL or (
         _SAFE.fullmatch(label) and db.scalar(select(Sign).where(Sign.gloss == label)) is not None
     )
     if not known:
         raise HTTPException(404, "Unknown sign.")
     try:
-        frames = decode_take(await read_take(request))
+        frames = decode_take(body)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    signer = signer_id(user)
     clip_id = f"{signer}_{uuid.uuid4().hex}"
     folder = clips_dir / label
     folder.mkdir(parents=True, exist_ok=True)
