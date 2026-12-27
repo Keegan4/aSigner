@@ -1,14 +1,17 @@
 "use client";
 
-import { createContext, type ReactNode, useCallback, useContext } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 
 import { useLoad } from "@/hooks/useLoad";
 import { getJson, type Me } from "@/lib/api";
+import { onOtherUser } from "@/lib/otherUser";
 import { request } from "@/lib/request";
 
 export type Session = {
   /** undefined while loading, null when signed out or the server is not reachable. */
   me: Me | null | undefined;
+  /** The first user this tab knew of since it was loaded, whose things may be on screen; null for none. */
+  openedFor: number | null;
   /** Who is signed in could not be found out; `retry` asks again. */
   failed: boolean;
   retry: () => void;
@@ -21,14 +24,39 @@ export type Session = {
 const SessionContext = createContext<Session | null>(null);
 
 /**
- * Asks the server once who is signed in and which sign-in methods it offers,
- * for the header and the home page.
+ * Asks the server who is signed in and which sign-in methods it offers, for the
+ * header and the home page. Another tab may sign in as somebody else, so it asks
+ * again when the tab is come back to, and when the server says so to a page.
  */
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const { state, retry } = useLoad(() =>
+  const { state, setData, retry } = useLoad(() =>
     Promise.all([getJson<Me>("/api/me"), getJson<{ dev: boolean }>("/api/auth/methods").catch(() => null)]),
   );
   const [me, methods] = state.status === "ready" ? state.data : [state.status === "error" ? null : undefined, null];
+
+  const [openedFor, setOpenedFor] = useState<number | null>(null);
+  if (me && openedFor === null) setOpenedFor(me.id);
+
+  // Nothing but the name changes here: what a page holds, such as takes not yet saved, is not to be lost.
+  useEffect(() => {
+    if (openedFor === null) return; // a page opened signed out has nobody's things on it
+    let asking = false;
+    const check = async () => {
+      if (asking || document.visibilityState !== "visible") return;
+      asking = true;
+      const now = await getJson<Me>("/api/me").catch(() => undefined);
+      asking = false;
+      if (now !== undefined) setData(([me, methods]) => [now?.id === me?.id ? me : now, methods]);
+    };
+    const stop = onOtherUser(check);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check); // from another window beside this one
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+    };
+  }, [openedFor, setData]);
 
   const signOut = useCallback(async () => {
     const res = await request("/api/auth/logout", { method: "POST" }).catch(() => null);
@@ -38,17 +66,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return true;
   }, []);
 
-  const session = { me, failed: state.status === "error", retry, devLogin: Boolean(methods?.dev), signOut };
+  const session = { me, openedFor, failed: state.status === "error", retry, devLogin: Boolean(methods?.dev), signOut };
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 }
 
 /**
- * The user this page was opened for, whose name is in the header, to be named to the
- * server by whatever stores something. Undefined until it is known, null when nobody is.
+ * The user this page was opened for, to be named to the server by whatever stores
+ * something. Not simply who is signed in: that may have changed since, and is in the
+ * header. Undefined until it is known, null when nobody is.
  */
 export function usePageUser(): number | null | undefined {
-  const { me } = useSession();
-  return me && me.id;
+  const { me, openedFor } = useSession();
+  return openedFor ?? (me === undefined ? undefined : null);
 }
 
 export function useSession(): Session {

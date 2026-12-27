@@ -18,6 +18,7 @@ import { SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 import { usePageUser } from "@/hooks/useSession";
 import { type ModelInfo, WS_URL } from "@/lib/api";
+import { otherUserSeen } from "@/lib/otherUser";
 import { forUser, OTHER_USER, TOO_MANY, TOO_MANY_TEXT } from "@/lib/reconnect";
 import { FRAME_SIZE, packFrame } from "@/lib/tracking/features";
 import type { Trackers } from "@/lib/tracking/landmarkers";
@@ -216,7 +217,10 @@ export function VideoTranslator() {
       ws.onclose = (e) => {
         clearTimeout(patience.current);
         if (e.code === 4401) reject(new Error("signed-out"));
-        else if (e.code === OTHER_USER) reject(new Error("other-user"));
+        else if (e.code === OTHER_USER) {
+          otherUserSeen();
+          reject(new Error("other-user"));
+        }
         else if (e.code === TOO_MANY) reject(new Error(TOO_MANY_TEXT));
         else fail(ready ? LOST : "The aSigner server cannot be reached right now.");
       };

@@ -3,6 +3,8 @@
  * knows nothing of React or the DOM, so its timing can be tested.
  */
 
+import { otherUserSeen } from "@/lib/otherUser";
+
 /** Tries after a drop before it gives up and waits for `retry`: about a minute in all. */
 export const MAX_TRIES = 8;
 const FIRST_DELAY_MS = 1000;
@@ -109,7 +111,10 @@ export function openReconnecting(
       answered();
       if (openedAt !== null && Date.now() - openedAt >= STABLE_MS) tried = 0;
       if (e.code === 4401) on.state("signed-out");
-      else if (e.code === OTHER_USER) on.state("other-user");
+      else if (e.code === OTHER_USER) {
+        otherUserSeen();
+        on.state("other-user");
+      }
       else if (e.code === TOO_MANY) on.state("too-many");
       else if (FINAL_CODES.has(e.code)) on.state("closed");
       else if (tried >= MAX_TRIES) {

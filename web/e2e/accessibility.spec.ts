@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import axe from "axe-core";
 
-import { expect, saveClip, show, test } from "./test";
+import { comeBack, expect, saveClip, show, signIn, test } from "./test";
 
 /** Every page, and what shows that it has finished loading. */
 const PAGES: [path: string, ready: (page: Page) => Promise<unknown>][] = [
@@ -109,6 +109,14 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "End sentence" }).click();
       await expect(page.getByText("Writing…")).toBeVisible();
       await expectAccessible(page, "a sentence being written");
+
+      await signIn(page, "somebody else");
+      await comeBack(page);
+      await expect(page.getByRole("button", { name: "Reload", exact: true })).toBeVisible();
+      await expectAccessible(page, "somebody else signed in");
+      await signIn(page, "developer");
+      await comeBack(page);
+      await expect(page.getByRole("button", { name: "Reload", exact: true })).toBeHidden();
 
       await page.setViewportSize({ width: 390, height: 844 });
       await page.getByRole("button", { name: "Menu" }).click();

@@ -2,7 +2,7 @@ import path from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { expect, realPractice, result, signIn, test } from "./test";
+import { comeBack, expect, realPractice, result, signIn, test } from "./test";
 
 // A page is open for one person when another signs in, in another tab of the same
 // browser. What the page does next must not be done as that other person.
@@ -92,5 +92,85 @@ test("past translations are neither said to be deleted nor mixed with those of w
   await signIn(page, "developer");
   expect((await stored(page)).translations).toBe(60);
   expect(consoleErrors.filter((e) => !/409 \(Conflict\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+const note = (page: Page) => page.getByRole("banner").getByText("Somebody else is signed in now.");
+const named = (page: Page, name: string) => page.getByRole("link", { name: `Your account: ${name}` });
+
+test("the header says who is signed in once the page is come back to, and asks no more than that", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (r) => void (r.url().endsWith("/api/me") && asked.push(r.method())));
+  await page.goto("/progress");
+  await expect(named(page, "Local developer")).toBeVisible();
+  asked.length = 0;
+  await signIn(page, "somebody else");
+  await page.clock.install();
+  await page.clock.runFor(3_600_000);
+  expect(asked).toEqual([]); // nothing asks on a timer
+  await comeBack(page);
+  await expect(named(page, "Somebody else")).toBeVisible();
+  await expect(note(page)).toBeVisible();
+  expect(asked).toEqual(["GET"]);
+
+  // Back as before, there is nothing to say any more.
+  await signIn(page, "developer");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); // from a window beside this one
+  await expect(named(page, "Local developer")).toBeVisible();
+  await expect(note(page)).toHaveCount(0);
+
+  await signIn(page, "somebody else");
+  await comeBack(page);
+  await page.getByRole("button", { name: "Reload", exact: true }).click();
+  await expect(note(page)).toHaveCount(0);
+  await expect(named(page, "Somebody else")).toBeVisible();
+});
+
+test("the header hears of it from a page that was refused, and the page is still its first user's", async ({
+  page,
+  consoleErrors,
+}) => {
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/practice");
+  const record = page.getByRole("button", { name: "Record" });
+  await expect(record).toBeEnabled();
+  await signIn(page, "somebody else");
+  await blip(page);
+  await expect(named(page, "Somebody else")).toBeVisible();
+  await expect(told(page)).toBeVisible();
+  await page.getByRole("link", { name: "Translate", exact: true }).first().click();
+  await expect(told(page)).toBeVisible(); // the new name does not make it theirs
+  expect(await stored(page)).toMatchObject({ attempts: 0, translations: 0 });
+  consoleErrors.length = 0; // requests made while offline
+});
+
+test("takes that wait to be saved outlast the change of name", async ({ page, consoleErrors }) => {
+  await page.route("**/api/clips?*", (route) => route.abort(), { times: 1 });
+  await page.goto("/record");
+  await page.getByRole("button", { name: "Record", exact: true }).click();
+  const waiting = page.getByRole("status").filter({ hasText: "A take is waiting" });
+  await expect(waiting).toBeVisible();
+  await signIn(page, "somebody else");
+  await comeBack(page);
+  await expect(named(page, "Somebody else")).toBeVisible();
+  await expect(waiting).toBeVisible();
+  // Reloading would lose them, so the browser asks first.
+  const asked: string[] = [];
+  page.once("dialog", async (dialog) => {
+    asked.push(dialog.type());
+    await dialog.dismiss();
+  });
+  await page.getByRole("button", { name: "Reload", exact: true }).click();
+  await expect.poll(() => asked).toEqual(["beforeunload"]);
+  await expect(waiting).toBeVisible();
+  await page.getByRole("button", { name: "Save again" }).click();
+  await expect(told(page)).toBeVisible();
+  await signIn(page, "developer");
+  await comeBack(page);
+  await expect(named(page, "Local developer")).toBeVisible();
+  await page.getByRole("button", { name: "Save again" }).click();
+  await expect(waiting).toHaveCount(0);
+  expect((await stored(page)).clips).toBe(1);
+  expect(consoleErrors.filter((e) => !/ERR_FAILED|409 \(Conflict\)/.test(e))).toEqual([]);
   consoleErrors.length = 0;
 });

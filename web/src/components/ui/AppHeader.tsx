@@ -56,7 +56,31 @@ export function AppHeader() {
         </Suspense>
       </div>
       <OfflineNote />
+      <OtherUserNote />
     </header>
+  );
+}
+
+/** As OfflineNote. The page itself is left as it is, because it may hold something not saved yet. */
+function OtherUserNote() {
+  const { me, openedFor } = useSession();
+  const other = Boolean(me && openedFor !== null && me.id !== openedFor);
+  return (
+    <div
+      className={cn(
+        "flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-warning-line bg-warning-soft px-4 py-2 text-sm text-warning-fg",
+        other ? "flex" : "hidden",
+      )}
+    >
+      <p role="status">
+        {other && "Somebody else is signed in now. This page was opened for another person and may show their data."}
+      </p>
+      {other && (
+        <Button size="sm" onClick={() => window.location.reload()}>
+          Reload
+        </Button>
+      )}
+    </div>
   );
 }
 

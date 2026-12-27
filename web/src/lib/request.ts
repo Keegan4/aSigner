@@ -1,3 +1,5 @@
+import { otherUserSeen } from "@/lib/otherUser";
+
 /** Longer than any answer takes on a slow phone connection; the sentence model's own limit on the server is as long. */
 export const TIMEOUT_MS = 15_000;
 /** For a recorded take, which a slow connection needs longer to send. */
@@ -16,6 +18,7 @@ export class RequestError extends Error {
   }
 }
 
+const ACTING_AS = "X-User-Id";
 const OFFLINE = "You are offline. Check your connection.";
 const UNREACHABLE = "The aSigner server cannot be reached right now.";
 const TOO_SLOW = "The aSigner server is taking too long to answer.";
@@ -36,6 +39,7 @@ export async function request(path: string, init: RequestInit = {}, timeoutMs = 
   try {
     const res = await fetch(path, { credentials: "same-origin", ...init, signal: giveUp.signal });
     const body = await res.arrayBuffer(); // the body can stall as well
+    if (res.status === 409 && new Headers(init.headers).has(ACTING_AS)) otherUserSeen();
     return {
       status: res.status,
       ok: res.ok,
@@ -68,7 +72,7 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T | 
  * Names the user a page is showing, for what must not be done as anyone else: another
  * tab may have signed in as somebody else since. The server then answers 409.
  */
-export const actingAs = (userId: number) => ({ "X-User-Id": String(userId) });
+export const actingAs = (userId: number) => ({ [ACTING_AS]: String(userId) });
 export const SOMEBODY_ELSE = "Somebody else has signed in to aSigner in this browser since this page was opened.";
 
 /** What to tell the user about something that was thrown. */

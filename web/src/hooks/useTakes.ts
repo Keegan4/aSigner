@@ -184,6 +184,15 @@ export function useTakes({
   // Leaving the page only hides it, and nothing may be recorded meanwhile.
   useEffect(() => () => setRun(false), [setRun]);
 
+  // They are only here, so the browser asks before a reload or a closed tab takes them along.
+  const holding = unsaved.length > 0;
+  useEffect(() => {
+    if (!holding) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [holding]);
+
   const onFrame = useCallback((frame: Float32Array) => {
     buffer.current?.push(frame);
   }, []);
