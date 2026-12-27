@@ -13,6 +13,7 @@ import { Mastery, Shell } from "@/components/ui/Shell";
 import { Stat, StatGrid } from "@/components/ui/Stat";
 import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
 import { getJson, type LessonSummary, type Progress, type SignProgress } from "@/lib/api";
+import { practiceHref } from "@/lib/links";
 
 type State =
   | { status: "loading" | "signed-out" | "error" }
@@ -50,7 +51,7 @@ export function ProgressView() {
   const due = progress.signs.filter((s) => s.due);
   const mastered = progress.signs.filter((s) => s.mastery === max).length;
   const total = lessons.reduce((sum, l) => sum + l.sign_count, 0);
-  const practise = (s: SignProgress) => `/lessons/${encodeURIComponent(s.category)}/practice?sign=${s.sign_id}`;
+  const practise = (s: SignProgress) => practiceHref({ id: s.sign_id, lesson: s.category });
 
   return (
     <Shell back="/" backLabel="Lessons" title="Your progress">

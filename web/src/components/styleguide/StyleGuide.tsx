@@ -17,6 +17,7 @@ import { Kbd } from "@/components/ui/Kbd";
 import { Meter } from "@/components/ui/Meter";
 import { ModelNote } from "@/components/ui/ModelNote";
 import { SectionHeading } from "@/components/ui/SectionHeading";
+import { SessionSummary } from "@/components/ui/SessionSummary";
 import { Demo, Mastery, Shell } from "@/components/ui/Shell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Stat, StatGrid } from "@/components/ui/Stat";
@@ -289,6 +290,20 @@ export function StyleGuide() {
             <p className="text-sm text-muted">For a quieter panel.</p>
           </Card>
         </div>
+      </Section>
+
+      <Section id="sg-summary" title="End of a quiz or review">
+        <SessionSummary
+          label="Your score"
+          done={3}
+          total={5}
+          spoken="You got 3 of 5."
+          groups={[
+            { title: "Missed", signs: [{ id: 1, gloss: "A", lesson: "alphabet" }] },
+            { title: "Skipped", signs: [{ id: 2, gloss: "B", lesson: "alphabet" }] },
+          ]}
+          actions={<Button variant="primary">Retry missed</Button>}
+        />
       </Section>
 
       <Section id="sg-camera" title="Camera and capture">

@@ -1,0 +1,72 @@
+import type { ReactNode } from "react";
+
+import { Card } from "@/components/ui/Card";
+import { ChipLink } from "@/components/ui/Chip";
+import { IconQuiz } from "@/components/ui/Icons";
+import { Meter } from "@/components/ui/Meter";
+import { type PracticeTarget, practiceHref } from "@/lib/links";
+
+/** The end of a quiz or a review: the score, then the signs by how they went, each linking to its practice page. */
+export function SessionSummary({
+  label,
+  done,
+  total,
+  spoken,
+  groups,
+  actions,
+}: {
+  label: string;
+  done: number;
+  total: number;
+  /** The score as a sentence, for screen readers. */
+  spoken: string;
+  /** Empty groups are left out. */
+  groups: { title: string; signs: PracticeTarget[] }[];
+  actions: ReactNode;
+}) {
+  const shown = groups.filter((g) => g.signs.length > 0);
+  return (
+    <Card padding="lg" className="flex flex-col items-center gap-5 text-center">
+      <span className="flex size-14 items-center justify-center rounded-full bg-accent-soft text-accent-fg">
+        <IconQuiz size={28} />
+      </span>
+      <p role="status" className="flex flex-col gap-1">
+        <span aria-hidden className="text-sm font-medium text-muted">
+          {label}
+        </span>
+        <span aria-hidden className="text-4xl font-semibold tracking-tight tabular-nums">
+          {done} of {total}
+        </span>
+        <span className="sr-only">{spoken}</span>
+      </p>
+      <Meter
+        kind="progress"
+        tone="success"
+        value={done}
+        max={Math.max(1, total)}
+        label={label}
+        valueText={`${done} of ${total}`}
+        className="max-w-xs"
+      />
+      {shown.length > 0 && (
+        <div className="flex w-full flex-col gap-4 border-t border-line pt-5 text-left">
+          {shown.map((group) => (
+            <section key={group.title} aria-label={group.title} className="flex flex-col gap-2">
+              <h2 className="text-sm font-semibold">{group.title}</h2>
+              <ul className="flex flex-wrap gap-2">
+                {group.signs.map((sign) => (
+                  <li key={sign.id}>
+                    <ChipLink href={practiceHref(sign)} className="font-mono">
+                      {sign.gloss}
+                    </ChipLink>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-wrap justify-center gap-2">{actions}</div>
+    </Card>
+  );
+}

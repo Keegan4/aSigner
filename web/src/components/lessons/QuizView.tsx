@@ -6,9 +6,10 @@ import { useState } from "react";
 import { PracticeSession } from "@/components/practice/PracticeSession";
 import { Button, ButtonLink, OptionButton } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { IconArrowRight, IconFilm, IconHand, IconInfo, IconQuiz } from "@/components/ui/Icons";
+import { IconArrowRight, IconFilm, IconHand, IconInfo } from "@/components/ui/Icons";
 import { Kbd } from "@/components/ui/Kbd";
 import { Meter } from "@/components/ui/Meter";
+import { SessionSummary } from "@/components/ui/SessionSummary";
 import { Demo, LessonFallback, Shell } from "@/components/ui/Shell";
 import type { Lesson, Sign } from "@/lib/api";
 import { useLesson } from "@/hooks/useLesson";
@@ -19,7 +20,13 @@ const CHOICES = 4;
 
 type Direction = "recognise" | "produce";
 type Question = { sign: Sign; choices: Sign[] };
-type Quiz = { direction: Direction; questions: Question[]; at: number; correct: number; answered: boolean };
+type Quiz = {
+  direction: Direction;
+  questions: Question[];
+  at: number;
+  /** Per question left behind or answered: whether it was right, or null when skipped. */
+  results: (boolean | null)[];
+};
 
 function shuffled<T>(items: T[]): T[] {
   const out = [...items];
@@ -30,8 +37,9 @@ function shuffled<T>(items: T[]): T[] {
   return out;
 }
 
-function makeQuiz(lesson: Lesson, direction: Direction): Quiz {
-  const pool = direction === "recognise" ? lesson.signs.filter((s) => s.demo_path) : lesson.signs;
+/** A quiz on some of the lesson's signs, or on `pool` when given. */
+function makeQuiz(lesson: Lesson, direction: Direction, pool?: Sign[]): Quiz {
+  pool ??= direction === "recognise" ? lesson.signs.filter((s) => s.demo_path) : lesson.signs;
   const questions = shuffled(pool)
     .slice(0, QUESTIONS)
     .map((sign) => ({
@@ -41,7 +49,7 @@ function makeQuiz(lesson: Lesson, direction: Direction): Quiz {
         ...shuffled(lesson.signs.filter((s) => s.id !== sign.id)).slice(0, CHOICES - 1),
       ]),
     }));
-  return { direction, questions, at: 0, correct: 0, answered: false };
+  return { direction, questions, at: 0, results: [] };
 }
 
 export function QuizView() {
@@ -51,11 +59,13 @@ export function QuizView() {
   const [chosen, setChosen] = useState<number | null>(null);
 
   const question = quiz?.questions[quiz.at];
+  const answered = quiz !== null && quiz.results.length > quiz.at;
+  const correct = quiz?.results.filter(Boolean).length ?? 0;
   const answer = (right: boolean) =>
-    setQuiz((q) => q && (q.answered ? q : { ...q, answered: true, correct: q.correct + (right ? 1 : 0) }));
+    setQuiz((q) => q && (q.results.length > q.at ? q : { ...q, results: [...q.results, right] }));
   const advance = () => {
     setChosen(null);
-    setQuiz((q) => q && { ...q, at: q.at + 1, answered: false });
+    setQuiz((q) => q && { ...q, at: q.at + 1, results: q.results.length > q.at ? q.results : [...q.results, null] });
   };
   const choose = (choice: Sign) => {
     setChosen(choice.id);
@@ -66,7 +76,7 @@ export function QuizView() {
   useShortcuts(
     !naming
       ? {}
-      : quiz.answered
+      : answered
         ? { enter: advance }
         : Object.fromEntries(question.choices.map((choice, i) => [String(i + 1), () => choose(choice)])),
   );
@@ -111,38 +121,36 @@ export function QuizView() {
 
   if (!question) {
     const total = quiz.questions.length;
+    const signsThat = (result: boolean | null) =>
+      quiz.questions.filter((_, i) => quiz.results[i] === result).map((q) => q.sign);
+    const missed = signsThat(false);
+    const skipped = signsThat(null);
+    const targets = (signs: Sign[]) => signs.map((s) => ({ id: s.id, gloss: s.gloss, lesson: lesson.slug }));
+    const again = [...missed, ...skipped];
     return shell(
-      <Card padding="lg" className="flex flex-col items-center gap-5 text-center">
-        <span className="flex size-14 items-center justify-center rounded-full bg-accent-soft text-accent-fg">
-          <IconQuiz size={28} />
-        </span>
-        <p role="status" className="flex flex-col gap-1">
-          <span aria-hidden className="text-sm font-medium text-muted">
-            Your score
-          </span>
-          <span aria-hidden className="text-4xl font-semibold tracking-tight tabular-nums">
-            {quiz.correct} of {total}
-          </span>
-          <span className="sr-only">
-            You got {quiz.correct} of {total}.
-          </span>
-        </p>
-        <Meter
-          kind="progress"
-          tone="success"
-          value={quiz.correct}
-          max={Math.max(1, total)}
-          label="Questions right"
-          valueText={`${quiz.correct} of ${total}`}
-          className="max-w-xs"
-        />
-        <div className="flex flex-wrap justify-center gap-2">
-          <Button variant="primary" onClick={() => setQuiz(null)}>
-            Another quiz
-          </Button>
-          <ButtonLink href={back}>Back to lesson</ButtonLink>
-        </div>
-      </Card>,
+      <SessionSummary
+        label="Your score"
+        done={correct}
+        total={total}
+        spoken={`You got ${correct} of ${total}.`}
+        groups={[
+          { title: "Missed", signs: targets(missed) },
+          { title: "Skipped", signs: targets(skipped) },
+        ]}
+        actions={
+          <>
+            {again.length > 0 && (
+              <Button variant="primary" onClick={() => setQuiz(makeQuiz(lesson, quiz.direction, again))}>
+                {missed.length > 0 ? "Retry missed" : "Retry skipped"}
+              </Button>
+            )}
+            <Button variant={again.length > 0 ? "secondary" : "primary"} onClick={() => setQuiz(null)}>
+              Another quiz
+            </Button>
+            <ButtonLink href={back}>Back to lesson</ButtonLink>
+          </>
+        }
+      />,
     );
   }
 
@@ -153,15 +161,15 @@ export function QuizView() {
         <p className="font-medium text-foreground">
           Question {quiz.at + 1} of {quiz.questions.length}
         </p>
-        <p className="text-muted tabular-nums">{quiz.correct} right so far</p>
+        <p className="text-muted tabular-nums">{correct} right so far</p>
       </div>
       <Meter
         kind="progress"
         size="sm"
-        value={quiz.at + (quiz.answered ? 1 : 0)}
+        value={quiz.at + (answered ? 1 : 0)}
         max={quiz.questions.length}
         label="Quiz progress"
-        valueText={`${quiz.at + (quiz.answered ? 1 : 0)} of ${quiz.questions.length} answered`}
+        valueText={`${quiz.at + (answered ? 1 : 0)} of ${quiz.questions.length} answered`}
       />
     </div>
   );
@@ -174,7 +182,7 @@ export function QuizView() {
           <Card className="flex flex-col gap-2">
             <p className="text-sm font-medium text-muted">Sign</p>
             <p className="font-mono text-6xl font-semibold tracking-tight break-all">{question.sign.gloss}</p>
-            {!quiz.answered && (
+            {!answered && (
               <Button variant="ghost" size="sm" onClick={advance} className="mt-2 self-start">
                 Skip
               </Button>
@@ -194,7 +202,7 @@ export function QuizView() {
           <div className="grid gap-3 sm:grid-cols-2">
             {question.choices.map((choice, i) => {
               const right = choice.id === question.sign.id;
-              const state = !quiz.answered
+              const state = !answered
                 ? "idle"
                 : right
                   ? "correct"
@@ -205,7 +213,7 @@ export function QuizView() {
                 <OptionButton
                   key={choice.id}
                   state={state}
-                  disabled={quiz.answered}
+                  disabled={answered}
                   shortcut={String(i + 1)}
                   onClick={() => choose(choice)}
                 >
@@ -214,7 +222,7 @@ export function QuizView() {
               );
             })}
           </div>
-          {quiz.answered && (
+          {answered && (
             <div role="status" className="flex flex-col items-start gap-3">
               <p className="text-base font-medium">
                 {chosen === question.sign.id ? "Correct." : `It was ${question.sign.gloss}.`}
