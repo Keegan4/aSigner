@@ -8,7 +8,7 @@ import { ButtonLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Card, cardLinkCover } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { IconArrowRight, IconBook } from "@/components/ui/Icons";
+import { IconArrowRight, IconBook, IconClock } from "@/components/ui/Icons";
 import { Meter } from "@/components/ui/Meter";
 import { NAV_ITEMS } from "@/components/ui/navigation";
 import { SectionHeading } from "@/components/ui/SectionHeading";
@@ -39,6 +39,7 @@ export function Home() {
   }, [me]);
 
   const first = lessons?.[0];
+  const due = me ? (progress?.signs.filter((s) => s.due).length ?? 0) : 0;
   const tools = NAV_ITEMS.filter((item) => item.href !== "/" && (!item.signedIn || me));
 
   return (
@@ -48,20 +49,27 @@ export function Home() {
       title="Learn Singapore Sign Language"
       description="Sign to your camera and get feedback as you go."
       actions={
-        first ? (
-          <ButtonLink
-            href={`/lessons/${encodeURIComponent(first.slug)}`}
-            variant="primary"
-            size="lg"
-            iconAfter={<IconArrowRight size={18} />}
-          >
-            Start with {first.title}
-          </ButtonLink>
-        ) : (
-          <ButtonLink href="#lessons" variant="primary" size="lg" iconAfter={<IconArrowRight size={18} />}>
-            Browse lessons
-          </ButtonLink>
-        )
+        <>
+          {due > 0 && (
+            <ButtonLink href="/review" variant="primary" size="lg" icon={<IconClock size={20} />}>
+              {due} {due === 1 ? "sign" : "signs"} due for review
+            </ButtonLink>
+          )}
+          {first ? (
+            <ButtonLink
+              href={`/lessons/${encodeURIComponent(first.slug)}`}
+              variant={due > 0 ? "secondary" : "primary"}
+              size="lg"
+              iconAfter={<IconArrowRight size={18} />}
+            >
+              Start with {first.title}
+            </ButtonLink>
+          ) : (
+            <ButtonLink href="#lessons" variant="primary" size="lg" iconAfter={<IconArrowRight size={18} />}>
+              Browse lessons
+            </ButtonLink>
+          )}
+        </>
       }
     >
       <Callout tone="warning" title="A student project">

@@ -7,7 +7,7 @@ import { ButtonLink, TextLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ChipLink } from "@/components/ui/Chip";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { IconChart, IconClock } from "@/components/ui/Icons";
+import { IconArrowRight, IconChart, IconClock } from "@/components/ui/Icons";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { Mastery, Shell } from "@/components/ui/Shell";
 import { Stat, StatGrid } from "@/components/ui/Stat";
@@ -79,7 +79,12 @@ export function ProgressView() {
         <section aria-labelledby="review-now" className="flex flex-col gap-3">
           <SectionHeading
             id="review-now"
-            description={`${due.length} ${due.length === 1 ? "sign is" : "signs are"} due. Each one opens its practice page.`}
+            description={`${due.length} ${due.length === 1 ? "sign is" : "signs are"} due. Go through them all, or open one to practise it.`}
+            actions={
+              <ButtonLink href="/review" variant="primary" iconAfter={<IconArrowRight size={18} />}>
+                Start review
+              </ButtonLink>
+            }
           >
             Review now
           </SectionHeading>
