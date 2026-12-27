@@ -68,6 +68,10 @@ export function Recorder() {
         setData(
           (d) => d && { ...d, signs: d.signs.map((s) => (s.label === label ? { ...s, takes: s.takes + by } : s)) },
         ),
+      recount: async () => {
+        const counts = await getJson<Record<string, number>>("/api/clips/counts", { headers: actingAs(user) }).catch(() => null);
+        if (counts) setData((d) => d && { ...d, signs: d.signs.map((s) => ({ ...s, takes: counts[s.label] ?? 0 })) });
+      },
     }),
     [setData, user],
   );

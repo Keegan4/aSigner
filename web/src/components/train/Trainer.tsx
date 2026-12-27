@@ -93,8 +93,9 @@ export function Trainer() {
         setSigns((all) =>
           all.map((s) => (s.label === label ? { ...s, total: s.total + by, mine: s.mine + by } : s)),
         ),
+      recount: refresh,
     }),
-    [code],
+    [code, refresh],
   );
 
   if (access === "loading") {

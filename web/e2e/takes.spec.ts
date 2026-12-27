@@ -166,6 +166,43 @@ test("a take whose deletion was not confirmed can be deleted again, and those be
   consoleErrors.length = 0;
 });
 
+test("a take that was deleted or stored although nobody heard of it is counted once, also after leaving the page", async ({ page, consoleErrors }) => {
+  const comeBack = async () => {
+    await page.getByRole("link", { name: "Camera check" }).first().click();
+    await expect(page).toHaveURL(/check/);
+    const counted = page.waitForResponse("**/api/clips/counts");
+    await page.goBack();
+    await counted;
+  };
+  await page.goto("/record");
+  await button(page, "Record").click();
+  await expect(target(page)).toContainText("1 of 25 for this sign");
+  const lose = (url: string) =>
+    page.route(url, async (route) => {
+      await route.fetch(); // it is done, but the answer is lost
+      await route.abort();
+    }, { times: 1 });
+  await lose("**/api/clips/*/*");
+  await button(page, "Delete last take").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("The last take could not be deleted.");
+  await comeBack();
+  await expect(target(page)).toContainText("0 of 25 for this sign");
+  await button(page, "Delete last take").click();
+  await expect(status(page, "Deleted the last take")).toBeVisible();
+  await expect(target(page)).toContainText(/(^|\D)0 of 25 for this sign/);
+
+  await lose("**/api/clips?*");
+  await button(page, "Record").click();
+  await expect(button(page, "Save again")).toBeVisible();
+  await comeBack();
+  await expect(target(page)).toContainText("1 of 25 for this sign");
+  await button(page, "Save again").click();
+  await expect(button(page, "Save again")).toHaveCount(0);
+  await expect(target(page)).toContainText("1 of 25 for this sign");
+  expect(consoleErrors.filter((e) => !/ERR_FAILED|404 \(Not Found\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
 const waiting = (page: Page) => page.getByRole("status").filter({ hasText: "The server did not confirm" });
 
 for (const { path, url, ofYours, stored } of [
