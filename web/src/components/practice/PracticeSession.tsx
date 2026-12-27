@@ -44,6 +44,12 @@ type Phase =
   /** `then` is what "Keep going" is about to do. */
   | { name: "result"; result: PracticeResult; then?: "next" | "retry" };
 
+/** What is left of a phase once nothing more will come of it. */
+function dropped(phase: Phase, error?: string): Phase {
+  if (phase.name === "result") return { ...phase, then: undefined };
+  return phase.name === "idle" ? phase : { name: "idle", error };
+}
+
 /** Where to go from this sign: a button under the result, the N key and "Keep going". */
 export type NextStep = {
   label: string;
@@ -104,10 +110,7 @@ export function PracticeSession({
     clearTimeout(timer.current);
     recording.current = awaitingReady.current = false;
     setRun(false);
-    setTagged(({ signId, phase }) => {
-      if (phase.name === "result") return { signId, phase: { ...phase, then: undefined } };
-      return { signId, phase: phase.name === "idle" ? phase : { name: "idle", error } };
-    });
+    setTagged(({ signId, phase }) => ({ signId, phase: dropped(phase, error) }));
   }, [setRun]);
 
   /** Counts down, then asks the server to start. */
@@ -219,6 +222,7 @@ export function PracticeSession({
     return () => {
       clearTimeout(timer.current);
       recording.current = awaitingReady.current = false;
+      setTagged(({ signId, phase }) => ({ signId, phase: dropped(phase) })); // for coming back to this sign
     };
   }, [begin]);
 

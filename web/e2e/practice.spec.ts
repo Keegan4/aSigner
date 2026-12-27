@@ -33,3 +33,13 @@ test("a sign the model has not learnt is said to be so, and nothing is stored", 
   await page.goto("/progress");
   await expect(page.getByText("No attempts in the last 14 days.")).toBeVisible();
 });
+
+test("a sign left during its countdown can be practised on coming back", async ({ page }) => {
+  await page.goto("/lessons/alphabet/practice");
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Get the sign ready" })).toBeVisible();
+  const picker = page.getByRole("main").getByRole("combobox");
+  await picker.selectOption({ label: "B" });
+  await picker.selectOption({ label: "A" });
+  await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
+});
