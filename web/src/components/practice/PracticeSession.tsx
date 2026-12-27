@@ -195,13 +195,14 @@ export function PracticeSession({
           break;
         }
         case "error":
+          if (event.code === "bad_frame") break; // the server leaves that frame out and goes on
           recording.current = awaitingReady.current = awaitingResult.current = false;
           clearTimeout(timer.current);
-          if (event.code !== "bad_frame") setRun(false);
+          setRun(false);
           if (["no_model", "bad_model", "unsupported_sign"].includes(event.code)) {
             setUnavailable(event.message);
             setPhase({ name: "idle" });
-          } else if (event.code !== "bad_frame") {
+          } else {
             setPhase({ name: "idle", error: event.message });
           }
           break;

@@ -270,3 +270,18 @@ test("the translator is usable again once the server has a model", async ({ page
   await expect(page.getByRole("region", { name: "Signs so far" }).getByText("A", { exact: true })).toBeVisible();
   await expect(alert(page)).toHaveCount(0);
 });
+
+test("a frame the server cannot read does not end the attempt", async ({ page }) => {
+  await realPractice(page);
+  await page.routeWebSocket("**/ws/practice", (ws) => {
+    const server = ws.connectToServer();
+    let spoilt = false;
+    ws.onMessage((message) => {
+      server.send(typeof message === "string" || spoilt ? message : Buffer.from([0]));
+      spoilt ||= typeof message !== "string";
+    });
+  });
+  await page.goto("/lessons/alphabet/practice");
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(page.getByText("90% match for A")).toBeVisible();
+});
