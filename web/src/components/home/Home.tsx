@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { ServerUnreachable } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
 import { useSession } from "@/hooks/useSession";
+import { useTrackingAhead } from "@/hooks/useTrackingAhead";
 import { getJson, type LessonSummary, type Progress } from "@/lib/api";
 import { nextLesson } from "@/lib/guided";
 
@@ -30,6 +31,8 @@ export function Home() {
   const first = lessons?.[0];
   const due = me ? (progress?.signs.filter((s) => s.due).length ?? 0) : 0;
   const next = lessons && progress ? nextLesson(lessons, progress) : null;
+  // Both buttons open the camera; there is progress only for who is signed in.
+  useTrackingAhead(next !== null || due > 0);
   const tools = NAV_ITEMS.filter((item) => item.href !== "/" && (!item.signedIn || me));
 
   return (

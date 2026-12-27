@@ -5,6 +5,7 @@ import type { ComponentProps } from "react";
 import { Button } from "@/components/ui/Button";
 import { useLoad } from "@/hooks/useLoad";
 import { RequestError } from "@/lib/request";
+import { trackingAsked } from "@/lib/trackingAhead";
 
 type Tracker = typeof import("@/components/camera/CameraTracker").CameraTracker;
 
@@ -12,6 +13,7 @@ type Tracker = typeof import("@/components/camera/CameraTracker").CameraTracker;
 const TIMEOUT_MS = 30_000;
 
 function loadTracker(): Promise<Tracker> {
+  trackingAsked();
   return new Promise((resolve, reject) => {
     const failed = () => reject(new RequestError("The camera view could not be loaded. Check your connection."));
     const timer = setTimeout(failed, TIMEOUT_MS);

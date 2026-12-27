@@ -12,6 +12,8 @@ export { expect };
 type Fixtures = {
   /** Errors in the browser's console. A test that expects some empties it. */
   consoleErrors: string[];
+  /** Data saver is on, so that no test fetches the hand tracker ahead (lib/trackingAhead.ts) unless that is what it is about. */
+  saveData: boolean;
 };
 
 /** Every test starts signed in, with no data; `api.reset` gives it some. */
@@ -28,8 +30,9 @@ export const test = base.extend<Fixtures, { api: ApiServer }>({
     },
     { scope: "worker", auto: true },
   ],
+  saveData: [true, { option: true }],
   consoleErrors: [
-    async ({ page, api }, provide) => {
+    async ({ page, api, saveData }, provide) => {
       const errors: string[] = [];
       page.on("console", (m: ConsoleMessage) => m.type() === "error" && errors.push(m.text()));
       page.on("pageerror", (e) => errors.push(String(e)));
@@ -37,6 +40,10 @@ export const test = base.extend<Fixtures, { api: ApiServer }>({
       await signIn(page, "developer");
       // The access code of /train, as remembered from an earlier visit.
       await page.addInitScript(() => localStorage.setItem("asigner.training.code", "e2e"));
+      await page.addInitScript((on) => {
+        const { connection } = navigator as unknown as { connection: object };
+        Object.defineProperty(connection, "saveData", { value: on });
+      }, saveData);
       await provide(errors);
       expect(errors, "errors in the console").toEqual([]);
     },

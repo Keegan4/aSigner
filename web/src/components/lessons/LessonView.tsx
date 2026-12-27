@@ -9,12 +9,15 @@ import { IconArrowRight, IconHand, IconQuiz } from "@/components/ui/Icons";
 import { Demo, LessonFallback, Mastery, Shell } from "@/components/ui/Shell";
 import { SignInPrompt } from "@/components/ui/States";
 import { useLesson } from "@/hooks/useLesson";
+import { useTrackingAhead } from "@/hooks/useTrackingAhead";
 import { canScore, nextSigns } from "@/lib/guided";
 import { scoredLetters } from "@/lib/spelling";
 
 export function LessonView() {
   const { slug } = useParams<{ slug: string }>();
   const state = useLesson(slug);
+  // There is progress only for who is signed in.
+  useTrackingAhead(state.status === "ready" && state.progress !== null);
   if (state.status !== "ready") return <LessonFallback state={state} />;
 
   const { lesson, progress } = state;
