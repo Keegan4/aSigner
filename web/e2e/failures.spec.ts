@@ -211,3 +211,18 @@ test("a video is translated, and a server that falls silent does not keep it wai
   await expect(alert(page)).toContainText("The connection to the aSigner server was lost.");
   await expect(start).toBeEnabled();
 });
+
+test("the camera check gives up on a server that stays away, and connects when asked", async ({ page }) => {
+  await page.clock.install();
+  let away = true;
+  await page.routeWebSocket("**/ws/echo", (ws) => (away ? ws.close({ code: 1011 }) : ws.connectToServer()));
+  await page.goto("/check");
+  await expect(async () => {
+    await page.clock.runFor(5000);
+    await expect(alert(page)).toContainText("connection", { timeout: 100 });
+  }).toPass({ intervals: [100] });
+  away = false;
+  await retry(page).click();
+  await expect(page.getByText(/^Connected, \d+ frames received$/)).toBeVisible();
+  await expect(alert(page)).toHaveCount(0);
+});
