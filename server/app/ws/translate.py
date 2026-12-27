@@ -16,6 +16,7 @@ from app.services.model_info import describe
 from app.services.segmentation import Segmenter, Update
 from app.services.sentence import make_sentence
 from app.services.translations import save_translation
+from app.ws.inbox import Inbox
 from app.ws.practice import BAD_MODEL
 from app.ws.session import authorise
 
@@ -91,36 +92,37 @@ async def translate(
 
     await ws.send_json({"type": "ready", "model": describe(recogniser)})
     try:
-        while True:
-            message = await ws.receive()
-            if message["type"] == "websocket.disconnect":
-                return
-            payload = message.get("bytes")
-            if payload is not None:
-                try:
-                    frame = decode(payload)
-                except ValueError:
+        async with Inbox(ws, clock) as inbox:
+            while True:
+                message, at = await inbox.next()
+                if message["type"] == "websocket.disconnect":
+                    return
+                payload = message.get("bytes")
+                if payload is not None:
+                    try:
+                        frame = decode(payload)
+                    except ValueError:
+                        continue
+                    update = await push(segmenter, frame, at)
+                    if update.window is not None:
+                        await ws.send_json(
+                            {"type": "window", "label": update.seen, "top": update.window}
+                        )
+                    if update.gloss:
+                        glosses = update.sentence if update.sentence is not None else segmenter.glosses
+                        await ws.send_json({"type": "gloss", "gloss": update.gloss, "glosses": glosses})
+                    if update.sentence is not None:
+                        await finish(update.sentence)
                     continue
-                update = await push(segmenter, frame, clock())
-                if update.window is not None:
-                    await ws.send_json(
-                        {"type": "window", "label": update.seen, "top": update.window}
-                    )
-                if update.gloss:
-                    glosses = update.sentence if update.sentence is not None else segmenter.glosses
-                    await ws.send_json({"type": "gloss", "gloss": update.gloss, "glosses": glosses})
-                if update.sentence is not None:
-                    await finish(update.sentence)
-                continue
-            try:
-                kind = json.loads(message.get("text") or "")["type"]
-            except (ValueError, KeyError, TypeError):
-                continue
-            if kind == "flush":
-                await finish(segmenter.flush())
-            elif kind == "clear":
-                segmenter.flush()
-                await ws.send_json({"type": "cleared"})
+                try:
+                    kind = json.loads(message.get("text") or "")["type"]
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if kind == "flush":
+                    await finish(segmenter.flush())
+                elif kind == "clear":
+                    segmenter.flush()
+                    await ws.send_json({"type": "cleared"})
     except WebSocketDisconnect:
         pass
 
