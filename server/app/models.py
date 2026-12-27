@@ -5,6 +5,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
@@ -90,10 +91,11 @@ class Attempt(Base):
 
 class Progress(Base):
     __tablename__ = "progress"
+    # The constraint's index also serves looking up a user's progress.
     __table_args__ = (UniqueConstraint("user_id", "sign_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     sign_id: Mapped[int] = mapped_column(ForeignKey("signs.id", ondelete="CASCADE"))
     mastery: Mapped[int] = mapped_column(Integer, default=0)
     streak: Mapped[int] = mapped_column(Integer, default=0)
@@ -102,9 +104,11 @@ class Progress(Base):
 
 class Translation(Base):
     __tablename__ = "translations"
+    # One user's history, newest first, a page at a time.
+    __table_args__ = (Index("ix_translations_user_id_id", "user_id", "id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     glosses: Mapped[list] = mapped_column(Json, default=list)
     sentence: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
