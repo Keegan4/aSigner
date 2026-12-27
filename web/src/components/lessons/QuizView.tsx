@@ -178,12 +178,16 @@ export function QuizView() {
     <>
       {progress}
       {quiz.direction === "produce" ? (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start">
-          <Card className="flex flex-col gap-2">
-            <p className="text-sm font-medium text-muted">Sign</p>
-            <p className="font-mono text-6xl font-semibold tracking-tight break-all">{question.sign.gloss}</p>
+        <div className="grid gap-4 sm:gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start">
+          <Card className="flex items-center justify-between gap-2 lg:flex-col lg:items-start lg:justify-start">
+            <div className="flex min-w-0 items-baseline gap-3 lg:flex-col lg:items-start lg:gap-2">
+              <p className="text-sm font-medium text-muted">Sign</p>
+              <p className="font-mono text-3xl font-semibold tracking-tight break-all lg:text-6xl">
+                {question.sign.gloss}
+              </p>
+            </div>
             {!answered && (
-              <Button variant="ghost" size="sm" onClick={advance} className="mt-2 self-start">
+              <Button variant="ghost" size="sm" onClick={advance} className="shrink-0 lg:mt-2">
                 Skip
               </Button>
             )}

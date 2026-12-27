@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { PracticeLayout } from "@/components/practice/PracticeLayout";
 import { PracticeSession } from "@/components/practice/PracticeSession";
-import { TargetSign } from "@/components/practice/TargetSign";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconCircleCheck } from "@/components/ui/Icons";
@@ -157,20 +157,22 @@ export function ReviewView() {
           valueText={`${at} of ${queue.length} done`}
         />
       </div>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start">
-        <TargetSign sign={sign}>
-          {!passed.has(sign.id) && (
-            <Button variant="ghost" size="sm" onClick={advance} className="self-start">
+      <PracticeLayout
+        sign={sign}
+        action={
+          !passed.has(sign.id) && (
+            <Button variant="ghost" size="sm" onClick={advance}>
               Skip
             </Button>
-          )}
-        </TargetSign>
+          )
+        }
+      >
         <PracticeSession
           sign={sign}
           onResult={(r) => record(sign.id, r.passed)}
           next={{ label: last ? "Finish" : `Next: ${queue[at + 1].gloss}`, go: advance, primary: passed.get(sign.id) }}
         />
-      </div>
+      </PracticeLayout>
     </>,
     `Review: ${sign.gloss}`,
     sign.lessonTitle,

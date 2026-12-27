@@ -3,8 +3,8 @@
 import { useParams, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
+import { PracticeLayout } from "@/components/practice/PracticeLayout";
 import { PracticeSession } from "@/components/practice/PracticeSession";
-import { TargetSign } from "@/components/practice/TargetSign";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, Select } from "@/components/ui/Field";
 import { LessonFallback, Shell } from "@/components/ui/Shell";
@@ -41,21 +41,20 @@ export function PracticeView() {
       eyebrow={lesson.title}
       title={`Practise: ${sign.gloss}`}
     >
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start">
-        <TargetSign
-          sign={sign}
-          picker={
-            <Field label="Sign">
-              <Select value={sign.id} onChange={(e) => setPicked(Number(e.target.value))}>
-                {lesson.signs.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.gloss}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          }
-        />
+      <PracticeLayout
+        sign={sign}
+        picker={
+          <Field label="Sign">
+            <Select value={sign.id} onChange={(e) => setPicked(Number(e.target.value))}>
+              {lesson.signs.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.gloss}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        }
+      >
         <PracticeSession
           sign={sign}
           next={
@@ -64,7 +63,7 @@ export function PracticeView() {
               : undefined
           }
         />
-      </div>
+      </PracticeLayout>
     </Shell>
   );
 }
