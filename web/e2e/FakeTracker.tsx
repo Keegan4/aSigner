@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { FRAME_SIZE, POSE, RIGHT_HAND } from "@/lib/tracking/features";
 
@@ -10,6 +10,8 @@ declare global {
     e2eSign?: "A" | "B" | "C" | null;
     /** Whether the camera gives no frames, as in a browser tab that is not in front. */
     e2ePaused?: boolean;
+    /** Width and height of the camera's picture; without it there is no telling. */
+    e2eCamera?: [number, number];
   }
 }
 
@@ -43,5 +45,14 @@ export function CameraTracker({ onFrame }: { onFrame?: (frame: Float32Array) => 
     }, 1000 / FPS);
     return () => clearInterval(timer);
   }, []);
-  return <div className="aspect-[4/3] w-full rounded-card bg-stage" data-testid="fake-camera" />;
+  const video = useCallback((element: HTMLVideoElement | null) => {
+    if (!element) return;
+    const [videoWidth, videoHeight] = window.e2eCamera!;
+    Object.defineProperties(element, { videoWidth: { value: videoWidth }, videoHeight: { value: videoHeight } });
+  }, []);
+  return (
+    <div className="aspect-[4/3] w-full rounded-card bg-stage" data-testid="fake-camera">
+      {window.e2eCamera && <video ref={video} hidden />}
+    </div>
+  );
 }

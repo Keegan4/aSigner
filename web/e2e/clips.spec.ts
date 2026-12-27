@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, saveClip, signIn, test } from "./test";
+import { drawnOn, expect, saveClip, signIn, test } from "./test";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const clips = (page: Page) => page.getByRole("listitem").filter({ hasNot: page.getByRole("heading") }).filter({ has: page.getByRole("time") });
@@ -21,12 +21,7 @@ test("saved clips can be found after the visit, replayed and deleted one by one"
   await button(page, /^Replay clip of A/).first().click();
   const drawing = page.getByRole("img", { name: /^The recorded points/ });
   await expect(page.getByText("A hand was seen in 15 of 30 frames.")).toBeVisible();
-  /** How many pixels are drawn on. */
-  const drawn = () =>
-    drawing.evaluate((c: HTMLCanvasElement) => {
-      const { data } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
-      return data.filter((v, i) => i % 4 === 3 && v > 0).length;
-    });
+  const drawn = () => drawnOn(drawing);
   await expect.poll(drawn).toBeGreaterThan(0);
   await expect.poll(drawn).toBe(0); // nothing was seen in its second half
   await button(page, "Play again").click();

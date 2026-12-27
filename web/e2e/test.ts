@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import { type ConsoleMessage, expect, type Page, test as base } from "@playwright/test";
+import { type ConsoleMessage, expect, type Locator, type Page, test as base } from "@playwright/test";
 
 import { FRAME_SIZE, POSE, RIGHT_HAND } from "../src/lib/tracking/features";
 import { API, WEB } from "./ports";
@@ -63,6 +63,18 @@ export async function signIn(page: Page, who: "developer" | "somebody else") {
       : await page.request.post(`${API}/e2e/other-user`);
   expect(answer.status()).toBeLessThan(400);
 }
+
+/** How many of a drawing's pixels have something on them. */
+export function drawnOn(canvas: Locator) {
+  return canvas.evaluate((c: HTMLCanvasElement) => {
+    const { data } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
+    return data.filter((v, i) => i % 4 === 3 && v > 0).length;
+  });
+}
+
+/** Comes back to the page, as to a tab that was not in front. */
+export const comeBack = (page: Page) =>
+  page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
 
 /** Stores a take for whoever is signed in: a hand moving to the side for half a second, then nothing for as long. */
 export async function saveClip(page: Page, label: string) {

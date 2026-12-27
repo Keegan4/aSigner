@@ -62,7 +62,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       await show(page, null);
       await page.getByRole("button", { name: "Try again" }).click();
       await expect(page.getByText("Not recognised yet")).toBeVisible();
-      await expectAccessible(page, "not recognised");
+      await page.getByRole("button", { name: "See your attempt" }).click();
+      await expect(page.getByRole("region", { name: "Your attempt" }).getByRole("img")).toBeVisible();
+      await expectAccessible(page, "not recognised, and looked at");
       await page.getByRole("button", { name: /^Next: / }).click();
       await page.getByRole("button", { name: "Skip" }).click();
       await expect(page.getByRole("region", { name: "Skipped" })).toBeVisible();

@@ -4,12 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CameraStage, type StageOverlay } from "@/components/camera/CameraStage";
 import { CameraTracker } from "@/components/camera/Camera";
+import { FrameReplay } from "@/components/camera/FrameReplay";
 import { Button, TextLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { IconAlert, IconArrowRight, IconCircleCheck, IconClose, IconRecord } from "@/components/ui/Icons";
 import { Kbd } from "@/components/ui/Kbd";
 import { Meter } from "@/components/ui/Meter";
 import { ModelNote } from "@/components/ui/ModelNote";
+import { Demo } from "@/components/ui/Shell";
 import { ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 import { SHORTCUT_SETTING, useCharacterKeys } from "@/hooks/useCharacterKeys";
@@ -26,6 +28,7 @@ import {
   type PracticeResult,
 } from "@/lib/practice";
 import { cn } from "@/lib/cn";
+import { handText } from "@/lib/clips";
 import { handsFreeStep, MAX_MISSES, RESULT_PAUSE_MS } from "@/lib/handsFree";
 import { type ConnectionState, TOO_MANY_TEXT } from "@/lib/reconnect";
 import { hasHand, watchHand } from "@/lib/handWatch";
@@ -43,12 +46,21 @@ type Phase =
   | { name: "recording" }
   | { name: "scoring" }
   /** `then` is what "Keep going" is about to do. */
-  | { name: "result"; result: PracticeResult; then?: "next" | "retry" };
+  | { name: "result"; result: PracticeResult; attempt?: Attempt; then?: "next" | "retry" };
+
+/** What the camera saw during an attempt. It is only ever in this component's memory. */
+type Attempt = { frames: Float32Array[]; fps: number; shape?: number };
 
 /** What is left of a phase once nothing more will come of it. */
 function dropped(phase: Phase, error?: string): Phase {
   if (phase.name === "result") return { ...phase, then: undefined };
   return phase.name === "idle" ? phase : { name: "idle", error };
+}
+
+/** The same once the sign or the page is left: what the camera saw goes too. */
+function left(phase: Phase): Phase {
+  const kept = dropped(phase);
+  return kept.name === "result" ? { ...kept, attempt: undefined } : kept;
 }
 
 /** Where to go from this sign: a button under the result, the N key and "Keep going". */
@@ -72,7 +84,7 @@ export function PracticeSession({
   turn = 0,
   moveOn = false,
 }: {
-  sign: Pick<Sign, "id" | "gloss">;
+  sign: Pick<Sign, "id" | "gloss" | "demo_path">;
   onResult?: (result: PracticeResult) => void;
   next?: NextStep;
   /** Set false where only the first try counts: "Keep going" then moves on after a miss too. */
@@ -85,7 +97,10 @@ export function PracticeSession({
   const user = usePageUser();
   const link = useRef<PracticeLink | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const stage = useRef<HTMLDivElement>(null);
   const recording = useRef(false);
+  const frames = useRef<Float32Array[]>([]);
+  const seconds = useRef(0);
   const awaitingReady = useRef(false);
   const awaitingResult = useRef(false);
   const sawHand = useRef(false);
@@ -160,10 +175,13 @@ export function PracticeSession({
           awaitingReady.current = false;
           setModel(event.model);
           sawHand.current = false;
+          frames.current = [];
+          const startedAt = performance.now();
           recording.current = true;
           setPhase({ name: "recording" });
           timer.current = setTimeout(() => {
             recording.current = false;
+            seconds.current = (performance.now() - startedAt) / 1000;
             awaitingResult.current = true;
             link.current?.score();
             setPhase({ name: "scoring" });
@@ -172,18 +190,24 @@ export function PracticeSession({
         case "result": {
           if (event.sign_id !== signId || !awaitingResult.current) break;
           awaitingResult.current = false;
+          const attempt = {
+            frames: frames.current,
+            fps: frames.current.length / seconds.current,
+            shape: pictureShape(stage.current),
+          };
+          frames.current = [];
           misses.current = event.passed ? 0 : misses.current + 1;
           onResultRef.current?.(event);
           const step = runningRef.current
             ? handsFreeStep({ passed: event.passed, sawHand: sawHand.current, misses: misses.current, retryMisses })
             : moveOn && event.passed && "next";
           if (step === "retry" || (step === "next" && nextRef.current)) {
-            setPhase({ name: "result", result: event, then: step });
+            setPhase({ name: "result", result: event, attempt, then: step });
             timer.current = setTimeout(() => (step === "retry" ? begin() : nextRef.current?.go()), RESULT_PAUSE_MS);
             break;
           }
           setRun(false);
-          setPhase({ name: "result", result: event });
+          setPhase({ name: "result", result: event, attempt });
           if (step === "stop-no-hand") setStopped("Stopped, because no hand was seen.");
           if (step === "stop-misses") setStopped(`Stopped after ${MAX_MISSES} misses in a row.`);
           break;
@@ -225,13 +249,15 @@ export function PracticeSession({
     return () => {
       clearTimeout(timer.current);
       recording.current = awaitingReady.current = awaitingResult.current = false;
-      setTagged(({ tag, phase }) => ({ tag, phase: dropped(phase) })); // for coming back to this sign
+      frames.current = [];
+      setTagged(({ tag, phase }) => ({ tag, phase: left(phase) })); // for coming back to this sign
     };
   }, [begin]);
 
   const onFrame = useCallback((frame: Float32Array) => {
     if (recording.current) {
       link.current?.frame(frame);
+      frames.current.push(frame);
       sawHand.current ||= hasHand(frame);
     }
     watch(frame, performance.now());
@@ -311,9 +337,11 @@ export function PracticeSession({
           Demo mode: results are made up and nothing is saved.
         </Callout>
       )}
-      <CameraStage overlay={overlay}>
-        <CameraTracker onFrame={onFrame} />
-      </CameraStage>
+      <div ref={stage}>
+        <CameraStage overlay={overlay}>
+          <CameraTracker onFrame={onFrame} />
+        </CameraStage>
+      </div>
 
       {status === "signed-out" ? (
         <SignInPrompt role="alert" to="practise and keep your progress" />
@@ -401,9 +429,14 @@ export function PracticeSession({
       )}
 
       {phase.name === "result" && (
-        <ResultBanner result={phase.result} gloss={sign.gloss}>
+        <ResultBanner result={phase.result} attempt={phase.attempt} gloss={sign.gloss}>
           {nextButton}
         </ResultBanner>
+      )}
+      {/* After a miss alone: after a pass what matters is the next sign, and it would only be one more button.
+          Not while the next attempt or sign is about to take its place. */}
+      {phase.name === "result" && !phase.result.passed && !phase.then && Boolean(phase.attempt?.frames.length) && (
+        <AttemptReplay attempt={phase.attempt!} sign={sign} />
       )}
 
       <ModelNote model={model} />
@@ -425,15 +458,50 @@ function KeyHint({ onAccent = false, children }: { onAccent?: boolean; children:
   );
 }
 
+/** Width by height of what the camera shows. The track's own settings may be those of a phone held the other way. */
+function pictureShape(stage: HTMLElement | null): number | undefined {
+  const video = stage?.querySelector("video");
+  return video?.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : undefined;
+}
+
+/** The attempt that was just scored, to look at when asked, beside how the sign is made if that can be shown. */
+function AttemptReplay({ attempt, sign }: { attempt: Attempt; sign: Pick<Sign, "gloss" | "demo_path"> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <Button aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Hide your attempt" : "See your attempt"}
+      </Button>
+      {open && (
+        <section
+          aria-label="Your attempt"
+          className="flex w-full flex-col gap-4 rounded-card border border-line bg-surface p-4 shadow-card"
+        >
+          <div className={cn("grid gap-4", sign.demo_path && "sm:grid-cols-2")}>
+            <FrameReplay {...attempt} />
+            {sign.demo_path && <Demo path={sign.demo_path} gloss={sign.gloss} />}
+          </div>
+          <p className="text-sm text-muted">
+            These are the points the camera tracking found, which is all that is scored. They are only on this page and go
+            with your next attempt.
+          </p>
+        </section>
+      )}
+    </div>
+  );
+}
+
 const outcome = (result: PracticeResult) => (result.passed ? "Recognised" : "Not recognised yet");
 
 /** The outcome of one attempt: an icon and words as well as colour, and the score as a bar. */
 function ResultBanner({
   result,
+  attempt,
   gloss,
   children,
 }: {
   result: PracticeResult;
+  attempt?: Attempt;
   gloss: string;
   children?: React.ReactNode;
 }) {
@@ -468,6 +536,7 @@ function ResultBanner({
           {result.no_sign && (
             <p className="text-sm text-foreground">No clear sign was seen. Check that your hand is in view.</p>
           )}
+          {!result.passed && attempt && <p className="text-sm text-foreground">{handText(attempt.frames)}</p>}
         </div>
       </div>
       {children && <div className="flex flex-wrap gap-2 sm:pl-10">{children}</div>}

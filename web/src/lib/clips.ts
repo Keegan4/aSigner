@@ -43,8 +43,9 @@ export function pointsOf(frame: Float32Array, start: number) {
   }));
 }
 
-/** In how many of the frames a hand was tracked. */
-export const handShare = (frames: Float32Array[]) => frames.filter(hasHand).length;
+/** What the frames prove, and no more. */
+export const handText = (frames: Float32Array[]) =>
+  `A hand was seen in ${frames.filter(hasHand).length} of ${frames.length} frames.`;
 
 export const lengthText = ({ frames, fps }: Clip) =>
   frames && fps ? `${(frames / fps).toFixed(1)} seconds` : "Damaged: length unknown";

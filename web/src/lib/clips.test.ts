@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handShare, lengthText, pointsOf, splitFrames } from "./clips";
+import { handText, lengthText, pointsOf, splitFrames } from "./clips";
 import { FRAME_SIZE, LEFT_HAND, POSE, RIGHT_HAND } from "./tracking/features";
 
 describe("a clip read back", () => {
@@ -8,7 +8,7 @@ describe("a clip read back", () => {
     sent.set([0.1, 0.2, 0.3], FRAME_SIZE + RIGHT_HAND + 3); // second frame, second point
     const frames = splitFrames(sent.buffer);
     expect(frames).toHaveLength(2);
-    expect(handShare(frames)).toBe(1);
+    expect(handText(frames)).toBe("A hand was seen in 1 of 2 frames.");
     expect(pointsOf(frames[0], RIGHT_HAND)).toBeNull();
     expect(pointsOf(frames[1], LEFT_HAND)).toBeNull();
     const hand = pointsOf(frames[1], RIGHT_HAND)!;
