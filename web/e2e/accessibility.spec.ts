@@ -187,7 +187,7 @@ test.describe("by keyboard alone", () => {
     for (const question of [2, 3, 4, 5]) {
       await expect(page.getByText(`Question ${question} of 5`)).toBeFocused();
       await page.keyboard.press("2");
-      await expect(page.getByRole("status")).toContainText(/Correct|It was/);
+      await expect(page.getByRole("main").getByRole("status")).toContainText(/Correct|It was/);
       await page.keyboard.press("Enter");
     }
     await expect(page.getByRole("status").filter({ hasText: /You got \d of 5/ })).toBeFocused();
@@ -254,4 +254,45 @@ test.describe("forced colours", () => {
     expect(await colour(bar.locator("div"))).not.toBe(await colour(bar));
     await expect(page.getByRole("button", { name: "Record" })).toHaveCSS("border-top-width", "1px");
   });
+});
+
+/** What Chromium tells a screen reader of each live region: its text, by the element it is. */
+async function liveRegions(page: Page) {
+  const browser = await page.context().newCDPSession(page);
+  const { nodes } = await browser.send("Accessibility.getFullAXTree");
+  await browser.detach();
+  const byId = new Map(nodes.map((node) => [node.nodeId, node]));
+  const text = (node: (typeof nodes)[number]): string =>
+    node.role?.value === "StaticText"
+      ? node.name?.value
+      : (node.childIds ?? []).map((id) => (byId.has(id) ? text(byId.get(id)!) : "")).join("");
+  return new Map(
+    nodes
+      .filter((node) => !node.ignored && node.properties?.some((p) => p.name === "live" && p.value.value !== "off"))
+      .map((node) => [node.backendDOMNodeId, text(node)]),
+  );
+}
+
+// Only a change to a region that was there before is sure to be read out, not one that comes with its text.
+test("what comes up by itself does so in a live region that was there before", async ({ page, context, consoleErrors }) => {
+  await page.goto("/translate");
+  await expect(page.getByRole("region", { name: "Signs so far" }).getByText("A", { exact: true })).toBeVisible();
+
+  const announced = async (words: RegExp, cause: () => Promise<unknown>) => {
+    const before = await liveRegions(page);
+    await cause();
+    await expect(page.getByText(words)).toBeVisible();
+    const regions = [...(await liveRegions(page))].filter(([, text]) => words.test(text)).map(([element]) => element);
+    expect(regions, String(words)).toHaveLength(1);
+    expect.soft(before.get(regions[0]), String(words)).toBe("");
+  };
+  await announced(/^A sentence\./, () => page.getByRole("button", { name: "End sentence" }).click());
+  await announced(/^You are offline\./, () => context.setOffline(true));
+  await context.setOffline(false);
+  await expect(page.getByText(/^You are offline\./)).toBeHidden();
+  await announced(/^Somebody else is signed in now\./, async () => {
+    await signIn(page, "somebody else");
+    await comeBack(page);
+  });
+  consoleErrors.length = 0; // requests made while offline
 });

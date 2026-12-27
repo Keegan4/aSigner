@@ -90,7 +90,7 @@ test("going offline is said, and a page opened then loads once back online", asy
   await expect(page.getByRole("link", { name: "Fingerspelling A-Z", exact: true })).toBeVisible();
   const stayed = await noReload(page);
   await context.setOffline(true);
-  const note = page.getByRole("banner").getByRole("status");
+  const note = page.getByRole("banner").getByRole("status").filter({ hasText: "offline" });
   await expect(note).toContainText("You are offline.");
   await page.getByRole("link", { name: "Progress" }).first().click();
   await context.setOffline(false);

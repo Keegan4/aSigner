@@ -41,8 +41,8 @@ export const SentenceList = memo(function SentenceList({
       {sentences.length === 0 && pending.length === 0 && (
         <p className="text-sm text-muted">Finished sentences appear here and are saved.</p>
       )}
-      {/* Always there, so that the first sentence is announced as well. */}
-      <ul aria-live="polite" aria-label="Written" className="flex flex-col gap-3 empty:hidden">
+      {/* Always there and never hidden, so that the first sentence is announced as well. The margin takes back the gap above. */}
+      <ul aria-live="polite" aria-label="Written" className="flex flex-col gap-3 empty:-mt-3">
         {sentences.map((s) => (
           <Card as="li" key={s.id} padding="sm" className="flex flex-col gap-2 sm:px-4">
             <p className="text-lg font-medium text-foreground">{s.sentence}</p>

@@ -61,15 +61,18 @@ export function AppHeader() {
   );
 }
 
-/** As OfflineNote. The page itself is left as it is, because it may hold something not saved yet. */
+// The status of each note is always there, empty and without a height, so that a screen reader hears it
+// change: one that is hidden meanwhile (`display: none`) is new to it when it comes with its text.
+
+/** The page itself is left as it is, because it may hold something not saved yet. */
 function OtherUserNote() {
   const { me, openedFor } = useSession();
   const other = Boolean(me && openedFor !== null && me.id !== openedFor);
   return (
     <div
       className={cn(
-        "flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-warning-line bg-warning-soft px-4 py-2 text-sm text-warning-fg",
-        other ? "flex" : "hidden",
+        other &&
+          "flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-warning-line bg-warning-soft px-4 py-2 text-sm text-warning-fg",
       )}
     >
       <p role="status">
@@ -84,13 +87,14 @@ function OtherUserNote() {
   );
 }
 
-/** Always in the document, so that a screen reader hears it change. */
 function OfflineNote() {
   const offline = useOffline();
   return (
     <p
       role="status"
-      className="border-t border-warning-line bg-warning-soft px-4 py-2 text-center text-sm text-warning-fg empty:hidden"
+      className={cn(
+        offline && "border-t border-warning-line bg-warning-soft px-4 py-2 text-center text-sm text-warning-fg",
+      )}
     >
       {offline && "You are offline. Pages you open will load once you are connected again."}
     </p>
