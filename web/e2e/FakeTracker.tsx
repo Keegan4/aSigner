@@ -10,6 +10,8 @@ declare global {
     e2eSign?: "A" | "B" | "C" | null;
     /** Whether the camera gives no frames, as in a browser tab that is not in front. */
     e2ePaused?: boolean;
+    /** Frames tracked a second, up to the usual 30: fewer on a slow device. */
+    e2eFps?: number;
     /** Width and height of the camera's picture; without it there is no telling. */
     e2eCamera?: [number, number];
   }
@@ -39,7 +41,11 @@ export function CameraTracker({ onFrame }: { onFrame?: (frame: Float32Array) => 
     latest.current = onFrame;
   }, [onFrame]);
   useEffect(() => {
+    let due = 0;
     const timer = setInterval(() => {
+      due += (window.e2eFps ?? FPS) / FPS;
+      if (due < 1) return;
+      due -= 1;
       if (window.e2ePaused) return;
       latest.current?.(frameOf(window.e2eSign === undefined ? "A" : window.e2eSign));
     }, 1000 / FPS);

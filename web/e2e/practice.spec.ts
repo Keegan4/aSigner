@@ -60,3 +60,38 @@ test("an attempt cannot be begun before the camera runs", async ({ page }) => {
   await page.getByRole("button", { name: "Record" }).click();
   await expect(result(page)).toContainText("90% match for A");
 });
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 664 } });
+
+  test("a device too slow for an attempt is told its rate and what may help", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.e2eFps = 3.8;
+    });
+    await realPractice(page);
+    await page.goto("/lessons/alphabet/practice");
+    await page.getByRole("switch", { name: /^Keep going/ }).press("Space");
+    await page.getByRole("button", { name: "Record" }).click();
+    const alert = page.getByRole("main").getByRole("alert");
+    await expect(alert).toContainText(/tracking runs at about 3\.\d a second here, and it takes at least 5\. Closing other tabs/);
+    await expect(alert).toBeInViewport({ ratio: 0.99 });
+    await expect(page.getByRole("button", { name: "Record" })).toBeEnabled(); // and the run is over
+
+    // Any faster and the same device is scored.
+    await page.evaluate(() => (window.e2eFps = 6));
+    await page.getByRole("button", { name: "Record" }).click();
+    await expect(alert).toHaveCount(0);
+    await expect(page.getByText("90% match for A")).toBeAttached();
+  });
+});
+
+test("a stutter is not taken for a slow device", async ({ page }) => {
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/practice");
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(page.getByText("Get the sign ready… 1")).toBeVisible();
+  await page.evaluate(() => (window.e2ePaused = true));
+  const alert = page.getByRole("main").getByRole("alert");
+  await expect(alert).toContainText("No frames came from the camera in that second.");
+  await expect(alert).not.toContainText("Closing other tabs");
+});

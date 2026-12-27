@@ -30,6 +30,7 @@ import {
 import { bringIntoView } from "@/lib/bringIntoView";
 import { cn } from "@/lib/cn";
 import { handText } from "@/lib/clips";
+import { measureRate, tooFewFrames } from "@/lib/frameRate";
 import { handsFreeStep, MAX_MISSES, RESULT_PAUSE_MS } from "@/lib/handsFree";
 import { type ConnectionState, TOO_MANY_TEXT } from "@/lib/reconnect";
 import { hasHand, watchHand } from "@/lib/handWatch";
@@ -100,6 +101,7 @@ export function PracticeSession({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const stage = useRef<HTMLDivElement>(null);
   const banner = useRef<HTMLDivElement>(null);
+  const trouble = useRef<HTMLDivElement>(null);
   const shownTag = useRef<string>(undefined);
   const recording = useRef(false);
   const frames = useRef<Float32Array[]>([]);
@@ -119,6 +121,7 @@ export function PracticeSession({
   // null until it is clear.
   const [handInView, setHandInView] = useState<boolean | null>(null);
   const [watch] = useState(() => watchHand(setHandInView));
+  const [tracking] = useState(measureRate);
   // The camera page is there long before the camera: an attempt begun meanwhile has nothing in it to score.
   const [cameraRuns, setCameraRuns] = useState(false);
   // "Keep going" is the remembered switch; a run is one stretch of it, from Record until something stops it.
@@ -227,12 +230,14 @@ export function PracticeSession({
             setUnavailable(event.message);
             setPhase({ name: "idle" });
           } else {
-            setPhase({ name: "idle", error: event.message });
+            const error =
+              event.code === "too_short" ? tooFewFrames(frames.current.length, tracking.rate()) : event.message;
+            setPhase({ name: "idle", error });
           }
           break;
       }
     };
-  }, [abandon, begin, moveOn, retryMisses, setPhase, setRun, signId]);
+  }, [abandon, begin, moveOn, retryMisses, setPhase, setRun, signId, tracking]);
 
   useEffect(() => {
     if (user === undefined) return; // not known yet
@@ -271,6 +276,10 @@ export function PracticeSession({
   useEffect(() => {
     if (settled) bringIntoView(banner.current);
   }, [settled]);
+  const error = phase.name === "idle" ? phase.error : undefined;
+  useEffect(() => {
+    if (error) bringIntoView(trouble.current);
+  }, [error]);
 
   const onFrame = useCallback((frame: Float32Array) => {
     setCameraRuns(true);
@@ -279,8 +288,10 @@ export function PracticeSession({
       frames.current.push(frame);
       sawHand.current ||= hasHand(frame);
     }
-    watch(frame, performance.now());
-  }, [watch]);
+    const now = performance.now();
+    tracking.frame(now);
+    watch(frame, now);
+  }, [tracking, watch]);
 
   function record() {
     clearTimeout(timer.current);
@@ -449,10 +460,12 @@ export function PracticeSession({
                 {unavailable}
               </Callout>
             )}
-            {phase.name === "idle" && phase.error && (
-              <Callout tone="danger" role="alert">
-                {phase.error}
-              </Callout>
+            {error && (
+              <div ref={trouble} className="scroll-my-4">
+                <Callout tone="danger" role="alert">
+                  {error}
+                </Callout>
+              </div>
             )}
           </>
         )}

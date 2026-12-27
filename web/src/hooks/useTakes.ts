@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { measureRate, MIN_FRAMES, tooSlow } from "@/lib/frameRate";
 import { handsFreeStep, MAX_MISSES } from "@/lib/handsFree";
 import { problem, RequestError } from "@/lib/request";
 import {
@@ -76,6 +77,7 @@ export function useTakes({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const runningRef = useRef(false);
   const buffer = useRef<Float32Array[] | null>(null);
+  const [tracking] = useState(measureRate);
   const misses = useRef(0);
   /** Counts what was begun or left, so that a take saved slowly can tell whether its turn is over. */
   const turn = useRef(0);
@@ -109,7 +111,8 @@ export function useTakes({
 
     /** Saves the take, then says what a run does next. */
     const finish = async (frames: Float32Array[], seconds: number) => {
-      const wrong = flaw(label, frames);
+      const wrong = flaw(label, frames, tracking.rate());
+      const short = frames.length < MIN_FRAMES;
       const takes = (latest.current.signs.find((s) => s.label === label)?.takes ?? 0) + 1;
       if (!wrong) {
         setPhase({ name: "saving" });
@@ -122,7 +125,7 @@ export function useTakes({
         }
       }
       if (turn.current !== mine) return; // left for another sign while saving, and perhaps come back since
-      if (!runningRef.current) return stop(wrong);
+      if (!runningRef.current || (short && tooSlow(tracking.rate()))) return stop(wrong);
 
       misses.current = wrong ? misses.current + 1 : 0;
       const step = handsFreeStep({
@@ -136,7 +139,7 @@ export function useTakes({
       if (step === "retry" || takes < TARGET_PER_SIGN) {
         setPhase(
           step === "retry"
-            ? { name: "pause", saved: false, label: "Not saved", detail: "Keep your hand in view." }
+            ? { name: "pause", saved: false, label: "Not saved", detail: short ? "Too few frames were tracked." : "Keep your hand in view." }
             : { name: "pause", saved: true, label: `Saved ${takes} of ${TARGET_PER_SIGN}`, detail: changeAfter(takes) },
         );
         timer.current = setTimeout(start, TAKE_PAUSE_MS);
@@ -165,7 +168,7 @@ export function useTakes({
 
     setMessage(null);
     start();
-  }, [keep, label, setPhase, setRun]);
+  }, [keep, label, setPhase, setRun, tracking]);
 
   // A new sign drops the take under way; a run carries on with it.
   useEffect(() => {
@@ -195,7 +198,8 @@ export function useTakes({
 
   const onFrame = useCallback((frame: Float32Array) => {
     buffer.current?.push(frame);
-  }, []);
+    tracking.frame(performance.now());
+  }, [tracking]);
 
   function record() {
     misses.current = 0;

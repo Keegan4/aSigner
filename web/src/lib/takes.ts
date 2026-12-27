@@ -1,3 +1,4 @@
+import { MIN_FRAMES, tooFewFrames } from "@/lib/frameRate";
 import { hasHand } from "@/lib/handWatch";
 import { FRAME_SIZE } from "@/lib/tracking/features";
 
@@ -17,7 +18,6 @@ export const SIGN_PAUSE_MS = 4000;
 // A sign's take is kept when a hand was tracked in at least this share of its
 // frames. Low, because tracking drops out while a hand moves fast.
 const MIN_HAND_SHARE = 0.25;
-const MIN_FRAMES = 5;
 
 /** Must match IDLE_LABEL in server/app/recognition/features.py. */
 export const IDLE_LABEL = "_idle";
@@ -77,9 +77,9 @@ export function overall(signs: TakeSign[]) {
   };
 }
 
-/** Why a take is not worth saving, or null when it is. */
-export function flaw(label: string, frames: Float32Array[]): string | null {
-  if (frames.length < MIN_FRAMES) return "Too few frames were captured. Check the camera and try again.";
+/** Why a take is not worth saving, or null when it is. `rate` is how many frames a second are tracked. */
+export function flaw(label: string, frames: Float32Array[], rate: number | null): string | null {
+  if (frames.length < MIN_FRAMES) return tooFewFrames(frames.length, rate);
   // A resting take may have no hands in view at all, so this is for signs only.
   if (label === IDLE_LABEL) return null;
   const withHand = frames.filter(hasHand).length;

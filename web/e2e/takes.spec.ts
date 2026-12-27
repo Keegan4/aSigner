@@ -72,6 +72,21 @@ test("a take without a hand is not saved, except of no sign", async ({ page }) =
   expect(sent).toBe(1);
 });
 
+test("a run on a device too slow for a take stops at once, and says what may help", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.e2eFps = 3.8;
+  });
+  await page.goto("/record");
+  await keepGoing(page).press("Space");
+  await button(page, "Record").click();
+  await expect(status(page, /^Get the sign ready… 1/)).toBeVisible();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    /^Too few frames: tracking runs at about 3\.\d a second here, and it takes at least 5\. Closing other tabs/,
+    { timeout: 4000 }, // before the end of a second take
+  );
+  await expect(button(page, "Record")).toBeEnabled();
+});
+
 test("a sign left during its countdown can be recorded on coming back", async ({ page }) => {
   await page.goto("/record");
   await button(page, "Record").click();

@@ -51,15 +51,15 @@ describe("a take", () => {
     });
 
   it("is not kept without a hand in enough of it", () => {
-    expect(flaw("A", frames(30, 0))).toMatch(/^No hand/);
-    expect(flaw("A", frames(30, 7))).toMatch(/hardly/);
-    expect(flaw("A", frames(30, 8))).toBeNull();
-    expect(flaw("A", frames(4, 4))).toMatch(/^Too few/);
+    expect(flaw("A", frames(30, 0), 30)).toMatch(/^No hand/);
+    expect(flaw("A", frames(30, 7), 30)).toMatch(/hardly/);
+    expect(flaw("A", frames(30, 8), 30)).toBeNull();
+    expect(flaw("A", frames(4, 4), 30)).toMatch(/^Too few/);
   });
 
   it("of no sign may be of resting hands", () => {
-    expect(flaw(IDLE_LABEL, frames(30, 0))).toBeNull();
-    expect(flaw(IDLE_LABEL, frames(4, 0))).toMatch(/^Too few/);
+    expect(flaw(IDLE_LABEL, frames(30, 0), 30)).toBeNull();
+    expect(flaw(IDLE_LABEL, frames(4, 0), 30)).toMatch(/^Too few/);
   });
 
   it("tells an empty room from somebody at rest", () => {
