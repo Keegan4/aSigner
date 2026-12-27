@@ -14,7 +14,7 @@ const PAGES: [path: string, ready: (page: Page) => Promise<unknown>][] = [
   ["/translate", (p) => p.getByRole("region", { name: "Signs so far" }).getByText("A", { exact: true }).waitFor()],
   ["/translate/video", (p) => p.getByRole("heading", { level: 1 }).waitFor()],
   ["/translations", (p) => p.getByText("Sentence 1.", { exact: true }).waitFor()],
-  ["/train", (p) => p.getByRole("heading", { level: 1 }).waitFor()],
+  ["/train", (p) => p.getByRole("region", { name: "Sign to record" }).waitFor()],
   ["/record", (p) => p.getByRole("heading", { level: 1 }).waitFor()],
   ["/check", (p) => p.getByRole("heading", { level: 1 }).waitFor()],
   ["/styleguide", (p) => p.getByRole("heading", { level: 1 }).waitFor()],

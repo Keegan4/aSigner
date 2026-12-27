@@ -13,6 +13,8 @@ import { IconClose, IconPlus, IconTrash } from "@/components/ui/Icons";
 import { Shell } from "@/components/ui/Shell";
 import { LoadingBlock, ServerUnreachable } from "@/components/ui/States";
 import { CLIP_SECONDS, FRAME_SIZE, LEFT_HAND, POSE } from "@/lib/tracking/features";
+import { retryAll } from "@/hooks/useLoad";
+import { problem, RequestError } from "@/lib/request";
 import {
   addSign,
   deleteTake,
@@ -21,7 +23,6 @@ import {
   saveAccessCode,
   savedAccessCode,
   saveTake,
-  TrainingApiError,
   type SavedTake,
   type TrainingSign,
 } from "@/lib/training";
@@ -72,10 +73,14 @@ export function Trainer() {
       setAccess("open");
       return true;
     } catch (err) {
-      if (err instanceof TrainingApiError && err.status === 403) setAccess("needs-code");
-      else if (err instanceof TrainingApiError && err.status === 503) setAccess("closed");
-      else if (err instanceof TrainingApiError && err.status === 404) setAccess("outdated");
-      else setAccess("offline");
+      const status = err instanceof RequestError ? err.status : null;
+      if (status === 403) setAccess("needs-code");
+      else if (status === 503) setAccess("closed");
+      else if (status === 404) setAccess("outdated");
+      else {
+        setMessage(problem(err));
+        setAccess("offline");
+      }
       return false;
     }
   }, []);
@@ -130,7 +135,7 @@ export function Trainer() {
         setMessage(null);
       } catch (err) {
         setMessage(
-          `The take was not saved: ${err instanceof Error ? err.message : "the server is not reachable."}`,
+          `The take was not saved. ${problem(err)}`,
         );
       }
     },
@@ -175,7 +180,7 @@ export function Trainer() {
       );
       setLast(null);
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "The take was not deleted.");
+      setMessage(problem(err));
     }
   }, [code, last]);
 
@@ -218,7 +223,15 @@ export function Trainer() {
   if (access === "offline") {
     return (
       <Frame>
-        <ServerUnreachable message="The aSigner server is not reachable. Check that it is running and reload." />
+        <ServerUnreachable
+          message={message}
+          onRetry={() => {
+            retryAll();
+            setMessage(null);
+            setAccess("loading");
+            void load(savedAccessCode());
+          }}
+        />
       </Frame>
     );
   }
@@ -390,7 +403,7 @@ export function Trainer() {
                   setSelected(null);
                   await refresh();
                 } catch (err) {
-                  setMessage(err instanceof Error ? err.message : "The sign was not removed.");
+                  setMessage(problem(err));
                 }
               }}
             >
@@ -422,7 +435,7 @@ function AddSignForm({ onAdd }: { onAdd: (label: string, description: string) =>
         try {
           await onAdd(label, description);
         } catch (err) {
-          setError(err instanceof Error ? err.message : "The sign was not added.");
+          setError(problem(err));
         } finally {
           setBusy(false);
         }

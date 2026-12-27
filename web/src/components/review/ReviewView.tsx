@@ -1,7 +1,5 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-
 import { PracticeLayout } from "@/components/practice/PracticeLayout";
 import { PracticeSession } from "@/components/practice/PracticeSession";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -11,55 +9,38 @@ import { Meter } from "@/components/ui/Meter";
 import { SessionSummary } from "@/components/ui/SessionSummary";
 import { Shell } from "@/components/ui/Shell";
 import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { useLoad } from "@/hooks/useLoad";
 import { useStepFocus } from "@/hooks/useStepFocus";
 import { getJson, type Lesson, type Progress } from "@/lib/api";
 import { dueLessons, outcomeOf, reviewQueue, type ReviewSign } from "@/lib/review";
 
-type State =
-  | { status: "loading" | "signed-out" | "error" }
-  | {
-      status: "ready";
-      queue: ReviewSign[];
-      at: number;
-      /** Per sign scored, whether any attempt was recognised. */
-      passed: ReadonlyMap<number, boolean>;
-    };
+type Review = {
+  queue: ReviewSign[];
+  at: number;
+  /** Per sign scored, whether any attempt was recognised. */
+  passed: ReadonlyMap<number, boolean>;
+};
 
-const start = (queue: ReviewSign[]): State => ({ status: "ready", queue, at: 0, passed: new Map() });
+const start = (queue: ReviewSign[]): Review => ({ queue, at: 0, passed: new Map() });
 
-async function load(): Promise<State> {
+/** Null when signed out. */
+async function load(): Promise<Review | null> {
   const progress = await getJson<Progress>("/api/progress");
-  if (!progress) return { status: "signed-out" };
+  if (!progress) return null;
   const lessons = await Promise.all(
     dueLessons(progress).map((slug) => getJson<Lesson>(`/api/lessons/${encodeURIComponent(slug)}`)),
   );
   return start(reviewQueue(progress, lessons.filter((l) => l !== null)));
 }
 
+/** Leaving the page only hides it. A review under way is still there on coming back; else more may be due. */
+const underWay = (review: Review | null) => review !== null && review.at < review.queue.length;
+
 /** One session over every sign that is due, whichever lesson it is in. */
 export function ReviewView() {
-  const [state, setState] = useState<State>({ status: "loading" });
-
-  // Leaving the page only hides it. A review under way is still there on
-  // coming back; anything else is looked up again, since more may be due.
-  const underWay = useRef(false);
-  useEffect(() => {
-    underWay.current = state.status === "ready" && state.at < state.queue.length;
-  }, [state]);
-  useEffect(() => {
-    if (underWay.current) return;
-    let left = false;
-    load()
-      .catch((): State => ({ status: "error" }))
-      .then((next) => {
-        if (!left) setState(next);
-      });
-    return () => {
-      left = true;
-    };
-  }, []);
-
-  const line = useStepFocus<HTMLParagraphElement>(state.status === "ready" ? state.at : state.status);
+  const { state, setData, retry } = useLoad(load, { keep: underWay });
+  const review = state.status === "ready" ? state.data : null;
+  const line = useStepFocus<HTMLParagraphElement>(review ? review.at : state.status);
 
   const shell = (children: React.ReactNode, title = "Review", eyebrow?: string) => (
     <Shell
@@ -73,19 +54,19 @@ export function ReviewView() {
     </Shell>
   );
 
-  if (state.status !== "ready") {
+  if (!review) {
     return shell(
-      state.status === "signed-out" ? (
+      state.status === "ready" ? (
         <SignInPrompt to="review the signs you have practised" />
       ) : state.status === "error" ? (
-        <ServerUnreachable />
+        <ServerUnreachable message={state.message} onRetry={retry} />
       ) : (
         <LoadingBlock lines={5} />
       ),
     );
   }
 
-  const { queue, at, passed } = state;
+  const { queue, at, passed } = review;
   if (queue.length === 0) {
     return shell(
       <EmptyState
@@ -122,7 +103,7 @@ export function ReviewView() {
         actions={
           <>
             {again.length > 0 && (
-              <Button variant="primary" onClick={() => setState(start(again))}>
+              <Button variant="primary" onClick={() => setData(start(again))}>
                 Go over {again.length === 1 ? "it" : `these ${again.length}`} again
               </Button>
             )}
@@ -136,11 +117,9 @@ export function ReviewView() {
   }
 
   const last = at + 1 === queue.length;
-  const advance = () => setState((s) => (s.status === "ready" ? { ...s, at: s.at + 1 } : s));
+  const advance = () => setData((r) => r && { ...r, at: r.at + 1 });
   const record = (id: number, ok: boolean) =>
-    setState((s) =>
-      s.status === "ready" ? { ...s, passed: new Map(s.passed).set(id, ok || s.passed.get(id) === true) } : s,
-    );
+    setData((r) => r && { ...r, passed: new Map(r.passed).set(id, ok || r.passed.get(id) === true) });
 
   return shell(
     <>

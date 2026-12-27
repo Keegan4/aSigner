@@ -207,8 +207,8 @@ export function StyleGuide() {
           ))}
         </Row>
         <SignInPrompt to="see your progress" />
-        <ServerUnreachable />
-        <ServerUnreachable reason="lost" onRetry={() => {}} />
+        <ServerUnreachable message="You are offline. Check your connection." onRetry={() => {}} />
+        <ServerUnreachable onRetry={() => {}} />
         <LoadingBlock lines={2} />
         <EmptyState
           icon={<Icons.IconClock size={24} />}

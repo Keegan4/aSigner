@@ -10,10 +10,14 @@ const e2e = process.env.E2E === "1";
 const nextConfig: NextConfig = {
   ...(e2e && { distDir: ".next-e2e", typescript: { tsconfigPath: "e2e/tsconfig.json" } }),
   cacheComponents: true,
+  // A link followed while offline waits for the connection. Without this the browser leaves
+  // the app for an error page of its own, unless the page had been prefetched.
+  experimental: { useOffline: true },
   partialPrefetching: true,
   turbopack: {
     ...(e2e && { resolveAlias: {
         "@/components/camera/CameraTracker": "./e2e/FakeTracker.tsx",
+        "@/lib/tracking/landmarkers": "./e2e/fakeLandmarkers.ts",
         "@/lib/practiceMode": "./e2e/practiceMode.ts",
       },
     }),

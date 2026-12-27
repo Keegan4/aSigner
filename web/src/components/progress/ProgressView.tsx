@@ -1,7 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
 import { RecentPractice } from "@/components/progress/RecentPractice";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink, TextLink } from "@/components/ui/Button";
@@ -13,39 +11,32 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 import { Mastery, Shell } from "@/components/ui/Shell";
 import { Stat, StatGrid } from "@/components/ui/Stat";
 import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { useLoad } from "@/hooks/useLoad";
 import { getJson, type LessonSummary, type Progress, type SignProgress } from "@/lib/api";
 import { practiceHref } from "@/lib/links";
 import { localZone, type RecentPractice as Recent } from "@/lib/recent";
 
-type State =
-  | { status: "loading" | "signed-out" | "error" }
-  | { status: "ready"; progress: Progress; lessons: LessonSummary[]; recent: Recent | null };
+async function load() {
+  const [progress, lessons] = await Promise.all([
+    getJson<Progress>("/api/progress"),
+    getJson<LessonSummary[]>("/api/lessons"),
+  ]);
+  return progress && { progress, lessons: lessons ?? [] };
+}
+const loadRecent = () => getJson<Recent>(`/api/progress/recent?timezone=${encodeURIComponent(localZone())}`);
 
 export function ProgressView() {
-  const [state, setState] = useState<State>({ status: "loading" });
+  const { state, retry } = useLoad(load);
+  // On its own, so that the page does without it if it alone cannot be had.
+  const { state: recent } = useLoad(loadRecent);
 
-  useEffect(() => {
-    Promise.all([
-      getJson<Progress>("/api/progress"),
-      getJson<LessonSummary[]>("/api/lessons"),
-      // An extra: the page does without it if it cannot be had.
-      getJson<Recent>(`/api/progress/recent?timezone=${encodeURIComponent(localZone())}`).catch(() => null),
-    ])
-      .then(([progress, lessons, recent]) =>
-        setState(
-          progress ? { status: "ready", progress, lessons: lessons ?? [], recent } : { status: "signed-out" },
-        ),
-      )
-      .catch(() => setState({ status: "error" }));
-  }, []);
-
-  if (state.status !== "ready") {
+  if (state.status !== "ready" || !state.data || recent.status === "loading") {
     return (
       <Shell back="/" backLabel="Lessons" title="Your progress">
-        {state.status === "signed-out" ? (
+        {state.status === "ready" && !state.data ? (
           <SignInPrompt to="see your progress" />
         ) : state.status === "error" ? (
-          <ServerUnreachable />
+          <ServerUnreachable message={state.message} onRetry={retry} />
         ) : (
           <LoadingBlock lines={5} />
         )}
@@ -53,7 +44,7 @@ export function ProgressView() {
     );
   }
 
-  const { progress, lessons, recent } = state;
+  const { progress, lessons } = state.data;
   const max = progress.max_mastery;
   const due = progress.signs.filter((s) => s.due);
   const mastered = progress.signs.filter((s) => s.mastery === max).length;
@@ -107,7 +98,12 @@ export function ProgressView() {
         </section>
       )}
 
-      {recent && progress.signs.length > 0 && <RecentPractice recent={recent} />}
+      {progress.signs.length > 0 &&
+        (recent.status === "error" ? (
+          <ServerUnreachable message="Your recent practice could not be loaded." onRetry={retry} />
+        ) : (
+          recent.data && <RecentPractice recent={recent.data} />
+        ))}
 
       {lessons.map((lesson) => {
         const signs = progress.signs.filter((s) => s.category === lesson.slug);

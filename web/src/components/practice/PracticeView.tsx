@@ -15,7 +15,7 @@ export function PracticeView() {
   const wanted = Number(useSearchParams().get("sign"));
   const state = useLesson(slug);
   const [picked, setPicked] = useState<number | null>(null);
-  if (state.status !== "ready") return <LessonFallback status={state.status} />;
+  if (state.status !== "ready") return <LessonFallback state={state} />;
 
   const { lesson } = state;
   const back = `/lessons/${encodeURIComponent(lesson.slug)}`;

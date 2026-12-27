@@ -123,6 +123,7 @@ export function Translator() {
     feed.current.sent++;
     feed.current.points += landmarkCount(frame);
     socket.current?.send(frame);
+    socket.current?.expectAnswer(); // to every few frames
   }, []);
 
   const onVideoFrame = useCallback((presentedFrames: number) => {
@@ -193,7 +194,6 @@ export function Translator() {
             <>
               {(link === "closed" || link === "too-many") && (
                 <ServerUnreachable
-                  reason="lost"
                   message={link === "too-many" ? TOO_MANY_TEXT : undefined}
                   onRetry={() => socket.current?.retry()}
                 />

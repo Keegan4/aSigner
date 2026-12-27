@@ -10,21 +10,21 @@ import { GlossTokens } from "@/components/ui/Gloss";
 import { IconChat, IconCheck, IconClock, IconCopy, IconSpeaker, IconTrash } from "@/components/ui/Icons";
 import { Shell } from "@/components/ui/Shell";
 import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { useLoad } from "@/hooks/useLoad";
 import { getJson, type Translation } from "@/lib/api";
+import { visibleMain } from "@/lib/focusMain";
+import { request } from "@/lib/request";
 
-type State =
-  | { status: "loading" | "signed-out" | "error" }
-  | {
-      status: "ready";
-      rows: Translation[];
-      /** The oldest id fetched, deleted since or not: older ones are asked for from here. Null at the end. */
-      before: number | null;
-    };
+type History = {
+  rows: Translation[];
+  /** The oldest id fetched, deleted since or not: older ones are asked for from here. Null at the end. */
+  before: number | null;
+};
 
 const PAGE = 50;
 
 /** One page of translations, newest first; null when signed out. */
-async function fetchPage(before?: number) {
+async function fetchPage(before?: number): Promise<History | null> {
   const older = before === undefined ? "" : `&before=${before}`;
   const rows = await getJson<Translation[]>(`/api/translations?limit=${PAGE}${older}`);
   return rows && { rows, before: rows.length < PAGE ? null : rows[rows.length - 1].id };
@@ -39,7 +39,8 @@ function speak(text: string) {
 }
 
 export function TranslationHistory() {
-  const [state, setState] = useState<State>({ status: "loading" });
+  const { state, setData, retry } = useLoad(() => fetchPage());
+  const history = state.status === "ready" ? state.data : null;
   const [failed, setFailed] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [notice, setNotice] = useState("");
@@ -47,20 +48,19 @@ export function TranslationHistory() {
   const [canSpeak, setCanSpeak] = useState(false);
 
   useEffect(() => {
-    fetchPage()
-      .then((page) => {
-        setCanSpeak("speechSynthesis" in window);
-        setState(page ? { status: "ready", ...page } : { status: "signed-out" });
-      })
-      .catch(() => setState({ status: "error" }));
-    return () => window.speechSynthesis?.cancel();
+    // Known only in the browser, and too late to matter: the rows come from a request.
+    const timer = setTimeout(() => setCanSpeak("speechSynthesis" in window));
+    return () => {
+      clearTimeout(timer);
+      window.speechSynthesis?.cancel();
+    };
   }, []);
 
   async function loadMore(before: number) {
     setLoadingMore(true);
     const page = await fetchPage(before).catch(() => undefined);
     setLoadingMore(false);
-    if (page === null) return setState({ status: "signed-out" });
+    if (page === null) return setData(null);
     if (!page) return setFailed("Older translations could not be loaded. Try again.");
     setFailed(null);
     // Reading goes on from the first new row, or stays put when there was nothing older.
@@ -71,11 +71,7 @@ export function TranslationHistory() {
         : `${page.rows.length} older ${page.rows.length === 1 ? "translation" : "translations"} loaded.`,
     );
     // The list may have been fetched afresh meanwhile; these rows would then leave a gap.
-    setState((s) =>
-      s.status === "ready" && s.before === before
-        ? { ...s, rows: [...s.rows, ...page.rows], before: page.before }
-        : s,
-    );
+    setData((h) => (h && h.before === before ? { rows: [...h.rows, ...page.rows], before: page.before } : h));
   }
 
   async function copy(text: string) {
@@ -91,20 +87,20 @@ export function TranslationHistory() {
   }
 
   async function remove(id: number) {
-    const res = await fetch(`/api/translations/${id}`, { method: "DELETE" }).catch(() => null);
+    const res = await request(`/api/translations/${id}`, { method: "DELETE" }).catch(() => null);
     // 404 means it is already gone, which is what was asked for.
     if (!res || (!res.ok && res.status !== 404)) {
       setFailed("That translation could not be deleted. Try again.");
       return false;
     }
     setFailed(null);
-    setState((s) => (s.status === "ready" ? { ...s, rows: s.rows.filter((r) => r.id !== id) } : s));
+    setData((h) => h && { ...h, rows: h.rows.filter((r) => r.id !== id) });
     return true;
   }
 
   /** Deletes after the row's confirmation, then says so and moves focus to the next row (or the page). */
   async function confirmDelete(id: number) {
-    const rows = state.status === "ready" ? state.rows : [];
+    const rows = history?.rows ?? [];
     const at = rows.findIndex((r) => r.id === id);
     const next = rows[at + 1] ?? rows[at - 1];
     const done = await remove(id);
@@ -120,10 +116,8 @@ export function TranslationHistory() {
     const target = focusAfter.current;
     if (target === null) return;
     focusAfter.current = null;
-    // Pages left earlier stay in the document, hidden, with a main of their own.
-    Array.from(document.querySelectorAll<HTMLElement>(target))
-      .find((el) => el.getClientRects().length > 0)
-      ?.focus();
+    const main = visibleMain();
+    (target === MAIN ? main : main?.querySelector<HTMLElement>(target))?.focus();
   }, [state]);
 
   return (
@@ -132,24 +126,24 @@ export function TranslationHistory() {
       backLabel="Lessons"
       title="Past translations"
       description={
-        state.status === "ready"
+        history
           ? "Only the text of a translation is kept. Deleting one removes it for good."
           : undefined
       }
       actions={
-        state.status === "ready" && state.rows.length > 0 ? (
+        history && history.rows.length > 0 ? (
           <ButtonLink href="/translate" icon={<IconChat size={18} />}>
             Translate
           </ButtonLink>
         ) : undefined
       }
     >
-      {state.status === "signed-out" ? (
-        <SignInPrompt to="see your translations" />
-      ) : state.status === "error" ? (
-        <ServerUnreachable />
-      ) : state.status !== "ready" ? (
+      {state.status === "error" ? (
+        <ServerUnreachable message={state.message} onRetry={retry} />
+      ) : state.status === "loading" ? (
         <LoadingBlock lines={4} />
+      ) : !history ? (
+        <SignInPrompt to="see your translations" />
       ) : (
         <>
           <p role="status" className="sr-only">
@@ -160,7 +154,7 @@ export function TranslationHistory() {
               {failed}
             </Callout>
           )}
-          {state.rows.length === 0 && state.before === null ? (
+          {history.rows.length === 0 && history.before === null ? (
             <EmptyState
               icon={<IconClock size={24} />}
               title="No translations yet."
@@ -175,15 +169,15 @@ export function TranslationHistory() {
           ) : (
             <>
               <ul className="flex flex-col gap-3">
-                {state.rows.map((row) => (
+                {history.rows.map((row) => (
                   <Row key={row.id} row={row} canSpeak={canSpeak} onCopy={copy} onDelete={confirmDelete} />
                 ))}
               </ul>
-              {state.before !== null && (
+              {history.before !== null && (
                 <Button
                   className="self-center"
                   loading={loadingMore}
-                  onClick={() => state.before !== null && loadMore(state.before)}
+                  onClick={() => history.before !== null && loadMore(history.before)}
                 >
                   Load more
                 </Button>

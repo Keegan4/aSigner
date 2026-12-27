@@ -69,6 +69,11 @@ function seek(video: HTMLVideoElement, t: number) {
   });
 }
 
+const LOST = "The connection to the aSigner server was lost.";
+const CONNECT_MS = 15_000;
+/** The server is silent for as long as it writes one sentence, 15 s at most. */
+const SILENCE_MS = 30_000;
+
 /**
  * Translates a recorded video instead of a live camera: a debugging aid for
  * the sign model. The video is stepped through frame by frame in the browser
@@ -81,6 +86,11 @@ export function VideoTranslator() {
   const closeTrackers = useRef<((trackers: Trackers) => void) | null>(null);
   const socket = useRef<WebSocket | null>(null);
   const cancel = useRef(false);
+  /** Every frame has been sent, and the rest is up to the server. */
+  const ended = useRef(false);
+  const patience = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Gives the connection up unless the server says something within this time. */
+  const waitFor = useRef<(ms: number) => void>(() => {});
   // MediaPipe's video mode needs timestamps that always increase, across runs too.
   const lastMs = useRef(0);
 
@@ -98,6 +108,7 @@ export function VideoTranslator() {
   useEffect(() => {
     return () => {
       cancel.current = true;
+      clearTimeout(patience.current);
       socket.current?.close();
       if (trackers.current) closeTrackers.current?.(trackers.current);
     };
@@ -149,12 +160,32 @@ export function VideoTranslator() {
     return new Promise<WebSocket>((resolve, reject) => {
       const ws = new WebSocket(`${WS_URL}/ws/translate-video${save ? "?save=true" : ""}`);
       ws.binaryType = "arraybuffer";
+      socket.current = ws;
       let ready = false;
+      const fail = (message: string) => {
+        clearTimeout(patience.current);
+        reject(new Error(message));
+        // Once connected nobody waits for the promise any more. A run that was stopped, or has failed, says no more.
+        if (!ready || socket.current !== ws) return;
+        socket.current = null;
+        cancel.current = true;
+        setStatus({ kind: "error", message });
+      };
+      waitFor.current = (ms) => {
+        clearTimeout(patience.current);
+        patience.current = setTimeout(() => {
+          fail(ready ? LOST : "The aSigner server is taking too long to answer.");
+          ws.close();
+        }, ms);
+      };
+      waitFor.current(CONNECT_MS);
       ws.onmessage = (e) => {
         const message: Message = JSON.parse(e.data);
+        if (ended.current) waitFor.current(SILENCE_MS);
         switch (message.type) {
           case "ready":
             ready = true;
+            clearTimeout(patience.current);
             setModel(message.model);
             resolve(ws);
             break;
@@ -168,18 +199,20 @@ export function VideoTranslator() {
             setSentences((list) => [...list, message]);
             break;
           case "done":
+            socket.current = null;
             setStatus({ kind: "done" });
             ws.close();
             break;
           case "error":
-            reject(new Error(message.message));
+            fail(message.message);
             break;
         }
       };
       ws.onclose = (e) => {
+        clearTimeout(patience.current);
         if (e.code === 4401) reject(new Error("signed-out"));
         else if (e.code === TOO_MANY) reject(new Error(TOO_MANY_TEXT));
-        else if (!ready) reject(new Error("The aSigner server is not reachable. Start it and try again."));
+        else fail(ready ? LOST : "The aSigner server cannot be reached right now.");
       };
     });
   }
@@ -188,6 +221,7 @@ export function VideoTranslator() {
     const video = videoRef.current;
     if (!video || !url) return;
     cancel.current = false;
+    ended.current = false;
     setWindows([]);
     setGlosses([]);
     setSentences([]);
@@ -204,7 +238,6 @@ export function VideoTranslator() {
         connect(),
         trackers.current ? Promise.resolve(trackers.current) : tracking.loadTrackers(),
       ]);
-      socket.current = ws;
       trackers.current = loaded;
       const draw = new DrawingUtils(canvasRef.current!.getContext("2d")!);
       const duration = video.duration;
@@ -224,11 +257,13 @@ export function VideoTranslator() {
         const message = new ArrayBuffer(FRAME_SIZE * 4 + 8);
         new Float32Array(message, 0, FRAME_SIZE).set(packFrame(result));
         new DataView(message).setFloat64(FRAME_SIZE * 4, t, true);
-        if (ws.readyState !== WebSocket.OPEN) throw new Error("The connection to the aSigner server was lost.");
+        if (ws.readyState !== WebSocket.OPEN) throw new Error(LOST);
         ws.send(message);
         setStatus({ kind: "running", progress: duration ? t / duration : 1 });
       }
+      ended.current = true;
       ws.send(JSON.stringify({ type: "end" }));
+      waitFor.current(SILENCE_MS);
     } catch (err) {
       socket.current?.close();
       const message = err instanceof Error ? err.message : String(err);

@@ -1,15 +1,21 @@
 "use client";
 
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext } from "react";
 
+import { useLoad } from "@/hooks/useLoad";
 import { getJson, type Me } from "@/lib/api";
+import { request } from "@/lib/request";
 
 export type Session = {
   /** undefined while loading, null when signed out or the server is not reachable. */
   me: Me | null | undefined;
+  /** Who is signed in could not be found out; `retry` asks again. */
+  failed: boolean;
+  retry: () => void;
   /** The server offers the localhost-only developer sign-in. */
   devLogin: boolean;
-  signOut: () => Promise<void>;
+  /** Resolves false when it did not work, and the user is still signed in. */
+  signOut: () => Promise<boolean>;
 };
 
 const SessionContext = createContext<Session | null>(null);
@@ -19,25 +25,21 @@ const SessionContext = createContext<Session | null>(null);
  * for the header and the home page.
  */
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [devLogin, setDevLogin] = useState(false);
-
-  useEffect(() => {
-    getJson<Me>("/api/me")
-      .then((user) => setMe(user))
-      .catch(() => setMe(null));
-    getJson<{ dev: boolean }>("/api/auth/methods")
-      .then((m) => setDevLogin(Boolean(m?.dev)))
-      .catch(() => {});
-  }, []);
+  const { state, retry } = useLoad(() =>
+    Promise.all([getJson<Me>("/api/me"), getJson<{ dev: boolean }>("/api/auth/methods").catch(() => null)]),
+  );
+  const [me, methods] = state.status === "ready" ? state.data : [state.status === "error" ? null : undefined, null];
 
   const signOut = useCallback(async () => {
-    await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+    const res = await request("/api/auth/logout", { method: "POST" }).catch(() => null);
+    if (!res?.ok) return false;
     // A full page load of the home page (not a client-side navigation), so nothing personal stays on screen.
     window.location.assign(new URL("/", window.location.href));
+    return true;
   }, []);
 
-  return <SessionContext.Provider value={{ me, devLogin, signOut }}>{children}</SessionContext.Provider>;
+  const session = { me, failed: state.status === "error", retry, devLogin: Boolean(methods?.dev), signOut };
+  return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 }
 
 export function useSession(): Session {

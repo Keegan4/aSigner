@@ -2,6 +2,7 @@ import { IconArrowLeft, IconFilm } from "@/components/ui/Icons";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ButtonLink } from "@/components/ui/Button";
 import { LoadingBlock, ServerUnreachable } from "@/components/ui/States";
+import type { LessonState } from "@/hooks/useLesson";
 import { cn } from "@/lib/cn";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -91,12 +92,12 @@ export function Shell({
   );
 }
 
-export function LessonFallback({ status }: { status: "loading" | "missing" | "error" }) {
+export function LessonFallback({ state }: { state: Exclude<LessonState, { status: "ready" }> }) {
   return (
     <Shell back="/" backLabel="Lessons" title="Lesson">
-      {status === "loading" ? (
+      {state.status === "loading" ? (
         <LoadingBlock lines={4} />
-      ) : status === "missing" ? (
+      ) : state.status === "missing" ? (
         <EmptyState
           role="alert"
           title="This lesson does not exist."
@@ -107,7 +108,7 @@ export function LessonFallback({ status }: { status: "loading" | "missing" | "er
           }
         />
       ) : (
-        <ServerUnreachable />
+        <ServerUnreachable message={state.message} onRetry={state.retry} />
       )}
     </Shell>
   );

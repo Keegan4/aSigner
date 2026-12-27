@@ -311,7 +311,6 @@ export function PracticeSession({
         <SignInPrompt role="alert" to="practise and keep your progress" />
       ) : status === "closed" || status === "too-many" ? (
         <ServerUnreachable
-          reason="lost"
           message={status === "too-many" ? TOO_MANY_TEXT : undefined}
           onRetry={() => link.current?.retry()}
         />

@@ -6,6 +6,7 @@ import { ButtonLink, Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { IconRefresh, IconSignIn } from "@/components/ui/Icons";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { visibleMain } from "@/lib/focusMain";
 
 /**
  * "Sign in with Google to …". `to` finishes the sentence, for example
@@ -27,35 +28,32 @@ export function SignInPrompt({ to, role }: { to: string; role?: "alert" }) {
   );
 }
 
-const UNREACHABLE = "The aSigner server is not reachable. Start it and reload.";
 const LOST = "The connection to the aSigner server was lost and could not be made again.";
 
 /**
- * The server could not be reached (`reason="unreachable"`) or a live connection
- * dropped for good (`"lost"`). The button reloads the page, or calls `onRetry`
- * where the page can connect again by itself. `message` replaces the wording
- * where a page needs to say it differently.
+ * Something the page needs could not be had: `message` says what (useLoad gives
+ * one), or that a live connection dropped for good. `onRetry` tries again in
+ * place, without a reload that would lose the rest of the page.
  */
-export function ServerUnreachable({
-  reason = "unreachable",
-  message,
-  onRetry,
-}: {
-  reason?: "unreachable" | "lost";
-  message?: ReactNode;
-  onRetry?: () => void;
-}) {
+export function ServerUnreachable({ message = LOST, onRetry }: { message?: ReactNode; onRetry: () => void }) {
   return (
     <Callout
       tone="danger"
       role="alert"
       actions={
-        <Button size="sm" icon={<IconRefresh size={16} />} onClick={onRetry ?? (() => window.location.reload())}>
-          {onRetry ? "Try again" : "Reload"}
+        <Button
+          size="sm"
+          icon={<IconRefresh size={16} />}
+          onClick={() => {
+            visibleMain()?.focus({ preventScroll: true }); // this button is about to go
+            onRetry();
+          }}
+        >
+          Try again
         </Button>
       }
     >
-      {message ?? (reason === "lost" ? LOST : UNREACHABLE)}
+      {message}
     </Callout>
   );
 }

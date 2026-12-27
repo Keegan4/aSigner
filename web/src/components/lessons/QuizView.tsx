@@ -85,7 +85,7 @@ export function QuizView() {
         : Object.fromEntries(question.choices.map((choice, i) => [String(i + 1), () => choose(choice)])),
   );
 
-  if (state.status !== "ready") return <LessonFallback status={state.status} />;
+  if (state.status !== "ready") return <LessonFallback state={state} />;
 
   const { lesson } = state;
   const back = `/lessons/${encodeURIComponent(lesson.slug)}`;

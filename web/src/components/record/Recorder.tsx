@@ -10,7 +10,9 @@ import { Card } from "@/components/ui/Card";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { Shell } from "@/components/ui/Shell";
 import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { useLoad } from "@/hooks/useLoad";
 import { getJson, type LessonSummary, type Me } from "@/lib/api";
+import { problem, request, UPLOAD_TIMEOUT_MS } from "@/lib/request";
 import { CLIP_SECONDS, FRAME_SIZE, LEFT_HAND, POSE } from "@/lib/tracking/features";
 
 type SignRow = { id: number; gloss: string };
@@ -29,11 +31,30 @@ const moves = (gloss: string) => gloss.length > 1 || gloss === "J" || gloss === 
 
 const hasHand = (frame: Float32Array) => frame.subarray(LEFT_HAND, POSE).some((v) => v !== 0);
 
+type Loaded = { signs: SignRow[]; counts: Record<string, number> };
+const NOTHING: Loaded = { signs: [], counts: {} };
+
+/** Every sign there is and how many takes each has; null when signed out. */
+async function load(): Promise<Loaded | null> {
+  const everySign = async () => {
+    const lessons = (await getJson<LessonSummary[]>("/api/lessons")) ?? [];
+    const loaded = await Promise.all(
+      lessons.map((l) => getJson<{ signs: SignRow[] }>(`/api/lessons/${encodeURIComponent(l.slug)}`)),
+    );
+    return loaded.flatMap((lesson) => lesson?.signs ?? []);
+  };
+  const [me, signs, counts] = await Promise.all([
+    getJson<Me>("/api/me"),
+    everySign(),
+    getJson<Record<string, number>>("/api/clips/counts"),
+  ]);
+  return me && { signs: [...signs, IDLE], counts: counts ?? {} };
+}
+
 /** Records short labelled landmark clips for training. Nothing but landmarks is uploaded. */
 export function Recorder() {
-  const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [signs, setSigns] = useState<SignRow[]>([]);
-  const [counts, setCounts] = useState<Record<string, number>>({});
+  const { state, setData, retry } = useLoad(load);
+  const { signs, counts } = (state.status === "ready" && state.data) || NOTHING;
   const [index, setIndex] = useState(0);
   const [phase, setPhase] = useState<Phase>("idle");
   const [seconds, setSeconds] = useState(0);
@@ -50,29 +71,11 @@ export function Recorder() {
     phaseRef.current = phase;
   }, [phase]);
 
-  useEffect(() => {
-    const everySign = async () => {
-      const lessons = (await getJson<LessonSummary[]>("/api/lessons")) ?? [];
-      const loaded = await Promise.all(
-        lessons.map((l) => getJson<{ signs: SignRow[] }>(`/api/lessons/${encodeURIComponent(l.slug)}`)),
-      );
-      return loaded.flatMap((lesson) => lesson?.signs ?? []);
-    };
-    Promise.all([
-      getJson<Me>("/api/me"),
-      everySign(),
-      getJson<Record<string, number>>("/api/clips/counts"),
-    ])
-      .then(([user, all, saved]) => {
-        setMe(user);
-        setSigns([...all, IDLE]);
-        setCounts(saved ?? {});
-      })
-      .catch(() => {
-        setMe(null);
-        setMessage("The aSigner server is not reachable.");
-      });
-  }, []);
+  const count = useCallback(
+    (label: string, by: 1 | -1) =>
+      setData((d) => d && { ...d, counts: { ...d.counts, [label]: Math.max(0, (d.counts[label] ?? 0) + by) } }),
+    [setData],
+  );
 
   const onFrame = useCallback((frame: Float32Array) => {
     if (phaseRef.current === "recording") buffer.current.push(frame);
@@ -93,20 +96,20 @@ export function Recorder() {
     const body = new Float32Array(frames.length * FRAME_SIZE);
     frames.forEach((frame, i) => body.set(frame, i * FRAME_SIZE));
     const query = new URLSearchParams({ label, fps: (frames.length / elapsed).toFixed(2) });
-    const res = await fetch(`/api/clips?${query}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/octet-stream" },
-      body,
-    });
-    if (!res.ok) {
-      setMessage(`The clip was not saved (server answered ${res.status}).`);
-      return;
+    try {
+      const res = await request(
+        `/api/clips?${query}`,
+        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body },
+        UPLOAD_TIMEOUT_MS,
+      );
+      if (!res.ok) return setMessage(`The clip was not saved (server answered ${res.status}).`);
+      setLast(res.json<Saved>());
+      count(label, 1);
+      setMessage(null);
+    } catch (err) {
+      setMessage(`The clip was not saved. ${problem(err)}`);
     }
-    const saved: Saved = await res.json();
-    setLast(saved);
-    setCounts((c) => ({ ...c, [label]: (c[label] ?? 0) + 1 }));
-    setMessage(null);
-  }, []);
+  }, [count]);
 
   const record = useCallback(() => {
     if (!sign || phaseRef.current !== "idle") return;
@@ -135,12 +138,12 @@ export function Recorder() {
 
   const undo = useCallback(async () => {
     if (!last) return;
-    const res = await fetch(`/api/clips/${last.label}/${last.id}`, { method: "DELETE" });
-    if (res.ok) {
-      setCounts((c) => ({ ...c, [last.label]: Math.max(0, (c[last.label] ?? 1) - 1) }));
-      setLast(null);
-    }
-  }, [last]);
+    const res = await request(`/api/clips/${last.label}/${last.id}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) return setMessage("The last take could not be deleted. Try again.");
+    count(last.label, -1);
+    setLast(null);
+    setMessage(null);
+  }, [count, last]);
 
   const step = useCallback(
     (by: number) => setIndex((i) => (signs.length ? (i + by + signs.length) % signs.length : 0)),
@@ -162,17 +165,21 @@ export function Recorder() {
     return () => window.removeEventListener("keydown", onKey);
   }, [record, step]);
 
-  if (me === undefined) {
+  if (state.status === "loading") {
     return (
       <Frame>
         <LoadingBlock lines={4} />
       </Frame>
     );
   }
-  if (me === null) {
+  if (state.status === "error" || !state.data) {
     return (
       <Frame>
-        {message ? <ServerUnreachable message={message} /> : <SignInPrompt to="record training clips" />}
+        {state.status === "error" ? (
+          <ServerUnreachable message={state.message} onRetry={retry} />
+        ) : (
+          <SignInPrompt to="record training clips" />
+        )}
       </Frame>
     );
   }

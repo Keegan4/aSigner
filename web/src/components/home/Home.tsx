@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
@@ -15,28 +14,17 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 import { Shell } from "@/components/ui/Shell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ServerUnreachable } from "@/components/ui/States";
+import { useLoad } from "@/hooks/useLoad";
 import { useSession } from "@/hooks/useSession";
 import { getJson, type LessonSummary, type Progress } from "@/lib/api";
 
 export function Home() {
   const { me } = useSession();
-  const [lessons, setLessons] = useState<LessonSummary[] | null>(null);
-  const [error, setError] = useState(false);
-  const [progress, setProgress] = useState<Progress | null>(null);
-
-  useEffect(() => {
-    getJson<LessonSummary[]>("/api/lessons")
-      .then((list) => setLessons(list ?? []))
-      .catch(() => setError(true));
-  }, []);
-
+  const { state, retry } = useLoad(() => getJson<LessonSummary[]>("/api/lessons"));
+  const lessons = state.status === "ready" ? (state.data ?? []) : null;
   // Read-only, for the per-lesson bars; without it the cards simply show no progress.
-  useEffect(() => {
-    if (!me) return;
-    getJson<Progress>("/api/progress")
-      .then((p) => setProgress(p))
-      .catch(() => {});
-  }, [me]);
+  const mine = useLoad(async () => (me ? getJson<Progress>("/api/progress") : null), { key: String(me?.id) });
+  const progress = me && mine.state.status === "ready" ? mine.state.data : null;
 
   const first = lessons?.[0];
   const due = me ? (progress?.signs.filter((s) => s.due).length ?? 0) : 0;
@@ -79,8 +67,8 @@ export function Home() {
 
       <section aria-labelledby="lessons" className="flex flex-col gap-4">
         <SectionHeading id="lessons">Lessons</SectionHeading>
-        {error ? (
-          <ServerUnreachable />
+        {state.status === "error" ? (
+          <ServerUnreachable message={state.message} onRetry={retry} />
         ) : lessons === null ? (
           <ul aria-hidden className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[0, 1].map((i) => (
@@ -106,7 +94,7 @@ export function Home() {
             ))}
           </ul>
         )}
-        {lessons === null && !error && (
+        {state.status === "loading" && (
           <p role="status" className="sr-only">
             Loading lessons…
           </p>

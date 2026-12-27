@@ -12,7 +12,7 @@ import { useLesson } from "@/hooks/useLesson";
 export function LessonView() {
   const { slug } = useParams<{ slug: string }>();
   const state = useLesson(slug);
-  if (state.status !== "ready") return <LessonFallback status={state.status} />;
+  if (state.status !== "ready") return <LessonFallback state={state} />;
 
   const { lesson, progress } = state;
   const bySign = new Map(progress?.signs.map((p) => [p.sign_id, p]));

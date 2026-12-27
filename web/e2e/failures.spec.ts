@@ -1,0 +1,213 @@
+import path from "node:path";
+
+import type { Page } from "@playwright/test";
+
+import { expect, realPractice, show, test } from "./test";
+
+/** Every page that asks the server for something, and what it shows once it has it. */
+const PAGES: [path: string, content: (page: Page) => ReturnType<Page["locator"]>][] = [
+  ["/", (p) => p.getByRole("link", { name: "Fingerspelling A-Z", exact: true })],
+  ["/lessons/alphabet", (p) => p.getByRole("link", { name: "Take a quiz" })],
+  ["/lessons/alphabet/practice", (p) => p.getByRole("button", { name: "Record" })],
+  ["/lessons/alphabet/quiz", (p) => p.getByRole("button", { name: "Start" }).first()],
+  ["/review", (p) => p.getByText("Sign 1 of 1")],
+  ["/progress", (p) => p.getByRole("region", { name: "Last 14 days" })],
+  ["/translations", (p) => p.getByText("Sentence 1.", { exact: true })],
+  ["/train", (p) => p.getByRole("region", { name: "Sign to record" })],
+  ["/record", (p) => p.getByRole("region", { name: "Sign to record" })],
+];
+
+const alert = (page: Page) => page.getByRole("main").getByRole("alert");
+const retry = (page: Page) => alert(page).getByRole("button", { name: "Try again" });
+
+/** Fails the test if the page is loaded afresh from here on. */
+async function noReload(page: Page) {
+  await page.evaluate(() => Object.assign(window, { stillHere: true }));
+  return async () => expect(await page.evaluate(() => "stillHere" in window)).toBe(true);
+}
+
+/** What the browser says of the failures a test makes on purpose. */
+function forgive(consoleErrors: string[], expected: RegExp) {
+  expect(consoleErrors.filter((e) => !expected.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+}
+
+test.beforeEach(({ api }) => api.reset({ due: ["A"], translations: 1 }));
+
+test("every page says when the server fails, and tries again in place", async ({ page, consoleErrors }) => {
+  for (const [path, content] of PAGES) {
+    await test.step(path, async () => {
+      await page.route("**/api/**", (route) => route.fulfill({ status: 500, body: "Internal Server Error" }));
+      await page.goto(path);
+      await expect(alert(page)).toContainText(/problem|could not be loaded|answered 500/);
+      const stayed = await noReload(page);
+      await retry(page).click();
+      await expect(alert(page)).toBeVisible(); // still down
+      await page.unroute("**/api/**");
+      await retry(page).click();
+      await expect(content(page)).toBeVisible();
+      await expect(alert(page)).toHaveCount(0);
+      // The header had failed as well, and is back with the page.
+      await expect(page.getByRole("banner").getByText("Local developer").first()).toBeVisible();
+      await stayed();
+    });
+  }
+  forgive(consoleErrors, /500 \(Internal Server Error\)/);
+});
+
+test("no page waits forever for a server that does not answer", async ({ page }) => {
+  await page.clock.install();
+  for (const [path, content] of PAGES) {
+    await test.step(path, async () => {
+      await page.route("**/api/**", () => {});
+      const asked = page.waitForRequest("**/api/**");
+      await page.goto(path, { waitUntil: "commit" });
+      await asked;
+      await expect(async () => {
+        await page.clock.runFor(5000);
+        await expect(alert(page)).toContainText("taking too long", { timeout: 100 });
+      }).toPass();
+      await page.unroute("**/api/**");
+      await retry(page).click();
+      await expect(async () => {
+        await page.clock.runFor(100);
+        await expect(content(page)).toBeVisible({ timeout: 100 });
+      }).toPass();
+    });
+  }
+});
+
+test("going offline is said, and a page opened then loads once back online", async ({
+  page,
+  context,
+  consoleErrors,
+}) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Fingerspelling A-Z", exact: true })).toBeVisible();
+  const stayed = await noReload(page);
+  await context.setOffline(true);
+  const note = page.getByRole("banner").getByRole("status");
+  await expect(note).toContainText("You are offline.");
+  await page.getByRole("link", { name: "Progress" }).first().click();
+  await context.setOffline(false);
+  await expect(page.getByRole("region", { name: "Last 14 days" })).toBeVisible();
+  await expect(note).toBeHidden();
+  await stayed();
+  forgive(consoleErrors, /ERR_INTERNET_DISCONNECTED/);
+});
+
+test("a page that failed while offline loads by itself once back online", async ({ page, context, consoleErrors }) => {
+  let gone = false;
+  await page.route("**/api/progress", (route) => (gone ? route.abort("internetdisconnected") : route.fallback()));
+  await page.goto("/progress");
+  await expect(page.getByRole("region", { name: "Last 14 days" })).toBeVisible();
+  await page.getByRole("link", { name: "Translate", exact: true }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Translate" })).toBeVisible();
+  gone = true;
+  await page.goBack();
+  await expect(alert(page)).toContainText("cannot be reached");
+  await context.setOffline(true);
+  gone = false;
+  await context.setOffline(false);
+  await expect(page.getByRole("region", { name: "Last 14 days" })).toBeVisible();
+  forgive(consoleErrors, /ERR_INTERNET_DISCONNECTED/);
+});
+
+test("a practice attempt cut off by the network can be made again", async ({ page, context, consoleErrors }) => {
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/practice");
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(page.getByText("Recording: keep signing.")).toBeVisible();
+  await context.setOffline(true);
+  await expect(alert(page)).toContainText("The connection dropped during that attempt.");
+  await context.setOffline(false);
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(page.getByText("90% match for A")).toBeVisible();
+  forgive(consoleErrors, /WebSocket connection|ERR_INTERNET_DISCONNECTED/);
+});
+
+test("the translator notices a connection that has died without a word", async ({ page }) => {
+  await page.clock.install();
+  let dead = false;
+  let connections = 0;
+  await page.routeWebSocket("**/ws/translate", (ws) => {
+    const first = ++connections === 1;
+    const server = ws.connectToServer();
+    server.onMessage((message) => {
+      if (!(first && dead)) ws.send(message);
+    });
+  });
+  await page.goto("/translate");
+  const signing = async (seconds: number) => {
+    for (let i = 0; i < seconds * 10; i++) await page.clock.runFor(100);
+  };
+  await signing(1);
+  await expect(page.getByText("Connected", { exact: true }).first()).toBeVisible();
+  dead = true;
+  await signing(20); // the server may only be busy writing a sentence
+  expect(connections).toBe(1);
+  await signing(9);
+  expect(connections).toBe(2);
+  await expect(page.getByText("Connected", { exact: true }).first()).toBeVisible();
+});
+
+test("a take that could not be sent says so and leaves the recorder usable", async ({ page, consoleErrors }) => {
+  for (const [path, url] of [["/record", "**/api/clips?*"], ["/train", "**/api/training/samples?*"]]) {
+    await page.route(url, (route) => route.abort());
+    await page.goto(path);
+    await show(page, "A");
+    await page.getByRole("button", { name: "Record" }).click();
+    await expect(alert(page)).toContainText(/was not saved\. The aSigner server cannot be reached/);
+    await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
+  }
+  forgive(consoleErrors, /ERR_FAILED/);
+});
+
+test("the camera view asks again for code that did not load", async ({ page, consoleErrors }) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Fingerspelling A-Z", exact: true })).toBeVisible();
+  const chunks = "**/_next/static/chunks/**";
+  await page.goto("/check", { waitUntil: "commit" });
+  await expect(page.getByTestId("fake-camera")).toBeVisible();
+  // Which chunk holds the tracker is the bundler's business: find it by what it contains.
+  const tracker = await page.evaluate(async () => {
+    const urls = performance.getEntriesByType("resource").map((e) => e.name).filter((n) => n.includes("/chunks/"));
+    for (const url of urls) if ((await (await fetch(url)).text()).includes("fake-camera")) return url;
+  });
+  expect(tracker).toBeTruthy();
+  await page.route(chunks, (route) => (route.request().url() === tracker ? route.abort() : route.fallback()));
+  await page.reload();
+  await expect(alert(page)).toContainText("The camera view could not be loaded.");
+  const stayed = await noReload(page);
+  await page.unroute(chunks);
+  await retry(page).or(page.getByRole("main").getByRole("button", { name: "Try again" })).first().click();
+  await expect(page.getByTestId("fake-camera")).toBeVisible();
+  await stayed();
+  forgive(consoleErrors, /ERR_FAILED/);
+});
+
+test("a video is translated, and a server that falls silent does not keep it waiting", async ({ page }) => {
+  let silent = false;
+  await page.routeWebSocket("**/ws/translate-video", (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((message) => {
+      if (!(silent && String(message).includes('"done"'))) ws.send(message);
+    });
+  });
+  await page.goto("/translate/video");
+  await page.getByLabel("Video file").setInputFiles(path.join(__dirname, "clip.webm"));
+  const start = page.getByRole("button", { name: /^Translate( again)?$/ });
+  await start.click();
+  const read = page.getByRole("region", { name: "Translation" });
+  await expect(read).toContainText("A");
+  await expect(page.getByRole("button", { name: /Download/ })).toBeVisible();
+  await expect(start).toHaveText("Translate again"); // it ran to the end
+
+  await page.clock.install();
+  silent = true;
+  await start.click();
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "100%");
+  await page.clock.runFor(31_000);
+  await expect(alert(page)).toContainText("The connection to the aSigner server was lost.");
+  await expect(start).toBeEnabled();
+});

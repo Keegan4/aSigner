@@ -49,10 +49,14 @@ function openSocket(onEvent: (event: PracticeEvent) => void): PracticeLink {
     },
     message: (data) => onEvent(JSON.parse(data)),
   });
+  const ask = (command: object) => {
+    socket.send(JSON.stringify(command));
+    socket.expectAnswer();
+  };
   return {
-    start: (signId) => socket.send(JSON.stringify({ type: "start", sign_id: signId })),
+    start: (signId) => ask({ type: "start", sign_id: signId }),
     frame: socket.send,
-    score: () => socket.send(JSON.stringify({ type: "score" })),
+    score: () => ask({ type: "score" }),
     retry: socket.retry,
     close: socket.close,
   };

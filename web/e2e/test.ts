@@ -32,6 +32,8 @@ export const test = base.extend<Fixtures, { api: ApiServer }>({
       page.on("pageerror", (e) => errors.push(String(e)));
       await api.reset();
       await page.request.get(`${WEB}/api/auth/dev-login`, { maxRedirects: 0 });
+      // The access code of /train, as remembered from an earlier visit.
+      await page.addInitScript(() => localStorage.setItem("asigner.training.code", "e2e"));
       await provide(errors);
       expect(errors, "errors in the console").toEqual([]);
     },

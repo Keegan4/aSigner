@@ -26,6 +26,7 @@ export class ApiServer {
         DATABASE_URL: `sqlite:///${join(this.dir, "e2e.db")}`,
         FRONTEND_URL: WEB,
         DEV_LOGIN: "true",
+        TRAINING_ACCESS_CODE: "e2e",
       },
     });
     this.process = child;

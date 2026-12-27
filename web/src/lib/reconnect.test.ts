@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_TRIES, openReconnecting, retryDelay, type ConnectionState } from "./reconnect";
+import { ANSWER_MS, CONNECT_MS, MAX_TRIES, openReconnecting, retryDelay, type ConnectionState } from "./reconnect";
 
 /** The test plays the server; every socket opened is kept. */
 class FakeSocket {
@@ -103,6 +103,7 @@ describe("openReconnecting", () => {
     const { socket } = open();
     FakeSocket.last.drops();
     socket.retry();
+    FakeSocket.last.opens();
     vi.advanceTimersByTime(60_000);
     expect(FakeSocket.all).toHaveLength(2);
   });
@@ -157,5 +158,54 @@ describe("openReconnecting", () => {
     expect(first.states).toEqual(["open"]);
     expect(second.states).toEqual(["reconnecting"]);
     expect(FakeSocket.all).toHaveLength(2);
+  });
+});
+
+describe("a network that goes away without a word", () => {
+  it("is noticed when the server does not answer", () => {
+    const { socket, states } = open();
+    FakeSocket.last.opens();
+    socket.expectAnswer();
+    vi.advanceTimersByTime(ANSWER_MS - 1);
+    FakeSocket.last.onmessage?.({ data: "hi" });
+    vi.advanceTimersByTime(ANSWER_MS * 2); // nothing is owed any more
+    expect(states).toEqual(["open"]);
+
+    socket.expectAnswer();
+    vi.advanceTimersByTime(ANSWER_MS - 1);
+    socket.expectAnswer(); // the first question still counts
+    vi.advanceTimersByTime(1);
+    expect(states).toEqual(["open", "reconnecting"]);
+    expect(FakeSocket.all[0].close).toHaveBeenCalled();
+    vi.advanceTimersByTime(1000);
+    FakeSocket.last.opens();
+    expect(states).toEqual(["open", "reconnecting", "open"]);
+  });
+
+  it("is noticed when a connection is never made", () => {
+    const { states } = open();
+    vi.advanceTimersByTime(CONNECT_MS);
+    expect(states).toEqual(["reconnecting"]);
+    vi.advanceTimersByTime(1000);
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+
+  it("is believed when the browser says so, and tried again when it is back", () => {
+    const browser = new EventTarget();
+    vi.stubGlobal("addEventListener", browser.addEventListener.bind(browser));
+    vi.stubGlobal("removeEventListener", browser.removeEventListener.bind(browser));
+    const { socket, states } = open();
+    FakeSocket.last.opens();
+    browser.dispatchEvent(new Event("offline"));
+    expect(states).toEqual(["open", "reconnecting"]);
+    browser.dispatchEvent(new Event("online"));
+    expect(FakeSocket.all).toHaveLength(2); // at once
+    FakeSocket.last.opens();
+
+    FakeSocket.last.drops(4401);
+    browser.dispatchEvent(new Event("online"));
+    expect(FakeSocket.all).toHaveLength(2); // still signed out
+    socket.close();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
