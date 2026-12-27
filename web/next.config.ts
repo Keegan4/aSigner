@@ -7,6 +7,19 @@ const apiUrl = process.env.API_URL ?? "http://localhost:8000";
 // and practice that is mocked or real as each test asks.
 const e2e = process.env.E2E === "1";
 
+// On pages and files. Next leaves answers of the API it passes on as they are.
+const SECURITY_HEADERS = [
+  { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  // No script-src: the pages are built ahead of time with inline scripts, which cannot carry a
+  // nonce, and allowing every inline script would leave it guarding nothing.
+  {
+    key: "Content-Security-Policy",
+    value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
+  },
+];
+
 const nextConfig: NextConfig = {
   ...(e2e && { distDir: ".next-e2e", typescript: { tsconfigPath: "e2e/tsconfig.json" } }),
   // For the image: .next/standalone is a server with only the modules it uses.
@@ -29,6 +42,9 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async headers() {
+    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
   },
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }];
