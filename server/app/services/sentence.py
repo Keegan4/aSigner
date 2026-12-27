@@ -3,6 +3,8 @@
 There is no external LLM API. When SENTENCE_MODEL is unset, Ollama is down or
 it answers with nothing useful, the glosses themselves are the sentence.
 """
+from itertools import groupby
+
 import httpx
 
 from app.core.config import get_settings
@@ -12,8 +14,14 @@ MAX_SENTENCE_CHARS = 500
 
 PROMPT = (
     "These are sign language glosses in the order they were signed: {glosses}\n"
-    "Write the one plain English sentence they most likely mean. "
+    "{spelling}Write the one plain English sentence they most likely mean. "
     "Reply with the sentence only."
+)
+
+# Only sent along when there is such a run, so that a small model is not told of what is not there.
+SPELLING = (
+    "Letters joined by hyphens, such as C-A-T, were fingerspelled one by one. "
+    "They spell a word or a name, or more than one without a gap.\n"
 )
 
 # Tests swap this for an httpx.MockTransport. Read when the client is made.
@@ -39,8 +47,26 @@ async def close_client() -> None:
         await client.aclose()
 
 
-def plain(glosses: list[str]) -> str:
-    return " ".join(glosses)
+def _is_letter(gloss: str) -> bool:
+    return len(gloss) == 1 and gloss.isalpha()
+
+
+def plain(glosses: list[str], between_letters: str = "") -> str:
+    """The glosses as text, with each run of single letters as one word: C, A, T is CAT.
+
+    A letter by itself stays as it is, so I is still I. Where one word ends and
+    the next begins within a run cannot be told, so I, C, A, T is ICAT.
+    """
+    words: list[str] = []
+    for letters, run in groupby(glosses, _is_letter):
+        words += [between_letters.join(run)] if letters else run
+    return " ".join(words)
+
+
+def make_prompt(glosses: list[str]) -> str:
+    """Marks spelled words, which the model could otherwise take for signs."""
+    spelled = plain(glosses) != " ".join(glosses)
+    return PROMPT.format(glosses=plain(glosses, "-"), spelling=SPELLING if spelled else "")
 
 
 async def make_sentence(glosses: list[str]) -> tuple[str, bool]:
@@ -53,7 +79,7 @@ async def make_sentence(glosses: list[str]) -> tuple[str, bool]:
             f"{settings.ollama_url}/api/generate",
             json={
                 "model": settings.sentence_model,
-                "prompt": PROMPT.format(glosses=plain(glosses)),
+                "prompt": make_prompt(glosses),
                 "stream": False,
             },
         )

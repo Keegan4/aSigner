@@ -33,7 +33,7 @@ def test_translation_uses_the_local_model(signed_in, ollama):
     row = signed_in.post("/api/translations", json={"glosses": ["H", "I", "A"]}).json()
     assert (row["sentence"], row["from_model"], row["glosses"]) == ("Hi, Ada.", True, ["H", "I", "A"])
     assert calls[0]["model"] == "tiny-model" and calls[0]["stream"] is False
-    assert "H I A" in calls[0]["prompt"]
+    assert "H-I-A" in calls[0]["prompt"]
     assert [r["sentence"] for r in signed_in.get("/api/translations").json()] == ["Hi, Ada."]
 
 
@@ -50,7 +50,28 @@ def test_translation_uses_the_local_model(signed_in, ollama):
 def test_translation_falls_back_to_glosses(signed_in, ollama, handler):
     ollama(handler)
     row = signed_in.post("/api/translations", json={"glosses": ["H", "I"]}).json()
-    assert (row["sentence"], row["from_model"]) == ("H I", False)
+    assert (row["sentence"], row["from_model"]) == ("HI", False)
+    assert row["glosses"] == ["H", "I"]
+
+
+@pytest.mark.parametrize(
+    ("glosses", "text", "marked"),
+    [
+        (["NAME", "A", "D", "A"], "NAME ADA", "NAME A-D-A"),
+        (["C", "A", "T", "EAT", "D", "O", "G"], "CAT EAT DOG", "C-A-T EAT D-O-G"),
+        (["B", "O", "O", "K"], "BOOK", "B-O-O-K"),
+        # One letter is not a word being spelled, and may well be the pronoun.
+        (["I", "WANT", "WATER"], "I WANT WATER", "I WANT WATER"),
+        (["PLEASE", "THANK-YOU", "I"], "PLEASE THANK-YOU I", "PLEASE THANK-YOU I"),
+        # Added on /train: a number is not a letter.
+        (["1", "2"], "1 2", "1 2"),
+    ],
+)
+def test_runs_of_letters_are_words(glosses, text, marked):
+    assert sentence.plain(glosses) == text
+    prompt = sentence.make_prompt(glosses)
+    assert f"signed: {marked}\n" in prompt
+    assert ("fingerspelled" in prompt) == (marked != " ".join(glosses))
 
 
 def test_translation_without_a_model_does_not_call_ollama(signed_in, monkeypatch):

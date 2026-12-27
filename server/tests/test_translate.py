@@ -142,7 +142,7 @@ def test_translate_socket_stores_the_sentence(signed_in, user, db_factory, clock
         assert receive(ws) == {"type": "writing", "number": 1, "glosses": ["A", "B"]}
         sentence = receive(ws)
         assert sentence["number"] == 1
-        assert (sentence["type"], sentence["glosses"], sentence["sentence"]) == ("sentence", ["A", "B"], "A B")
+        assert (sentence["type"], sentence["glosses"], sentence["sentence"]) == ("sentence", ["A", "B"], "AB")
         assert sentence["from_model"] is False
 
         for _ in range(2 * FPS):
@@ -154,7 +154,7 @@ def test_translate_socket_stores_the_sentence(signed_in, user, db_factory, clock
 
     with db_factory() as db:
         rows = db.scalars(select(Translation)).all()
-        assert [(r.user_id, r.glosses, r.sentence) for r in rows] == [(user.id, ["A", "B"], "A B")]
+        assert [(r.user_id, r.glosses, r.sentence) for r in rows] == [(user.id, ["A", "B"], "AB")]
     assert [r["id"] for r in signed_in.get("/api/translations").json()] == [sentence["id"]]
 
 
@@ -203,7 +203,7 @@ def test_translate_video_socket_uses_video_time(signed_in, db_factory):
     assert [g["gloss"] for g in glosses] == ["A", "B"]
     assert 0 < glosses[0]["t"] < 2 < glosses[1]["t"] <= at
     sentence = messages[-1]
-    assert (sentence["type"], sentence["glosses"], sentence["sentence"]) == ("sentence", ["A", "B"], "A B")
+    assert (sentence["type"], sentence["glosses"], sentence["sentence"]) == ("sentence", ["A", "B"], "AB")
     assert "id" not in sentence
     with db_factory() as db:
         assert db.scalars(select(Translation)).all() == []  # not saved unless asked
