@@ -11,6 +11,7 @@ import { Meter } from "@/components/ui/Meter";
 import { SessionSummary } from "@/components/ui/SessionSummary";
 import { Shell } from "@/components/ui/Shell";
 import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { useStepFocus } from "@/hooks/useStepFocus";
 import { getJson, type Lesson, type Progress } from "@/lib/api";
 import { dueLessons, outcomeOf, reviewQueue, type ReviewSign } from "@/lib/review";
 
@@ -57,6 +58,8 @@ export function ReviewView() {
       left = true;
     };
   }, []);
+
+  const line = useStepFocus<HTMLParagraphElement>(state.status === "ready" ? state.at : state.status);
 
   const shell = (children: React.ReactNode, title = "Review", eyebrow?: string) => (
     <Shell
@@ -106,6 +109,7 @@ export function ReviewView() {
     const again = [...which("missed"), ...which("skipped")];
     return shell(
       <SessionSummary
+        scoreRef={line}
         label="Signs recognised"
         done={recognised.length}
         total={queue.length}
@@ -142,7 +146,7 @@ export function ReviewView() {
     <>
       <div className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-3 text-sm">
-          <p role="status" className="font-medium text-foreground">
+          <p ref={line} tabIndex={-1} role="status" className="font-medium text-foreground outline-none">
             Sign {at + 1} of {queue.length}
             <span className="sr-only">: {sign.gloss}</span>
           </p>

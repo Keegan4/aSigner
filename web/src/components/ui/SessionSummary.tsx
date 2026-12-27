@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { Card } from "@/components/ui/Card";
 import { ChipLink } from "@/components/ui/Chip";
@@ -14,6 +14,7 @@ export function SessionSummary({
   spoken,
   groups,
   actions,
+  scoreRef,
 }: {
   label: string;
   done: number;
@@ -23,6 +24,8 @@ export function SessionSummary({
   /** Empty groups are left out. */
   groups: { title: string; signs: PracticeTarget[] }[];
   actions: ReactNode;
+  /** To move focus to the score (useStepFocus). */
+  scoreRef?: Ref<HTMLParagraphElement>;
 }) {
   const shown = groups.filter((g) => g.signs.length > 0);
   return (
@@ -30,7 +33,7 @@ export function SessionSummary({
       <span className="flex size-14 items-center justify-center rounded-full bg-accent-soft text-accent-fg">
         <IconQuiz size={28} />
       </span>
-      <p role="status" className="flex flex-col gap-1">
+      <p ref={scoreRef} tabIndex={-1} role="status" className="flex flex-col gap-1 outline-none">
         <span aria-hidden className="text-sm font-medium text-muted">
           {label}
         </span>

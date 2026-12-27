@@ -14,6 +14,7 @@ import { Demo, LessonFallback, Shell } from "@/components/ui/Shell";
 import type { Lesson, Sign } from "@/lib/api";
 import { useLesson } from "@/hooks/useLesson";
 import { useShortcuts } from "@/hooks/useShortcuts";
+import { useStepFocus } from "@/hooks/useStepFocus";
 
 const QUESTIONS = 5;
 const CHOICES = 4;
@@ -71,6 +72,7 @@ export function QuizView() {
     setChosen(choice.id);
     answer(choice.id === question?.sign.id);
   };
+  const line = useStepFocus<HTMLParagraphElement>(quiz ? quiz.at : "choosing");
   // Making a sign has the practice session's own keys.
   const naming = quiz?.direction === "recognise" && question !== undefined;
   useShortcuts(
@@ -129,6 +131,7 @@ export function QuizView() {
     const again = [...missed, ...skipped];
     return shell(
       <SessionSummary
+        scoreRef={line}
         label="Your score"
         done={correct}
         total={total}
@@ -158,7 +161,7 @@ export function QuizView() {
   const progress = (
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3 text-sm">
-        <p className="font-medium text-foreground">
+        <p ref={line} tabIndex={-1} className="font-medium text-foreground outline-none">
           Question {quiz.at + 1} of {quiz.questions.length}
         </p>
         <p className="text-muted tabular-nums">{correct} right so far</p>

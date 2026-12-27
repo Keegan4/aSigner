@@ -101,16 +101,19 @@ function Nav({ pathname }: { pathname: string | null }) {
       setOpened(null);
       trigger.current?.focus();
     };
-    const onPointer = (e: PointerEvent) => {
+    // A press or the focus somewhere else; the open menu would cover what has it.
+    const onElsewhere = (e: Event) => {
       const target = e.target as Node;
       if (menu.current?.contains(target) || trigger.current?.contains(target)) return;
       setOpened(null);
     };
     document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("pointerdown", onElsewhere);
+    document.addEventListener("focusin", onElsewhere);
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("pointerdown", onElsewhere);
+      document.removeEventListener("focusin", onElsewhere);
     };
   }, [open]);
 
