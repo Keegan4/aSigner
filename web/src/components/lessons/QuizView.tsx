@@ -90,6 +90,7 @@ export function QuizView() {
 
   const { lesson } = state;
   const back = `/lessons/${encodeURIComponent(lesson.slug)}`;
+  const scored = lesson.signs.some(canScore);
   const withDemo = lesson.signs.filter((s) => s.demo_path).length;
   const shell = (children: React.ReactNode, wide = false) => (
     <Shell
@@ -109,7 +110,8 @@ export function QuizView() {
           icon={<IconHand size={22} />}
           title="Make the sign"
           text="You are shown a letter or word and sign it to the camera."
-          disabled={!lesson.signs.some(canScore)}
+          disabled={!scored}
+          note={scored ? undefined : "The installed sign model has not learnt any sign in this lesson."}
           onStart={() => setQuiz(makeQuiz(lesson, "produce"))}
         />
         <Choice
