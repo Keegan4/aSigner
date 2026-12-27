@@ -10,9 +10,9 @@ Built so far:
 - Database schema and migrations (users, signs, lessons, attempts, progress, translations).
 - Next.js app: home page with lessons, camera check page with hand, body and face tracking.
 - Landmark frame format (256 floats per frame) and the shared normaliser.
-- Practice scoring over a WebSocket, spaced repetition and a progress API, waiting on the model.
+- Practice scoring over a WebSocket, spaced repetition and a progress API.
 - Lesson, practice, quiz, review and progress screens. Progress includes the last two weeks of attempts and the signs recognised least often.
-- Translator: live sign segmentation over a WebSocket, local Ollama sentence layer with a plain-gloss fallback, and a history page with delete and speech. Waiting on the model.
+- Translator: live sign segmentation over a WebSocket, local Ollama sentence layer with a plain-gloss fallback, and a history page with delete and speech.
 - Video translator (`/translate/video`): translate a recorded video instead of the live camera, with every model window's top guesses shown and downloadable as JSON. A debugging aid for the model. The video is tracked in the browser; only landmarks and their video times are sent, and sentences are only saved when asked.
 
 - Training page (`/train`): anyone with an access code records labelled takes, and can add signs of their own, into Postgres. No account needed; only landmarks and the label are stored. Meant to run on its own VM ([deploy/training-vm](deploy/training-vm/README.md)); `ml/pull_samples.py` pulls the takes for training.

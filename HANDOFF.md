@@ -25,7 +25,7 @@ Working and tested (server and training tests, web unit tests (`npm test`, Vites
 - Schema and Alembic migrations (applied to Postgres 16; `alembic check` reports no drift); seed with the Alphabet lesson.
 - Home page and `/check` camera page.
 - Frame layout (`web/src/lib/tracking/features.ts` and `server/app/recognition/features.py`, which must match) and normaliser.
-- Practice scoring (T3): `/ws/practice`, spaced repetition, `GET /api/progress`. Scoring runs against the `Recogniser` interface in `server/app/recognition/recogniser.py`; no model is installed, so the live socket answers `no_model` until T2 delivers one.
+- Practice scoring (T3): `/ws/practice`, spaced repetition, `GET /api/progress`. Scoring runs against the `Recogniser` interface in `server/app/recognition/recogniser.py`; the installed model is `server/models/signs.onnx`, and without one the live socket answers `no_model`.
 - Lesson, practice, quiz and progress screens (T4). Driven in headless Chromium with a fake camera and a fake model: an attempt was scored, stored and shown on the progress page.
 - Review: `/review` goes through every due sign in one session. The queue is fixed when it loads, because a missed sign stays due. Practice also has keyboard shortcuts and a "Keep going" switch that starts the next attempt by itself. A switch in the footer turns the single-letter and number keys off (WCAG 2.1.4).
 - Guided lessons: "Start"/"Continue" on the home page and a lesson opens `/lessons/<slug>/learn`, about five signs at a time (`web/src/lib/guided.ts` chooses, `SignSession.tsx` is shared with the review). The lessons API says with `can_score` which signs the installed model has learnt; the path and the quiz leave the others out.
