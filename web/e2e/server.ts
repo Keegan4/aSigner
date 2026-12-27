@@ -9,6 +9,8 @@ export type Seed = {
   translations?: number;
   /** Glosses due for review, the longest overdue first. */
   due?: string[];
+  /** Glosses practised and not due yet. */
+  tried?: string[];
   /** Sign, days ago, passed. */
   attempts?: [string, number, boolean][];
 };

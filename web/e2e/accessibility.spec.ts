@@ -7,6 +7,7 @@ import { expect, show, test } from "./test";
 const PAGES: [path: string, ready: (page: Page) => Promise<unknown>][] = [
   ["/", (p) => p.getByRole("link", { name: "Fingerspelling A-Z", exact: true }).waitFor()],
   ["/lessons/alphabet", (p) => p.getByRole("heading", { level: 1, name: "Fingerspelling A-Z" }).waitFor()],
+  ["/lessons/alphabet/learn", (p) => p.getByText("Sign 1 of 5").waitFor()],
   ["/lessons/alphabet/practice", (p) => p.getByTestId("fake-camera").waitFor()],
   ["/lessons/alphabet/quiz", (p) => p.getByRole("button", { name: "Start" }).first().waitFor()],
   ["/review", (p) => p.getByText("Sign 1 of 2").waitFor()],

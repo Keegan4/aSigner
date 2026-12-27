@@ -7,7 +7,7 @@ from app.core.config import get_settings
 from app.core.db import Base, get_session_factory, make_engine
 from app.main import app
 from app.models import Attempt, Lesson, Progress, Sign, Translation, User, now
-from app.recognition.recogniser import get_recogniser
+from app.recognition.recogniser import UnusableModel, get_recogniser
 from app.routes.auth import upsert_user
 from app.seed import load_seed
 
@@ -78,6 +78,21 @@ def test_lessons_take_the_same_number_of_queries_however_long(client, db_factory
     assert len(client.get("/api/lessons/alphabet").json()["signs"]) == 26
     assert len(queries) == 2  # the lesson, then its signs
     assert client.get("/api/lessons/empty").json()["signs"] == []
+
+
+def test_lessons_say_which_signs_the_model_can_score(client):
+    without = client.get("/api/lessons").json()
+    assert [l["can_score_count"] for l in without] == [None, None]
+    assert client.get("/api/lessons/alphabet").json()["signs"][0]["can_score"] is None
+
+    class Model:
+        labels = ["B", "A", "_idle"]
+
+    for model, count, learnt in [(Model(), 2, ["A", "B"]), (UnusableModel("old"), None, [])]:
+        app.dependency_overrides[get_recogniser] = lambda: model
+        assert [l["can_score_count"] for l in client.get("/api/lessons").json()] == [count, count and 0]
+        signs = client.get("/api/lessons/alphabet").json()["signs"]
+        assert [s["gloss"] for s in signs if s["can_score"]] == learnt
 
 
 def test_basic_words_link_to_the_sign_bank_and_describe_nothing(client):

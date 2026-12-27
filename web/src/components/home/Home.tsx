@@ -17,6 +17,7 @@ import { ServerUnreachable } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
 import { useSession } from "@/hooks/useSession";
 import { getJson, type LessonSummary, type Progress } from "@/lib/api";
+import { nextLesson } from "@/lib/guided";
 
 export function Home() {
   const { me } = useSession();
@@ -28,6 +29,7 @@ export function Home() {
 
   const first = lessons?.[0];
   const due = me ? (progress?.signs.filter((s) => s.due).length ?? 0) : 0;
+  const next = lessons && progress ? nextLesson(lessons, progress) : null;
   const tools = NAV_ITEMS.filter((item) => item.href !== "/" && (!item.signedIn || me));
 
   return (
@@ -38,23 +40,42 @@ export function Home() {
       description="Sign to your camera and get feedback as you go."
       actions={
         <>
-          {due > 0 && (
-            <ButtonLink href="/review" variant="primary" size="lg" icon={<IconClock size={20} />}>
-              {due} {due === 1 ? "sign" : "signs"} due for review
+          {next ? (
+            <ButtonLink
+              href={`/lessons/${encodeURIComponent(next.lesson.slug)}/learn`}
+              variant="primary"
+              size="lg"
+              iconAfter={<IconArrowRight size={18} />}
+            >
+              {next.begun ? "Continue" : "Start"} {next.lesson.title}
             </ButtonLink>
-          )}
-          {first ? (
+          ) : first && !progress ? (
             <ButtonLink
               href={`/lessons/${encodeURIComponent(first.slug)}`}
-              variant={due > 0 ? "secondary" : "primary"}
+              variant="primary"
               size="lg"
               iconAfter={<IconArrowRight size={18} />}
             >
               Start with {first.title}
             </ButtonLink>
           ) : (
-            <ButtonLink href="#lessons" variant="primary" size="lg" iconAfter={<IconArrowRight size={18} />}>
+            <ButtonLink
+              href="#lessons"
+              variant={due > 0 ? "secondary" : "primary"}
+              size="lg"
+              iconAfter={<IconArrowRight size={18} />}
+            >
               Browse lessons
+            </ButtonLink>
+          )}
+          {due > 0 && (
+            <ButtonLink
+              href="/review"
+              variant={next ? "secondary" : "primary"}
+              size="lg"
+              icon={<IconClock size={20} />}
+            >
+              {due} {due === 1 ? "sign" : "signs"} due for review
             </ButtonLink>
           )}
         </>

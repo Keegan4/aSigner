@@ -3,11 +3,13 @@
 import { useParams } from "next/navigation";
 
 import { ButtonLink, TextLink } from "@/components/ui/Button";
+import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
-import { IconHand, IconQuiz } from "@/components/ui/Icons";
+import { IconArrowRight, IconHand, IconQuiz } from "@/components/ui/Icons";
 import { Demo, LessonFallback, Mastery, Shell } from "@/components/ui/Shell";
 import { SignInPrompt } from "@/components/ui/States";
 import { useLesson } from "@/hooks/useLesson";
+import { canScore, nextSigns } from "@/lib/guided";
 
 export function LessonView() {
   const { slug } = useParams<{ slug: string }>();
@@ -16,6 +18,8 @@ export function LessonView() {
 
   const { lesson, progress } = state;
   const bySign = new Map(progress?.signs.map((p) => [p.sign_id, p]));
+  const todo = progress ? nextSigns(lesson, progress) : [];
+  const begun = lesson.signs.some((s) => bySign.has(s.id));
   const base = `/lessons/${encodeURIComponent(lesson.slug)}`;
 
   return (
@@ -35,7 +39,16 @@ export function LessonView() {
       }
       actions={
         <>
-          <ButtonLink href={`${base}/practice`} variant="primary" icon={<IconHand size={18} />}>
+          {todo.length > 0 && (
+            <ButtonLink href={`${base}/learn`} variant="primary" iconAfter={<IconArrowRight size={18} />}>
+              {begun ? "Continue" : "Start"}
+            </ButtonLink>
+          )}
+          <ButtonLink
+            href={`${base}/practice`}
+            variant={todo.length > 0 ? "secondary" : "primary"}
+            icon={<IconHand size={18} />}
+          >
             Practise this lesson
           </ButtonLink>
           <ButtonLink href={`${base}/quiz`} icon={<IconQuiz size={18} />}>
@@ -45,6 +58,11 @@ export function LessonView() {
       }
     >
       {!progress && <SignInPrompt to="practise and keep your progress" />}
+      {progress && begun && todo.length === 0 && (
+        <Callout tone="success">
+          You have tried every sign here that can be scored. Each comes back for review when it is due.
+        </Callout>
+      )}
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {lesson.signs.map((sign) => {
           const mine = bySign.get(sign.id);
@@ -62,6 +80,7 @@ export function LessonView() {
                 <ButtonLink href={`${base}/practice?sign=${sign.id}`} size="sm" variant="secondary">
                   Practise<span className="sr-only"> {sign.gloss}</span>
                 </ButtonLink>
+                {!canScore(sign) && <span className="text-muted">Not scored yet</span>}
                 {sign.sign_bank_url && (
                   <TextLink href={sign.sign_bank_url} external>
                     SgSL Sign Bank entry

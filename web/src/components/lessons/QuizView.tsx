@@ -16,6 +16,7 @@ import { useLesson } from "@/hooks/useLesson";
 import { useCharacterKeys } from "@/hooks/useCharacterKeys";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useStepFocus } from "@/hooks/useStepFocus";
+import { canScore } from "@/lib/guided";
 
 const QUESTIONS = 5;
 const CHOICES = 4;
@@ -41,7 +42,7 @@ function shuffled<T>(items: T[]): T[] {
 
 /** A quiz on some of the lesson's signs, or on `pool` when given. */
 function makeQuiz(lesson: Lesson, direction: Direction, pool?: Sign[]): Quiz {
-  pool ??= direction === "recognise" ? lesson.signs.filter((s) => s.demo_path) : lesson.signs;
+  pool ??= direction === "recognise" ? lesson.signs.filter((s) => s.demo_path) : lesson.signs.filter(canScore);
   const questions = shuffled(pool)
     .slice(0, QUESTIONS)
     .map((sign) => ({
@@ -108,7 +109,7 @@ export function QuizView() {
           icon={<IconHand size={22} />}
           title="Make the sign"
           text="You are shown a letter or word and sign it to the camera."
-          disabled={lesson.signs.length === 0}
+          disabled={!lesson.signs.some(canScore)}
           onStart={() => setQuiz(makeQuiz(lesson, "produce"))}
         />
         <Choice

@@ -1,13 +1,22 @@
 export { getJson } from "@/lib/request";
 
 export type Me = { id: number; email: string; name: string; avatar_url: string | null };
-export type LessonSummary = { slug: string; title: string; summary: string; sign_count: number };
+export type LessonSummary = {
+  slug: string;
+  title: string;
+  summary: string;
+  sign_count: number;
+  /** How many of them the sign model can score; null when it cannot be known. */
+  can_score_count: number | null;
+};
 export type Sign = {
   id: number;
   gloss: string;
   description: string | null;
   demo_path: string | null;
   sign_bank_url: string | null;
+  /** False when the sign model has not learnt this sign; null when there is no model to ask. */
+  can_score: boolean | null;
 };
 export type Lesson = { slug: string; title: string; summary: string; signs: Sign[] };
 export type SignProgress = {

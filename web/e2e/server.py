@@ -14,6 +14,7 @@ sys.path.insert(0, str(SERVER))
 os.chdir(SERVER)
 
 import httpx  # noqa: E402
+import numpy as np  # noqa: E402
 import uvicorn  # noqa: E402
 from fastapi import Body  # noqa: E402
 from sqlalchemy import delete, select  # noqa: E402
@@ -28,8 +29,18 @@ from app.seed import load_seed  # noqa: E402
 from app.services import sentence  # noqa: E402
 from tests.test_translate import FakeRecogniser  # noqa: E402
 
-# e2e/FakeTracker.tsx makes the frames this model reads: A, B, C or nothing.
-recogniser = FakeRecogniser()
+
+class StandIn(FakeRecogniser):
+    """Reads the frames e2e/FakeTracker.tsx makes: A, B, C or nothing. It has learnt
+    E to J as well but never sees them, and has not learnt D."""
+
+    labels = [*FakeRecogniser.labels, *"EFGHIJ"]
+
+    def predict(self, frames):
+        return np.append(super().predict(frames), np.zeros(6))
+
+
+recogniser = StandIn()
 app.dependency_overrides[get_recogniser] = lambda: recogniser
 
 write = asyncio.Event()
@@ -49,10 +60,11 @@ sentence.transport = httpx.MockTransport(write_sentence)
 def reset(
     translations: int = Body(0),
     due: list[str] = Body([]),
+    tried: list[str] = Body([]),
     attempts: list[tuple[str, float, bool]] = Body([]),
 ):
     """Leave the dev user with exactly this: so many translations, these signs
-    due, and these attempts (sign, days ago, passed)."""
+    due, these practised but not due, and these attempts (sign, days ago, passed)."""
     write.set()
     with SessionLocal() as db:
         for table in (Attempt, Progress, Translation, User):
@@ -65,6 +77,9 @@ def reset(
         for i, gloss in enumerate(due):
             at = now() - timedelta(days=len(due) - i)
             db.add(Progress(user_id=user.id, sign_id=sign_ids[gloss], mastery=1, streak=1, next_review_at=at))
+        for gloss in tried:
+            at = now() + timedelta(days=3)
+            db.add(Progress(user_id=user.id, sign_id=sign_ids[gloss], mastery=2, streak=2, next_review_at=at))
         for gloss, days_ago, passed in attempts:
             at = now() - timedelta(days=days_ago)
             db.add(Attempt(user_id=user.id, sign_id=sign_ids[gloss], score=0.9 if passed else 0.1,
