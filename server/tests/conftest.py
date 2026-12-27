@@ -26,12 +26,7 @@ def db_factory(tmp_path_factory):
         Base.metadata.drop_all(engine)
     else:
         engine = make_engine(f"sqlite:///{tmp_path_factory.mktemp('db') / 'test.db'}")
-        # SQLite ignores ON DELETE CASCADE unless foreign keys are switched on.
-        event.listen(
-            engine,
-            "connect",
-            lambda conn, _: conn.executescript("PRAGMA foreign_keys=ON; PRAGMA synchronous=OFF"),
-        )
+        event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA synchronous=OFF"))
     Base.metadata.create_all(engine)
     yield sessionmaker(bind=engine, expire_on_commit=False)
     engine.dispose()

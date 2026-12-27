@@ -1,14 +1,15 @@
 import pytest
-from sqlalchemy import select, text
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import create_engine, func, select, text
+from sqlalchemy.orm import Session, sessionmaker
 from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import get_settings
-from app.core.db import get_session_factory, make_engine
+from app.core.db import Base, get_session_factory, make_engine
 from app.main import app
-from app.models import Attempt, Lesson, Sign, Translation, User, now
+from app.models import Attempt, Lesson, Progress, Sign, Translation, User, now
 from app.recognition.recogniser import get_recogniser
 from app.routes.auth import upsert_user
+from app.seed import load_seed
 
 
 def test_health(client):
@@ -164,6 +165,59 @@ def test_delete_me_removes_all_user_rows(signed_in, user, db_factory):
         assert db.scalars(select(User)).all() == []
         assert db.scalars(select(Translation)).all() == []
         assert db.scalars(select(Attempt)).all() == []
+
+
+def test_deleting_an_account_leaves_nothing_behind_and_loads_no_history(
+    signed_in, user, db_factory, queries
+):
+    owned = [t for t in Base.metadata.sorted_tables if "user_id" in t.c]
+    assert {t.name for t in owned} == {"attempts", "progress", "translations"}
+    with db_factory() as db:
+        other = User(google_sub="sub-2", email="other@example.com")
+        db.add(other)
+        db.flush()
+        signs = db.scalars(select(Sign)).all()[:20]
+        for owner in (user.id, other.id):
+            for sign in signs:
+                db.add(Attempt(user_id=owner, sign_id=sign.id, score=0.9, passed=True))
+                db.add(Progress(user_id=owner, sign_id=sign.id))
+                db.add(Translation(user_id=owner, glosses=[], sentence="x"))
+        db.commit()
+
+    queries.clear()
+    assert signed_in.delete("/api/me").status_code == 204
+    assert len(queries) <= 3, queries  # who is asking, the user again, the delete
+    with db_factory() as db:
+        for table in owned:
+            assert set(db.scalars(select(table.c.user_id))) == {other.id}, table.name
+            assert db.scalar(select(func.count()).select_from(table)) == len(signs)
+        assert db.scalars(select(User.id)).all() == [other.id]
+        assert db.scalar(select(func.count()).select_from(Sign)) > len(signs)
+
+
+def test_a_sqlite_file_from_before_foreign_keys_were_on_still_works(tmp_path):
+    """Those files may hold rows whose user is gone; nothing may trip over them."""
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    old = create_engine(url)
+    Base.metadata.create_all(old)
+    with Session(old) as db:
+        load_seed(db)
+        db.add(Attempt(user_id=99, sign_id=1, score=0.9, passed=True))
+        db.add(User(google_sub="s", email="e@example.com"))
+        db.commit()
+        db.add(Translation(user_id=1, glosses=[], sentence="x"))
+        db.commit()
+    old.dispose()
+
+    engine = make_engine(url)
+    with Session(engine) as db:
+        assert db.scalar(text("PRAGMA foreign_keys")) == 1
+        load_seed(db)  # runs at every start
+        db.delete(db.get(User, 1))
+        db.commit()
+        assert db.scalars(select(Translation)).all() == []
+        assert db.scalars(select(Attempt.user_id)).all() == [99]
+    engine.dispose()
 
 
 ORIGIN = {"origin": "http://localhost:3000"}

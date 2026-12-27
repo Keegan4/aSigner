@@ -34,9 +34,11 @@ class User(Base):
     avatar_url: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
-    attempts: Mapped[list["Attempt"]] = relationship(cascade="all, delete-orphan")
-    progress: Mapped[list["Progress"]] = relationship(cascade="all, delete-orphan")
-    translations: Mapped[list["Translation"]] = relationship(cascade="all, delete-orphan")
+    # Deleting a user leaves these to the database's ON DELETE CASCADE, instead of
+    # loading every row to delete it.
+    attempts: Mapped[list["Attempt"]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
+    progress: Mapped[list["Progress"]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
+    translations: Mapped[list["Translation"]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
 
 
 class Sign(Base):
