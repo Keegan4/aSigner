@@ -1,21 +1,23 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { type RefObject, useRef } from "react";
+import { type RefObject, useRef, useState } from "react";
 
 import { SignSession } from "@/components/practice/SignSession";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { IconArrowRight, IconCircleCheck } from "@/components/ui/Icons";
+import { IconArrowRight, IconCircleCheck, IconInfo } from "@/components/ui/Icons";
 import { loadLesson } from "@/hooks/useLesson";
 import { useLoad } from "@/hooks/useLoad";
-import { nextSigns } from "@/lib/guided";
+import { canScore, nextSigns } from "@/lib/guided";
 import { RequestError } from "@/lib/request";
 import type { ReviewSign } from "@/lib/review";
 
-async function load(slug: string, later?: ReadonlySet<number>) {
+/** `onLesson` is told whether any sign of the lesson can be scored. */
+async function load(slug: string, later: ReadonlySet<number>, onLesson?: (scored: boolean) => void) {
   const loaded = await loadLesson(slug);
   if (!loaded) throw new RequestError("This lesson does not exist.", 404);
+  onLesson?.(loaded.lesson.signs.some(canScore));
   return loaded.progress && nextSigns(loaded.lesson, loaded.progress, later);
 }
 
@@ -24,26 +26,29 @@ export function LearnView() {
   const { slug } = useParams<{ slug: string }>();
   /** Signs skipped on this visit. */
   const later = useRef(new Set<number>());
+  const [scored, setScored] = useState(true);
   const lesson = `/lessons/${encodeURIComponent(slug)}`;
   return (
     <SignSession
       name="Learn"
       back={lesson}
       backLabel="Back to lesson"
-      load={() => load(slug, later.current)}
+      load={() => load(slug, later.current, setScored)}
       loadKey={slug}
       signIn="learn step by step and keep your progress"
       empty={
         <EmptyState
-          icon={<IconCircleCheck size={24} />}
-          title="Nothing left to do here for now."
+          icon={scored ? <IconCircleCheck size={24} /> : <IconInfo size={24} />}
+          title={scored ? "Nothing left to do here for now." : "These signs cannot be scored yet."}
           actions={
             <ButtonLink href="/" variant="primary">
               Browse lessons
             </ButtonLink>
           }
         >
-          You have tried every sign in this lesson that can be scored. Each comes back when it is due.
+          {scored
+            ? "You have tried every sign in this lesson that can be scored. Each comes back when it is due."
+            : "The installed sign model has not learnt any sign in this lesson."}
         </EmptyState>
       }
       more={(go, skipped) => <Next slug={slug} later={later} skipped={skipped} go={go} />}

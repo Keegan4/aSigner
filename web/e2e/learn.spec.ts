@@ -59,6 +59,17 @@ test("a lesson that is done says so, and leaves the signs that cannot be scored"
   await expect(page.getByText("Sign 1 of 1")).toBeVisible();
 });
 
+// The stand-in model has learnt letters alone, and this lesson has none.
+test("a lesson of which the model knows nothing says that it cannot be scored yet", async ({ page, api }) => {
+  await api.reset({ tried: ["HOME"] }); // with an earlier model
+  await page.goto("/lessons/basic-words/learn");
+  await expect(page.getByText("These signs cannot be scored yet.")).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText("You have tried every sign");
+  await page.getByRole("link", { name: "Back to lesson" }).click();
+  await expect(page.getByText("Not scored yet").first()).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText("You have tried every sign");
+});
+
 test("signed out, a lesson can be read and learning asks to sign in", async ({ page, context, consoleErrors }) => {
   await context.clearCookies();
   await page.goto("/");

@@ -61,7 +61,7 @@ export function LessonView() {
       }
     >
       {!progress && <SignInPrompt to="practise and keep your progress" />}
-      {progress && begun && todo.length === 0 && (
+      {progress && begun && todo.length === 0 && lesson.signs.some(canScore) && (
         <Callout tone="success">
           You have tried every sign here that can be scored. Each comes back for review when it is due.
         </Callout>
