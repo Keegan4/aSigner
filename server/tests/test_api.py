@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
 
-from app.models import Attempt, Sign, Translation, User
+from app.models import Attempt, Lesson, Sign, Translation, User
 from app.routes.auth import upsert_user
 
 
@@ -33,6 +33,20 @@ def test_lessons_are_seeded_in_order(client):
     signs = client.get("/api/lessons/alphabet").json()["signs"]
     assert [s["gloss"] for s in signs] == list("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
     assert client.get("/api/lessons/nope").status_code == 404
+
+
+def test_lessons_take_the_same_number_of_queries_however_long(client, db_factory, queries):
+    with db_factory() as db:
+        db.add(Lesson(slug="empty", title="Empty", position=99))
+        db.commit()
+    queries.clear()
+    lessons = client.get("/api/lessons").json()
+    assert (lessons[-1]["slug"], lessons[-1]["sign_count"]) == ("empty", 0)
+    assert len(queries) == 1
+    queries.clear()
+    assert len(client.get("/api/lessons/alphabet").json()["signs"]) == 26
+    assert len(queries) == 2  # the lesson, then its signs
+    assert client.get("/api/lessons/empty").json()["signs"] == []
 
 
 def test_basic_words_link_to_the_sign_bank_and_describe_nothing(client):

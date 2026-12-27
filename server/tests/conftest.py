@@ -62,6 +62,16 @@ def connections_held(db_factory):
 
 
 @pytest.fixture
+def queries(db_factory):
+    """The SQL sent to the database so far. Clear it before the request being counted."""
+    sent = []
+    event.listen(
+        db_factory.kw["bind"], "before_cursor_execute", lambda *args: sent.append(args[2])
+    )
+    return sent
+
+
+@pytest.fixture
 def user(db_factory):
     with db_factory() as session:
         u = User(google_sub="sub-1", email="learner@example.com", name="Learner")

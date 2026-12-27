@@ -1,30 +1,39 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.db import get_db
-from app.models import Lesson
+from app.models import Lesson, LessonSign
 
 router = APIRouter(prefix="/api/lessons", tags=["lessons"])
 
 
 @router.get("")
 def list_lessons(db: Session = Depends(get_db)):
-    lessons = db.scalars(select(Lesson).order_by(Lesson.position)).all()
+    rows = db.execute(
+        select(Lesson, func.count(LessonSign.sign_id))
+        .outerjoin(LessonSign, LessonSign.lesson_id == Lesson.id)
+        .group_by(Lesson.id)
+        .order_by(Lesson.position)
+    ).all()
     return [
         {
             "slug": lesson.slug,
             "title": lesson.title,
             "summary": lesson.summary,
-            "sign_count": len(lesson.items),
+            "sign_count": sign_count,
         }
-        for lesson in lessons
+        for lesson, sign_count in rows
     ]
 
 
 @router.get("/{slug}")
 def read_lesson(slug: str, db: Session = Depends(get_db)):
-    lesson = db.scalar(select(Lesson).where(Lesson.slug == slug))
+    lesson = db.scalar(
+        select(Lesson)
+        .where(Lesson.slug == slug)
+        .options(selectinload(Lesson.items).joinedload(LessonSign.sign, innerjoin=True))
+    )
     if lesson is None:
         raise HTTPException(404, "Lesson not found")
     return {
