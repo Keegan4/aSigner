@@ -1,10 +1,13 @@
 import json
+import os
 
 import numpy as np
 import onnx
 import pytest
 from onnx import TensorProto, helper
 
+from app.core.config import get_settings
+from app.recognition import onnx_recogniser
 from app.recognition.features import (
     CLIP_FRAMES,
     FRAME_SIZE,
@@ -13,6 +16,7 @@ from app.recognition.features import (
     resample,
 )
 from app.recognition.onnx_recogniser import INFO_KEY, LABELS_KEY, PASS_SCORE_KEY, OnnxRecogniser, load_recogniser
+from app.recognition.recogniser import UnusableModel, get_recogniser
 from app.services.practice import score_clip
 
 LABELS = ["A", "B", "C"]
@@ -78,6 +82,35 @@ def test_unusable_model_counts_as_no_model_and_is_logged(tmp_path, caplog):
     corrupt.mkdir()
     (corrupt / "signs.onnx").write_bytes(b"not a model")
     assert load_recogniser(str(corrupt / "signs.onnx")) is None
+
+
+def test_a_bad_file_is_tried_and_logged_once_until_it_is_replaced(tmp_path, caplog, monkeypatch):
+    path = tmp_path / "signs.onnx"
+    path.write_bytes(b"not a model")
+    tries = []
+
+    class Counted(OnnxRecogniser):
+        def __init__(self, model_path):
+            tries.append(model_path)
+            super().__init__(model_path)
+
+    monkeypatch.setattr(onnx_recogniser, "OnnxRecogniser", Counted)
+    monkeypatch.setattr(get_settings(), "model_path", str(path))
+    for _ in range(5):  # connections and health checks
+        assert isinstance(get_recogniser(), UnusableModel)
+    assert len(tries) == 1
+    assert len(caplog.records) == 1
+
+    path.write_bytes(b"still not a model")
+    assert isinstance(get_recogniser(), UnusableModel)
+    assert (len(tries), len(caplog.records)) == (2, 2)
+
+    old = path.stat().st_mtime_ns
+    write_model(tmp_path)
+    os.utime(path, ns=(old, old))  # as a copy that keeps times would leave it
+    assert get_recogniser().labels == LABELS
+    assert get_recogniser() is get_recogniser()
+    assert len(tries) == 3
 
 
 def test_predicts_probabilities_for_any_clip_length(tmp_path):

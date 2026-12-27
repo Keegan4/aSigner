@@ -64,8 +64,14 @@ class OnnxRecogniser:
 
 
 @lru_cache(maxsize=2)
-def _load(path: str, modified: float) -> OnnxRecogniser:
-    return OnnxRecogniser(Path(path))
+def _load(path: str, version: tuple[int, ...]) -> OnnxRecogniser | None:
+    """Remembers a failure as well as a model: this is asked for by every
+    connection and readiness check, and a bad file does not get better by itself."""
+    try:
+        return OnnxRecogniser(Path(path))
+    except Exception as exc:  # onnxruntime raises its own types for corrupt files
+        logger.warning("Ignoring the sign model at %s: %s", path, exc)
+        return None
 
 
 def load_recogniser(model_path: str) -> OnnxRecogniser | None:
@@ -75,13 +81,12 @@ def load_recogniser(model_path: str) -> OnnxRecogniser | None:
     next connection without a restart. A file that cannot be used (for example
     one trained before the feature layout changed) is reported in the log and
     treated as no model, so practice says scoring is unavailable instead of
-    the connection failing.
+    the connection failing, and is not tried again until it changes.
     """
     path = Path(model_path)
     if not path.is_file():
         return None
-    try:
-        return _load(str(path), path.stat().st_mtime)
-    except Exception as exc:  # onnxruntime raises its own types for corrupt files
-        logger.warning("Ignoring the sign model at %s: %s", path, exc)
-        return None
+    stat = path.stat()
+    # The change time as well: it moves when only the permissions are put right,
+    # and when a file is replaced by one with the same modification time.
+    return _load(str(path), (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size))
