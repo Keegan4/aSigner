@@ -4,11 +4,10 @@ import { useParams, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { PracticeSession } from "@/components/practice/PracticeSession";
-import { Button, TextLink } from "@/components/ui/Button";
+import { TextLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, Select } from "@/components/ui/Field";
-import { IconArrowRight } from "@/components/ui/Icons";
 import { Demo, LessonFallback, Shell } from "@/components/ui/Shell";
 import { useLesson } from "@/hooks/useLesson";
 
@@ -78,13 +77,14 @@ export function PracticeView() {
             <TextLink href="/check">Check it here</TextLink>
           </p>
         </Card>
-        <PracticeSession sign={sign}>
-          {lesson.signs.length > 1 && (
-            <Button onClick={() => setPicked(next.id)} iconAfter={<IconArrowRight size={18} />}>
-              Next: {next.gloss}
-            </Button>
-          )}
-        </PracticeSession>
+        <PracticeSession
+          sign={sign}
+          next={
+            lesson.signs.length > 1
+              ? { label: `Next: ${next.gloss}`, go: () => setPicked(next.id) }
+              : undefined
+          }
+        />
       </div>
     </Shell>
   );

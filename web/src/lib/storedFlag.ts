@@ -1,0 +1,46 @@
+/**
+ * An on/off setting remembered in localStorage. Storage can be missing or
+ * refuse (private windows, blocked cookies); the setting then lasts until the
+ * page is reloaded.
+ */
+export type StoredFlag = {
+  get(): boolean;
+  set(on: boolean): void;
+  subscribe(onChange: () => void): () => void;
+};
+
+const flags = new Map<string, StoredFlag>();
+
+/** The one flag for `name`, so every place that shows it changes together. */
+export function storedFlag(name: string, fallback: boolean): StoredFlag {
+  const known = flags.get(name);
+  if (known) return known;
+  const key = `asigner.${name}`;
+  const listeners = new Set<() => void>();
+  let value: boolean | null = null;
+  const flag: StoredFlag = {
+    get() {
+      if (value === null) {
+        let saved: string | null = null;
+        try {
+          saved = localStorage.getItem(key);
+        } catch {}
+        value = saved === "1" ? true : saved === "0" ? false : fallback;
+      }
+      return value;
+    },
+    set(on) {
+      value = on;
+      try {
+        localStorage.setItem(key, on ? "1" : "0");
+      } catch {}
+      listeners.forEach((l) => l());
+    },
+    subscribe(onChange) {
+      listeners.add(onChange);
+      return () => listeners.delete(onChange);
+    },
+  };
+  flags.set(name, flag);
+  return flag;
+}

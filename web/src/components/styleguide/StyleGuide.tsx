@@ -39,6 +39,7 @@ const OVERLAYS: StageOverlay[] = [
   { kind: "countdown", left: 3 },
   { kind: "recording", seconds: 1 },
   { kind: "busy", label: "Checking…" },
+  { kind: "result", passed: true, label: "Recognised" },
 ];
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -155,7 +156,7 @@ export function StyleGuide() {
         </Row>
         <Row label="Quiz options">
           <div className="grid w-full gap-3 sm:grid-cols-2">
-            <OptionButton>A</OptionButton>
+            <OptionButton shortcut="1">A</OptionButton>
             <OptionButton state="correct" disabled>
               B
             </OptionButton>

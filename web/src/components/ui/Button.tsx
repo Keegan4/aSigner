@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
 
 import { IconCircleCheck, IconCircleX, IconExternal } from "@/components/ui/Icons";
+import { Kbd } from "@/components/ui/Kbd";
 import { cn } from "@/lib/cn";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "danger-ghost";
@@ -200,10 +201,15 @@ const OPTION: Record<OptionState, string> = {
  */
 export function OptionButton({
   state = "idle",
+  shortcut,
   className,
   children,
   ...rest
-}: { state?: OptionState } & ButtonHTMLAttributes<HTMLButtonElement>) {
+}: {
+  state?: OptionState;
+  /** The key that picks it, shown where there is a keyboard. */
+  shortcut?: string;
+} & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"
@@ -214,7 +220,14 @@ export function OptionButton({
       )}
       {...rest}
     >
-      <span className="min-w-0 break-all">{children}</span>
+      <span className="flex min-w-0 items-center gap-3">
+        {shortcut && (
+          <Kbd className="shrink-0 font-sans pointer-coarse:hidden">
+            <span aria-hidden>{shortcut}</span>
+          </Kbd>
+        )}
+        <span className="min-w-0 break-all">{children}</span>
+      </span>
       {state === "correct" && (
         <span className="flex shrink-0 items-center gap-1 font-sans text-sm">
           <IconCircleCheck size={22} />

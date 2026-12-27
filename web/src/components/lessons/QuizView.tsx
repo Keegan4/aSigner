@@ -7,10 +7,12 @@ import { PracticeSession } from "@/components/practice/PracticeSession";
 import { Button, ButtonLink, OptionButton } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { IconArrowRight, IconFilm, IconHand, IconInfo, IconQuiz } from "@/components/ui/Icons";
+import { Kbd } from "@/components/ui/Kbd";
 import { Meter } from "@/components/ui/Meter";
 import { Demo, LessonFallback, Shell } from "@/components/ui/Shell";
 import type { Lesson, Sign } from "@/lib/api";
 import { useLesson } from "@/hooks/useLesson";
+import { useShortcuts } from "@/hooks/useShortcuts";
 
 const QUESTIONS = 5;
 const CHOICES = 4;
@@ -47,6 +49,28 @@ export function QuizView() {
   const state = useLesson(slug);
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [chosen, setChosen] = useState<number | null>(null);
+
+  const question = quiz?.questions[quiz.at];
+  const answer = (right: boolean) =>
+    setQuiz((q) => q && (q.answered ? q : { ...q, answered: true, correct: q.correct + (right ? 1 : 0) }));
+  const advance = () => {
+    setChosen(null);
+    setQuiz((q) => q && { ...q, at: q.at + 1, answered: false });
+  };
+  const choose = (choice: Sign) => {
+    setChosen(choice.id);
+    answer(choice.id === question?.sign.id);
+  };
+  // Making a sign has the practice session's own keys.
+  const naming = quiz?.direction === "recognise" && question !== undefined;
+  useShortcuts(
+    !naming
+      ? {}
+      : quiz.answered
+        ? { enter: advance }
+        : Object.fromEntries(question.choices.map((choice, i) => [String(i + 1), () => choose(choice)])),
+  );
+
   if (state.status !== "ready") return <LessonFallback status={state.status} />;
 
   const { lesson } = state;
@@ -85,7 +109,7 @@ export function QuizView() {
     );
   }
 
-  if (quiz.at >= quiz.questions.length) {
+  if (!question) {
     const total = quiz.questions.length;
     return shell(
       <Card padding="lg" className="flex flex-col items-center gap-5 text-center">
@@ -122,18 +146,7 @@ export function QuizView() {
     );
   }
 
-  const question = quiz.questions[quiz.at];
-  const answer = (right: boolean) =>
-    setQuiz((q) => q && (q.answered ? q : { ...q, answered: true, correct: q.correct + (right ? 1 : 0) }));
-  const advance = () => {
-    setChosen(null);
-    setQuiz((q) => q && { ...q, at: q.at + 1, answered: false });
-  };
-  const nextButton = (
-    <Button variant="primary" onClick={advance} iconAfter={<IconArrowRight size={18} />}>
-      {quiz.at + 1 === quiz.questions.length ? "See your score" : "Next question"}
-    </Button>
-  );
+  const nextLabel = quiz.at + 1 === quiz.questions.length ? "See your score" : "Next question";
   const progress = (
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3 text-sm">
@@ -168,15 +181,18 @@ export function QuizView() {
             )}
           </Card>
           {/* Only the first attempt at each question counts. */}
-          <PracticeSession sign={question.sign} onResult={(r) => answer(r.passed)}>
-            {nextButton}
-          </PracticeSession>
+          <PracticeSession
+            sign={question.sign}
+            onResult={(r) => answer(r.passed)}
+            next={{ label: nextLabel, go: advance, primary: true }}
+            retryMisses={false}
+          />
         </div>
       ) : (
         <>
           <Demo path={question.sign.demo_path} gloss="this sign" />
           <div className="grid gap-3 sm:grid-cols-2">
-            {question.choices.map((choice) => {
+            {question.choices.map((choice, i) => {
               const right = choice.id === question.sign.id;
               const state = !quiz.answered
                 ? "idle"
@@ -190,10 +206,8 @@ export function QuizView() {
                   key={choice.id}
                   state={state}
                   disabled={quiz.answered}
-                  onClick={() => {
-                    setChosen(choice.id);
-                    answer(right);
-                  }}
+                  shortcut={String(i + 1)}
+                  onClick={() => choose(choice)}
                 >
                   {choice.gloss}
                 </OptionButton>
@@ -205,7 +219,12 @@ export function QuizView() {
               <p className="text-base font-medium">
                 {chosen === question.sign.id ? "Correct." : `It was ${question.sign.gloss}.`}
               </p>
-              {nextButton}
+              <Button variant="primary" onClick={advance} iconAfter={<IconArrowRight size={18} />}>
+                {nextLabel}
+                <Kbd className="ml-1 border-on-accent/40 bg-transparent text-on-accent shadow-none pointer-coarse:hidden">
+                  <span aria-hidden>Enter</span>
+                </Kbd>
+              </Button>
             </div>
           )}
         </>

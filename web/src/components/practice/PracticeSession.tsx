@@ -6,10 +6,14 @@ import { CameraStage, type StageOverlay } from "@/components/camera/CameraStage"
 import { CameraTracker } from "@/components/camera/Camera";
 import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
-import { IconAlert, IconCircleCheck, IconRecord } from "@/components/ui/Icons";
+import { IconAlert, IconArrowRight, IconCircleCheck, IconClose, IconRecord } from "@/components/ui/Icons";
+import { Kbd } from "@/components/ui/Kbd";
 import { Meter } from "@/components/ui/Meter";
 import { ModelNote } from "@/components/ui/ModelNote";
 import { ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { Switch } from "@/components/ui/Switch";
+import { useShortcuts } from "@/hooks/useShortcuts";
+import { useStoredFlag } from "@/hooks/useStoredFlag";
 import type { ModelInfo, Sign } from "@/lib/api";
 import { CLIP_SECONDS } from "@/lib/tracking/features";
 import {
@@ -20,7 +24,8 @@ import {
   type PracticeResult,
 } from "@/lib/practice";
 import { cn } from "@/lib/cn";
-import { watchHand } from "@/lib/handWatch";
+import { handsFreeStep, MAX_MISSES, RESULT_PAUSE_MS } from "@/lib/handsFree";
+import { hasHand, watchHand } from "@/lib/handWatch";
 
 const COUNTDOWN = 3;
 // Same countdown and take length as the training recorders (Recorder.tsx,
@@ -34,25 +39,40 @@ type Phase =
   | { name: "starting" }
   | { name: "recording" }
   | { name: "scoring" }
-  | { name: "result"; result: PracticeResult };
+  /** `then` is what "Keep going" is about to do. */
+  | { name: "result"; result: PracticeResult; then?: "next" | "retry" };
+
+/** Where to go from this sign: a button under the result, the N key and "Keep going". */
+export type NextStep = {
+  label: string;
+  /** Changes `sign`, or leaves the session. */
+  go: () => void;
+  /** The main thing to do after a result, rather than trying again. */
+  primary?: boolean;
+};
 
 /**
  * Camera plus one scored attempt at a time for `sign`. The parent decides what
- * comes next through `onResult` and by changing `sign`.
+ * comes next through `next`, by changing `sign`.
  */
 export function PracticeSession({
   sign,
   onResult,
-  children,
+  next,
+  retryMisses = true,
 }: {
-  sign: Sign;
+  sign: Pick<Sign, "id" | "gloss">;
   onResult?: (result: PracticeResult) => void;
-  /** Shown under the result, for example a Next button. */
-  children?: React.ReactNode;
+  next?: NextStep;
+  /** Set false where only the first try counts: "Keep going" then moves on after a miss too. */
+  retryMisses?: boolean;
 }) {
   const link = useRef<PracticeLink | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const recording = useRef(false);
+  const awaitingReady = useRef(false);
+  const sawHand = useRef(false);
+  const misses = useRef(0);
   const onResultRef = useRef(onResult);
   const [status, setStatus] = useState<Link_>("connecting");
   const [unavailable, setUnavailable] = useState<string | null>(null);
@@ -66,18 +86,49 @@ export function PracticeSession({
   // null until it is clear.
   const [handInView, setHandInView] = useState<boolean | null>(null);
   const [watch] = useState(() => watchHand(setHandInView));
+  // "Keep going" is the remembered switch; a run is one stretch of it, from Record until something stops it.
+  const [keepGoing, setKeepGoing] = useStoredFlag("keep-going", false);
+  const [running, setRunning] = useState(false);
+  const runningRef = useRef(false);
+  const [stopped, setStopped] = useState<string | null>(null);
+  const setRun = useCallback((on: boolean) => {
+    runningRef.current = on;
+    setRunning(on);
+  }, []);
   const signId = sign.id;
   const setPhase = useCallback((next: Phase) => setTagged({ signId, phase: next }), [signId]);
-  /** Drops an attempt under way, back to where Record can be pressed; a result stays on screen. */
+  /** Ends a run and drops an attempt under way, back to where Record can be pressed; a result stays on screen. */
   const abandon = useCallback((error?: string) => {
     clearTimeout(timer.current);
-    recording.current = false;
-    setTagged((t) => (t.phase.name === "idle" || t.phase.name === "result" ? t : { ...t, phase: { name: "idle", error } }));
-  }, []);
+    recording.current = awaitingReady.current = false;
+    setRun(false);
+    setTagged(({ signId, phase }) => {
+      if (phase.name === "result") return { signId, phase: { ...phase, then: undefined } };
+      return { signId, phase: phase.name === "idle" ? phase : { name: "idle", error } };
+    });
+  }, [setRun]);
 
+  /** Counts down, then asks the server to start. */
+  const begin = useCallback(() => {
+    setUnavailable(null);
+    const tick = (left: number) => {
+      if (left === 0) {
+        setPhase({ name: "starting" });
+        awaitingReady.current = true;
+        link.current?.start(signId);
+        return;
+      }
+      setPhase({ name: "countdown", left });
+      timer.current = setTimeout(() => tick(left - 1), 1000);
+    };
+    tick(COUNTDOWN);
+  }, [setPhase, signId]);
+
+  const nextRef = useRef(next);
   useEffect(() => {
     onResultRef.current = onResult;
-  }, [onResult]);
+    nextRef.current = next;
+  }, [onResult, next]);
 
   const handlers = useRef<(event: PracticeEvent) => void>(() => {});
   useEffect(() => {
@@ -92,8 +143,11 @@ export function PracticeSession({
           abandon("The connection dropped during that attempt. Try it again.");
           break;
         case "ready":
-          if (event.sign_id !== signId) break; // answers a sign that has been left since
+          // Not the answer to a sign that has been left, or an attempt that was stopped, since.
+          if (event.sign_id !== signId || !awaitingReady.current) break;
+          awaitingReady.current = false;
           setModel(event.model);
+          sawHand.current = false;
           recording.current = true;
           setPhase({ name: "recording" });
           timer.current = setTimeout(() => {
@@ -102,14 +156,28 @@ export function PracticeSession({
             setPhase({ name: "scoring" });
           }, RECORD_MS);
           break;
-        case "result":
+        case "result": {
           if (event.sign_id !== signId) break;
-          setPhase({ name: "result", result: event });
+          misses.current = event.passed ? 0 : misses.current + 1;
           onResultRef.current?.(event);
+          const step =
+            runningRef.current &&
+            handsFreeStep({ passed: event.passed, sawHand: sawHand.current, misses: misses.current, retryMisses });
+          if (step === "retry" || (step === "next" && nextRef.current)) {
+            setPhase({ name: "result", result: event, then: step });
+            timer.current = setTimeout(() => (step === "retry" ? begin() : nextRef.current?.go()), RESULT_PAUSE_MS);
+            break;
+          }
+          setRun(false);
+          setPhase({ name: "result", result: event });
+          if (step === "stop-no-hand") setStopped("Stopped, because no hand was seen.");
+          if (step === "stop-misses") setStopped(`Stopped after ${MAX_MISSES} misses in a row.`);
           break;
+        }
         case "error":
-          recording.current = false;
+          recording.current = awaitingReady.current = false;
           clearTimeout(timer.current);
+          if (event.code !== "bad_frame") setRun(false);
           if (["no_model", "bad_model", "unsupported_sign"].includes(event.code)) {
             setUnavailable(event.message);
             setPhase({ name: "idle" });
@@ -119,7 +187,7 @@ export function PracticeSession({
           break;
       }
     };
-  }, [abandon, setPhase, signId]);
+  }, [abandon, begin, retryMisses, setPhase, setRun, signId]);
 
   useEffect(() => {
     const opened = openPractice((event) => handlers.current(event));
@@ -132,41 +200,61 @@ export function PracticeSession({
     };
   }, [abandon]);
 
-  // A new sign abandons whatever attempt was in flight.
+  // A new sign abandons whatever attempt was in flight; a run carries on with it.
   useEffect(() => {
+    if (runningRef.current) {
+      misses.current = 0;
+      timer.current = setTimeout(begin);
+    }
     return () => {
       clearTimeout(timer.current);
-      recording.current = false;
+      recording.current = awaitingReady.current = false;
     };
-  }, [signId]);
+  }, [begin]);
 
   const onFrame = useCallback((frame: Float32Array) => {
-    if (recording.current) link.current?.frame(frame);
+    if (recording.current) {
+      link.current?.frame(frame);
+      sawHand.current ||= hasHand(frame);
+    }
     watch(frame, performance.now());
   }, [watch]);
 
   function record() {
-    setUnavailable(null);
-    const tick = (left: number) => {
-      if (left === 0) {
-        setPhase({ name: "starting" });
-        link.current?.start(signId);
-        return;
-      }
-      setPhase({ name: "countdown", left });
-      timer.current = setTimeout(() => tick(left - 1), 1000);
-    };
-    tick(COUNTDOWN);
+    misses.current = 0;
+    setStopped(null);
+    setRun(keepGoing);
+    begin();
+  }
+
+  function stop() {
+    // An attempt already being scored still counts, so its result is waited for.
+    if (phase.name === "scoring") setRun(false);
+    else abandon();
   }
 
   const busy = phase.name !== "idle" && phase.name !== "result";
+  const canRecord = !busy && status === "open";
+  const recordOrStop = running ? stop : canRecord ? record : undefined;
+  useShortcuts({
+    space: recordOrStop,
+    r: recordOrStop,
+    escape: running ? stop : undefined,
+    n: busy && phase.name !== "countdown" ? undefined : next?.go,
+  });
+
   const prompt = {
-    idle: "Press Record and have the sign ready before the countdown ends.",
+    idle: running ? "Next sign…" : "Press Record and have the sign ready before the countdown ends.",
     countdown: `Get the sign ready… ${phase.name === "countdown" ? phase.left : ""}`,
     starting: "Starting…",
     recording: "Recording: keep signing.",
     scoring: "Checking…",
-    result: "",
+    result:
+      phase.name === "result" && phase.then
+        ? phase.then === "next"
+          ? "Moving on in a moment…"
+          : "Trying again in a moment…"
+        : (stopped ?? ""),
   }[phase.name];
 
   const noHand =
@@ -181,7 +269,21 @@ export function PracticeSession({
           ? { kind: "busy", label: "Starting…" }
           : phase.name === "scoring"
             ? { kind: "busy", label: "Checking…" }
-            : { kind: "none" };
+            : phase.name === "result" && phase.then
+              ? // Drawn on the video too: whoever is standing back cannot read the banner below it.
+                { kind: "result", passed: phase.result.passed, label: outcome(phase.result) }
+              : { kind: "none" };
+
+  const nextButton = next && (
+    <Button
+      variant={next.primary ? "primary" : "secondary"}
+      onClick={next.go}
+      iconAfter={<IconArrowRight size={18} />}
+    >
+      {next.label}
+      <KeyHint onAccent={next.primary}>N</KeyHint>
+    </Button>
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -200,29 +302,46 @@ export function PracticeSession({
         <ServerUnreachable reason="lost" onRetry={() => link.current?.retry()} />
       ) : (
         <>
-          <div className="flex flex-col gap-3 rounded-card border border-line bg-surface p-3 shadow-card sm:flex-row sm:items-center sm:gap-4">
-            <Button
-              variant="primary"
-              size="lg"
-              icon={<IconRecord size={20} />}
-              onClick={record}
-              disabled={busy || status !== "open"}
-              className="sm:min-w-40"
-            >
-              {phase.name === "result" ? "Try again" : "Record"}
-            </Button>
-            <div className="flex min-h-10 flex-col justify-center gap-1">
-            <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm font-medium text-foreground">
-              {status !== "open" && <span aria-hidden className="spinner size-4" />}
-              {status === "connecting" ? "Connecting…" : status === "reconnecting" ? "Connection lost. Reconnecting…" : prompt}
-            </p>
-            <p role="status" className="text-sm text-muted">
-              {noHand && "No hand in view yet. Hold it up where the camera can see it."}
-            </p>
+          <div className="flex flex-col gap-3 rounded-card border border-line bg-surface p-3 shadow-card">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+              <Button
+                variant={running ? "secondary" : "primary"}
+                size="lg"
+                icon={running ? <IconClose size={20} /> : <IconRecord size={20} />}
+                onClick={recordOrStop}
+                disabled={!running && !canRecord}
+                className="sm:min-w-44"
+              >
+                {running ? "Stop" : phase.name === "result" ? "Try again" : "Record"}
+                <KeyHint onAccent={!running}>Space</KeyHint>
+              </Button>
+              <div className="flex min-h-10 flex-col justify-center gap-1">
+                <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm font-medium text-foreground">
+                  {status !== "open" && <span aria-hidden className="spinner size-4" />}
+                  {status === "connecting" ? "Connecting…" : status === "reconnecting" ? "Connection lost. Reconnecting…" : prompt}
+                </p>
+                <p role="status" className="text-sm text-muted">
+                  {noHand && "No hand in view yet. Hold it up where the camera can see it."}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-2">
+              <Switch
+                checked={keepGoing}
+                onChange={(e) => {
+                  setKeepGoing(e.target.checked);
+                  if (!e.target.checked && running) stop();
+                }}
+                label="Keep going"
+                description="After each result, the next attempt starts by itself"
+              />
+              <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted pointer-coarse:hidden">
+                <Kbd>Space</Kbd> or <Kbd>R</Kbd> records{next && <> · <Kbd>N</Kbd> next</>}
+              </p>
             </div>
           </div>
           {unavailable && (
-            <Callout tone="warning" role="alert">
+            <Callout tone="warning" role="alert" actions={nextButton}>
               {unavailable}
             </Callout>
           )}
@@ -236,7 +355,7 @@ export function PracticeSession({
 
       {phase.name === "result" && (
         <ResultBanner result={phase.result} gloss={sign.gloss}>
-          {children}
+          {nextButton}
         </ResultBanner>
       )}
 
@@ -244,6 +363,22 @@ export function PracticeSession({
     </div>
   );
 }
+
+/** The key that does the same as a button. Visual only, so the button keeps its plain name. */
+function KeyHint({ onAccent = false, children }: { onAccent?: boolean; children: string }) {
+  return (
+    <Kbd
+      className={cn(
+        "ml-1 pointer-coarse:hidden",
+        onAccent && "border-on-accent/40 bg-transparent text-on-accent shadow-none",
+      )}
+    >
+      <span aria-hidden>{children}</span>
+    </Kbd>
+  );
+}
+
+const outcome = (result: PracticeResult) => (result.passed ? "Recognised" : "Not recognised yet");
 
 /** The outcome of one attempt: an icon and words as well as colour, and the score as a bar. */
 function ResultBanner({
@@ -270,7 +405,7 @@ function ResultBanner({
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <p className="text-lg font-semibold text-foreground">
-            {result.passed ? "Recognised" : "Not recognised yet"}
+            {outcome(result)}
             <span className="sr-only"> · </span>
             <span className="block text-sm font-medium text-foreground">
               {percent}% match for {gloss}
