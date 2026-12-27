@@ -116,6 +116,8 @@ export function PracticeSession({
   // null until it is clear.
   const [handInView, setHandInView] = useState<boolean | null>(null);
   const [watch] = useState(() => watchHand(setHandInView));
+  // The camera page is there long before the camera: an attempt begun meanwhile has nothing in it to score.
+  const [cameraRuns, setCameraRuns] = useState(false);
   // "Keep going" is the remembered switch; a run is one stretch of it, from Record until something stops it.
   const [keepGoing, setKeepGoing] = useStoredFlag("keep-going", false);
   const [running, setRunning] = useState(false);
@@ -236,6 +238,7 @@ export function PracticeSession({
       opened.close();
       // Leaving the page only hides it, so it must be fit to be shown again.
       setStatus("connecting");
+      setCameraRuns(false);
       abandon();
     };
   }, [abandon, user]);
@@ -255,6 +258,7 @@ export function PracticeSession({
   }, [begin]);
 
   const onFrame = useCallback((frame: Float32Array) => {
+    setCameraRuns(true);
     if (recording.current) {
       link.current?.frame(frame);
       frames.current.push(frame);
@@ -278,7 +282,7 @@ export function PracticeSession({
   }
 
   const busy = phase.name !== "idle" && phase.name !== "result";
-  const canRecord = !busy && status === "open";
+  const canRecord = !busy && status === "open" && cameraRuns;
   const [characterKeys] = useCharacterKeys();
   const recordOrStop = running ? stop : canRecord ? record : undefined;
   useShortcuts({
@@ -289,7 +293,11 @@ export function PracticeSession({
   });
 
   const prompt = {
-    idle: running ? "Next sign…" : "Press Record and have the sign ready before the countdown ends.",
+    idle: running
+      ? "Next sign…"
+      : cameraRuns
+        ? "Press Record and have the sign ready before the countdown ends."
+        : "You can record once the camera is running.",
     countdown: `Get the sign ready… ${phase.name === "countdown" ? phase.left : ""}`,
     starting: "Starting…",
     recording: "Recording: keep signing.",
@@ -374,6 +382,7 @@ export function PracticeSession({
                 </p>
                 <p role="status" className="text-sm text-muted">
                   {noHand && "No hand in view yet. Hold it up where the camera can see it."}
+                  {!cameraRuns && status === "open" && "The first time, about 20 MB is downloaded to track your hands, body and face."}
                 </p>
               </div>
             </div>

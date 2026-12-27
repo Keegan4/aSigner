@@ -43,3 +43,20 @@ test("a sign left during its countdown can be practised on coming back", async (
   await picker.selectOption({ label: "A" });
   await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
 });
+
+test("an attempt cannot be begun before the camera runs", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.e2ePaused = true; // as while the tracking models are still downloading
+  });
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/practice");
+  await expect(page.getByText("You can record once the camera is running.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Record" })).toBeDisabled();
+  await page.keyboard.press("Space");
+  await expect(page.getByText("Get the sign ready")).toHaveCount(0);
+
+  await page.evaluate(() => (window.e2ePaused = false));
+  await expect(page.getByText("Press Record and have the sign ready")).toBeVisible();
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(result(page)).toContainText("90% match for A");
+});
