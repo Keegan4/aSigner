@@ -69,6 +69,8 @@ export function useTakes({
   const runningRef = useRef(false);
   const buffer = useRef<Float32Array[] | null>(null);
   const misses = useRef(0);
+  /** Counts what was begun or left, so that a take saved slowly can tell whether its turn is over. */
+  const turn = useRef(0);
   const latest = useRef({ label, signs, onSelect, store });
   useEffect(() => {
     latest.current = { label, signs, onSelect, store };
@@ -81,6 +83,7 @@ export function useTakes({
   }, []);
 
   const begin = useCallback(() => {
+    const mine = (turn.current += 1);
     const stop = (text: string | null, tone: "danger" | "success" = "danger") => {
       clearTimeout(timer.current);
       buffer.current = null;
@@ -103,7 +106,7 @@ export function useTakes({
           return stop(`The take was not saved. ${problem(error)}`);
         }
       }
-      if (latest.current.label !== label) return; // another sign was picked while saving
+      if (turn.current !== mine) return; // left for another sign while saving, and perhaps come back since
       if (!runningRef.current) return stop(wrong);
 
       misses.current = wrong ? misses.current + 1 : 0;
@@ -156,6 +159,7 @@ export function useTakes({
       timer.current = setTimeout(begin, SIGN_PAUSE_MS);
     }
     return () => {
+      turn.current += 1;
       clearTimeout(timer.current);
       buffer.current = null;
       setTagged({ label, phase: IDLE });

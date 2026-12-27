@@ -80,3 +80,22 @@ test("a sign left during its countdown can be recorded on coming back", async ({
   await page.keyboard.press("ArrowLeft");
   await expect(button(page, "Record")).toBeEnabled();
 });
+
+test("a slow save does not end a take of the same sign begun since", async ({ page }) => {
+  let save = () => {};
+  const slow = new Promise<void>((resolve) => (save = resolve));
+  await page.route("**/api/clips?*", async (route) => {
+    await slow;
+    await route.continue();
+  }, { times: 1 });
+  await page.goto("/record");
+  await button(page, "Record").click();
+  await expect(status(page, "Saving…").first()).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await button(page, "Record").click();
+  await expect(status(page, "Get the sign ready")).toBeVisible();
+  save();
+  await expect(target(page)).toContainText("1 of 25 for this sign");
+  await expect(target(page)).toContainText("2 of 25 for this sign");
+});
