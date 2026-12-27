@@ -1,4 +1,5 @@
 import { type ModelInfo, WS_URL } from "@/lib/api";
+import { MOCK_PRACTICE } from "@/lib/practiceMode";
 import { openReconnecting } from "@/lib/reconnect";
 import { LEFT_HAND, POSE } from "@/lib/tracking/features";
 
@@ -33,11 +34,7 @@ export type PracticeLink = {
   close(): void;
 };
 
-/**
- * Set NEXT_PUBLIC_MOCK_PRACTICE=1 to try the practice screens without the
- * server or a sign model. Mock results are made up and nothing is stored.
- */
-export const MOCK_PRACTICE = process.env.NEXT_PUBLIC_MOCK_PRACTICE === "1";
+export { MOCK_PRACTICE };
 
 export function openPractice(onEvent: (event: PracticeEvent) => void): PracticeLink {
   return MOCK_PRACTICE ? openMock(onEvent) : openSocket(onEvent);

@@ -1,6 +1,7 @@
 import { type ConsoleMessage, expect, type Page, test as base } from "@playwright/test";
 
 import { WEB } from "./ports";
+import type {} from "./practiceMode";
 import { ApiServer } from "./server";
 
 export { expect };
@@ -43,4 +44,15 @@ export function show(page: Page, sign: "A" | "B" | "C" | null) {
   return page.evaluate((s) => {
     window.e2eSign = s;
   }, sign);
+}
+
+/** The banner under the camera with the outcome of an attempt. */
+export const result = (page: Page) =>
+  page.getByRole("status").filter({ has: page.getByRole("meter", { name: /^Match for/ }) });
+
+/** Has attempts scored and stored by the server, on every page opened after this. */
+export function realPractice(page: Page) {
+  return page.addInitScript(() => {
+    window.e2eRealPractice = true;
+  });
 }

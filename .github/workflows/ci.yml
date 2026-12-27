@@ -94,6 +94,8 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      - name: No part of the browser tests is in the build
+        run: "! grep -rlE 'e2eSign|e2eRealPractice' .next/static .next/server"
 
   # The pages in a real browser against the real server, with a made-up camera
   # and sign model (web/e2e), so nothing is fetched from Google.

@@ -1,0 +1,35 @@
+import { expect, realPractice, result, show, test } from "./test";
+
+// Scored by /ws/practice with the stand-in model, which knows only A, B and C,
+// and stored: the other tests of practice use made-up results.
+test("the server scores attempts, and they show up on the progress page", async ({ page }) => {
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/practice");
+  await expect(page.getByText("Demo mode")).toHaveCount(0);
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(result(page)).toContainText("Recognised");
+  await expect(result(page)).toContainText("90% match for A");
+
+  await show(page, "B");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(result(page)).toContainText("Not recognised yet");
+  await expect(result(page)).toContainText("It looked more like B.");
+
+  await page.goto("/progress");
+  const recent = page.getByRole("region", { name: "Last 14 days" });
+  await expect(recent.getByText("2 attempts on 1 day. 1 recognised (50%).")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Review now" }).getByRole("link", { name: "A", exact: true })).toBeVisible();
+});
+
+test("a sign the model has not learnt is said to be so, and nothing is stored", async ({ page, api }) => {
+  await api.reset({ due: ["D"] });
+  await realPractice(page);
+  await page.goto("/review");
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "The sign model has not learnt this sign yet." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByRole("region", { name: "Skipped" }).getByRole("link")).toHaveText(["D"]);
+  await page.goto("/progress");
+  await expect(page.getByText("No attempts in the last 14 days.")).toBeVisible();
+});

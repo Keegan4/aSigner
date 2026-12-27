@@ -1,10 +1,4 @@
-import type { Page } from "@playwright/test";
-
-import { expect, show, test } from "./test";
-
-/** The banner under the camera with the outcome of an attempt. */
-const result = (page: Page) =>
-  page.getByRole("status").filter({ has: page.getByRole("meter", { name: /^Match for/ }) });
+import { expect, result, show, test } from "./test";
 
 test("home shows the lessons, what is due, and leads to practice", async ({ page, api }) => {
   await api.reset({ due: ["A", "B"] });
