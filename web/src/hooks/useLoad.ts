@@ -38,16 +38,32 @@ export function useLoad<T>(
     const { load, keep, state } = latest.current;
     if (state.status === "ready" && keep?.(state.data)) return;
     let left = false;
+    let wrong = false;
+    let cameBack = false;
+    // Listens from the start: the connection may be back before a request it broke is known to have failed.
+    const online = () => {
+      if (wrong) again();
+      else cameBack = true;
+    };
+    const again = () => {
+      setState({ status: "loading" });
+      setAttempt((n) => n + 1);
+    };
+    window.addEventListener("online", online);
     load()
       .then(
         (data): Loaded<T> => ({ status: "ready", data }),
         (error): Loaded<T> => ({ status: "error", message: problem(error) }),
       )
       .then((next) => {
-        if (!left) setState(next);
+        if (left) return;
+        wrong = next.status === "error";
+        if (wrong && cameBack) again();
+        else setState(next);
       });
     return () => {
       left = true;
+      window.removeEventListener("online", online);
     };
   }, [key, attempt]);
 
@@ -59,11 +75,7 @@ export function useLoad<T>(
       setAttempt((n) => n + 1);
     };
     failed.add(again);
-    window.addEventListener("online", again);
-    return () => {
-      failed.delete(again);
-      window.removeEventListener("online", again);
-    };
+    return () => void failed.delete(again);
   }, [wrong]);
 
   const setData = useCallback<Dispatch<SetStateAction<T>>>((next) => {
