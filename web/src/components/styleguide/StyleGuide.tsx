@@ -199,7 +199,7 @@ export function StyleGuide() {
         </Row>
         <SignInPrompt to="see your progress" />
         <ServerUnreachable />
-        <ServerUnreachable reason="lost" />
+        <ServerUnreachable reason="lost" onRetry={() => {}} />
         <LoadingBlock lines={2} />
         <EmptyState
           icon={<Icons.IconClock size={24} />}

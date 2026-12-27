@@ -1,4 +1,5 @@
 import { type ModelInfo, WS_URL } from "@/lib/api";
+import { openReconnecting } from "@/lib/reconnect";
 import { LEFT_HAND, POSE } from "@/lib/tracking/features";
 
 /** Mirrors the messages of the server's /ws/practice endpoint (server/app/ws/practice.py). */
@@ -19,12 +20,16 @@ export type PracticeEvent =
   | { type: "ready"; sign_id: number; gloss: string; model: ModelInfo | null }
   | ({ type: "result" } & PracticeResult)
   | { type: "error"; code: string; message: string }
+  /** Dropped, and trying again by itself. Whatever attempt was under way is lost. */
+  | { type: "reconnecting" }
   | { type: "closed"; signedOut: boolean };
 
 export type PracticeLink = {
   start(signId: number): void;
   frame(frame: Float32Array): void;
   score(): void;
+  /** Connect again after a "closed" event. */
+  retry(): void;
   close(): void;
 };
 
@@ -39,22 +44,19 @@ export function openPractice(onEvent: (event: PracticeEvent) => void): PracticeL
 }
 
 function openSocket(onEvent: (event: PracticeEvent) => void): PracticeLink {
-  const ws = new WebSocket(`${WS_URL}/ws/practice`);
-  ws.binaryType = "arraybuffer";
-  ws.onopen = () => onEvent({ type: "open" });
-  ws.onmessage = (e) => onEvent(JSON.parse(e.data));
-  ws.onclose = (e) => onEvent({ type: "closed", signedOut: e.code === 4401 });
-  const send = (data: string | Float32Array) => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(data);
-  };
-  return {
-    start: (signId) => send(JSON.stringify({ type: "start", sign_id: signId })),
-    frame: send,
-    score: () => send(JSON.stringify({ type: "score" })),
-    close: () => {
-      ws.onclose = null;
-      ws.close();
+  const socket = openReconnecting(`${WS_URL}/ws/practice`, {
+    state: (state) => {
+      if (state === "open" || state === "reconnecting") onEvent({ type: state });
+      else onEvent({ type: "closed", signedOut: state === "signed-out" });
     },
+    message: (data) => onEvent(JSON.parse(data)),
+  });
+  return {
+    start: (signId) => socket.send(JSON.stringify({ type: "start", sign_id: signId })),
+    frame: socket.send,
+    score: () => socket.send(JSON.stringify({ type: "score" })),
+    retry: socket.retry,
+    close: socket.close,
   };
 }
 
@@ -104,6 +106,7 @@ function openMock(onEvent: (event: PracticeEvent) => void): PracticeLink {
         400,
       );
     },
+    retry() {},
     close() {
       closed = true;
     },

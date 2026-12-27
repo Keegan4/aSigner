@@ -26,7 +26,7 @@ const COUNTDOWN = 3;
 // Trainer.tsx), so practice clips look like the clips the model was trained on.
 const RECORD_MS = CLIP_SECONDS * 1000;
 
-type Link_ = "connecting" | "open" | "signed-out" | "closed";
+type Link_ = "connecting" | "open" | "reconnecting" | "signed-out" | "closed";
 type Phase =
   | { name: "idle"; error?: string }
   | { name: "countdown"; left: number }
@@ -64,6 +64,12 @@ export function PracticeSession({
   const phase: Phase = tagged.signId === sign.id ? tagged.phase : { name: "idle" };
   const signId = sign.id;
   const setPhase = useCallback((next: Phase) => setTagged({ signId, phase: next }), [signId]);
+  /** Drops an attempt under way, back to where Record can be pressed; a result stays on screen. */
+  const abandon = useCallback((error?: string) => {
+    clearTimeout(timer.current);
+    recording.current = false;
+    setTagged((t) => (t.phase.name === "idle" || t.phase.name === "result" ? t : { ...t, phase: { name: "idle", error } }));
+  }, []);
 
   useEffect(() => {
     onResultRef.current = onResult;
@@ -76,13 +82,13 @@ export function PracticeSession({
         case "open":
           setStatus("open");
           break;
+        case "reconnecting":
         case "closed":
-          recording.current = false;
-          clearTimeout(timer.current);
-          setStatus(event.signedOut ? "signed-out" : "closed");
-          setPhase({ name: "idle" });
+          setStatus(event.type === "reconnecting" ? "reconnecting" : event.signedOut ? "signed-out" : "closed");
+          abandon("The connection dropped during that attempt. Try it again.");
           break;
         case "ready":
+          if (event.sign_id !== signId) break; // answers a sign that has been left since
           setModel(event.model);
           recording.current = true;
           setPhase({ name: "recording" });
@@ -93,6 +99,7 @@ export function PracticeSession({
           }, RECORD_MS);
           break;
         case "result":
+          if (event.sign_id !== signId) break;
           setPhase({ name: "result", result: event });
           onResultRef.current?.(event);
           break;
@@ -108,16 +115,18 @@ export function PracticeSession({
           break;
       }
     };
-  }, [setPhase]);
+  }, [abandon, setPhase, signId]);
 
   useEffect(() => {
     const opened = openPractice((event) => handlers.current(event));
     link.current = opened;
     return () => {
-      clearTimeout(timer.current);
       opened.close();
+      // Leaving the page only hides it, so it must be fit to be shown again.
+      setStatus("connecting");
+      abandon();
     };
-  }, []);
+  }, [abandon]);
 
   // A new sign abandons whatever attempt was in flight.
   useEffect(() => {
@@ -180,7 +189,7 @@ export function PracticeSession({
       {status === "signed-out" ? (
         <SignInPrompt role="alert" to="practise and keep your progress" />
       ) : status === "closed" ? (
-        <ServerUnreachable reason="lost" />
+        <ServerUnreachable reason="lost" onRetry={() => link.current?.retry()} />
       ) : (
         <>
           <div className="flex flex-col gap-3 rounded-card border border-line bg-surface p-3 shadow-card sm:flex-row sm:items-center sm:gap-4">
@@ -194,8 +203,9 @@ export function PracticeSession({
             >
               {phase.name === "result" ? "Try again" : "Record"}
             </Button>
-            <p role="status" aria-live="polite" className="text-sm font-medium text-foreground">
-              {status === "connecting" ? "Connecting…" : prompt}
+            <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm font-medium text-foreground">
+              {status !== "open" && <span aria-hidden className="spinner size-4" />}
+              {status === "connecting" ? "Connecting…" : status === "reconnecting" ? "Connection lost. Reconnecting…" : prompt}
             </p>
           </div>
           {unavailable && (

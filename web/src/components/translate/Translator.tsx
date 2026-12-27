@@ -24,8 +24,9 @@ import { Shell } from "@/components/ui/Shell";
 import { ServerUnreachable, SignInPrompt } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 import { type ModelInfo, type Translation, WS_URL } from "@/lib/api";
+import { openReconnecting, type ReconnectingSocket } from "@/lib/reconnect";
 
-type Link_ = "connecting" | "open" | "signed-out" | "closed";
+type Link_ = "connecting" | "open" | "reconnecting" | "signed-out" | "closed";
 
 /** Messages of the server's /ws/translate endpoint (server/app/ws/translate.py). */
 type Message =
@@ -37,7 +38,7 @@ type Message =
   | { type: "error"; code: string; message: string };
 
 export function Translator() {
-  const socket = useRef<WebSocket | null>(null);
+  const socket = useRef<ReconnectingSocket | null>(null);
   const speakRef = useRef(false);
   const [link, setLink] = useState<Link_>("connecting");
   const [unavailable, setUnavailable] = useState<string | null>(null);
@@ -56,10 +57,8 @@ export function Translator() {
   }, [speak]);
 
   useEffect(() => {
-    const ws = new WebSocket(`${WS_URL}/ws/translate`);
-    ws.binaryType = "arraybuffer";
-    ws.onmessage = (e) => {
-      const message: Message = JSON.parse(e.data);
+    const onMessage = (data: string) => {
+      const message: Message = JSON.parse(data);
       switch (message.type) {
         case "ready":
           setModel(message.model);
@@ -90,11 +89,18 @@ export function Translator() {
           break;
       }
     };
-    ws.onclose = (e) => setLink(e.code === 4401 ? "signed-out" : "closed");
+    const ws = openReconnecting(`${WS_URL}/ws/translate`, {
+      message: onMessage,
+      state: (state) => {
+        if (state === "open") return; // counted as connected at "ready"
+        setLink(state);
+        setGlosses([]); // the server forgets an unfinished sentence with the connection
+      },
+    });
     socket.current = ws;
     return () => {
-      ws.onclose = null;
       ws.close();
+      setLink("connecting"); // leaving the page only hides it; it may be shown again
       window.speechSynthesis?.cancel();
     };
   }, []);
@@ -103,8 +109,7 @@ export function Translator() {
     feed.current.frame = frame;
     feed.current.sent++;
     feed.current.points += landmarkCount(frame);
-    const ws = socket.current;
-    if (ws?.readyState === WebSocket.OPEN) ws.send(frame);
+    socket.current?.send(frame);
   }, []);
 
   const onVideoFrame = useCallback((presentedFrames: number) => {
@@ -114,14 +119,12 @@ export function Translator() {
     feed.current.cameraFps = settings.frameRate;
   }, []);
 
-  const send = (type: "flush" | "clear") => {
-    const ws = socket.current;
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type }));
-  };
+  const send = (type: "flush" | "clear") => socket.current?.send(JSON.stringify({ type }));
 
   const connection = {
     connecting: { tone: "warning", text: "Connecting…" },
     open: { tone: "success", text: "Connected" },
+    reconnecting: { tone: "warning", text: "Reconnecting…" },
     "signed-out": { tone: "danger", text: "Signed out" },
     closed: { tone: "danger", text: "Not connected" },
   } as const;
@@ -172,10 +175,11 @@ export function Translator() {
             </Callout>
           ) : link === "signed-out" ? (
             <SignInPrompt role="alert" to="translate" />
-          ) : link === "closed" ? (
-            <ServerUnreachable reason="lost" />
           ) : (
             <>
+              {link === "closed" && (
+                <ServerUnreachable reason="lost" onRetry={() => socket.current?.retry()} />
+              )}
               <Card as="section" aria-labelledby="signs-so-far" className="flex flex-col gap-4">
                 <SectionHeading id="signs-so-far" variant="eyebrow">
                   Signs so far
@@ -185,7 +189,11 @@ export function Translator() {
                     <GlossTokens glosses={glosses} size="lg" />
                   ) : (
                     <span className="text-sm text-muted">
-                      {link === "open" ? "Sign to the camera. Pause to end a sentence." : "Connecting…"}
+                      {link === "open"
+                        ? "Sign to the camera. Pause to end a sentence."
+                        : link === "reconnecting"
+                          ? "Connection lost. Reconnecting… Finished sentences are kept."
+                          : linkState.text}
                     </span>
                   )}
                 </p>

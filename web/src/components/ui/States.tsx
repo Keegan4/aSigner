@@ -28,27 +28,30 @@ export function SignInPrompt({ to, role }: { to: string; role?: "alert" }) {
 }
 
 const UNREACHABLE = "The aSigner server is not reachable. Start it and reload.";
-const LOST = "The connection to the aSigner server was lost. Reload to try again.";
+const LOST = "The connection to the aSigner server was lost and could not be made again.";
 
 /**
  * The server could not be reached (`reason="unreachable"`) or a live connection
- * dropped (`"lost"`), with a button that reloads the page. `message` replaces
- * the wording where a page needs to say it differently.
+ * dropped for good (`"lost"`). The button reloads the page, or calls `onRetry`
+ * where the page can connect again by itself. `message` replaces the wording
+ * where a page needs to say it differently.
  */
 export function ServerUnreachable({
   reason = "unreachable",
   message,
+  onRetry,
 }: {
   reason?: "unreachable" | "lost";
   message?: ReactNode;
+  onRetry?: () => void;
 }) {
   return (
     <Callout
       tone="danger"
       role="alert"
       actions={
-        <Button size="sm" icon={<IconRefresh size={16} />} onClick={() => window.location.reload()}>
-          Reload
+        <Button size="sm" icon={<IconRefresh size={16} />} onClick={onRetry ?? (() => window.location.reload())}>
+          {onRetry ? "Try again" : "Reload"}
         </Button>
       }
     >
