@@ -99,3 +99,23 @@ test("a slow save does not end a take of the same sign begun since", async ({ pa
   await expect(target(page)).toContainText("1 of 25 for this sign");
   await expect(target(page)).toContainText("2 of 25 for this sign");
 });
+
+test("a take whose deletion was not confirmed can be deleted again, and those before it too", async ({ page, consoleErrors }) => {
+  await page.goto("/record");
+  for (const n of [1, 2]) {
+    await button(page, "Record").click();
+    await expect(target(page)).toContainText(`${n} of 25 for this sign`);
+  }
+  await page.route("**/api/clips/*/*", async (route) => {
+    await route.fetch(); // it is deleted, but the answer is lost
+    await route.abort();
+  }, { times: 1 });
+  await button(page, "Delete last take").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("The last take could not be deleted.");
+  await button(page, "Delete last take").click();
+  await expect(target(page)).toContainText("1 of 25 for this sign");
+  await button(page, "Delete last take").click();
+  await expect(target(page)).toContainText("0 of 25 for this sign");
+  expect(consoleErrors.filter((e) => !/ERR_FAILED|404 \(Not Found\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});

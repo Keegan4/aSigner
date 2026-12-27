@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { handsFreeStep, MAX_MISSES } from "@/lib/handsFree";
-import { problem } from "@/lib/request";
+import { problem, RequestError } from "@/lib/request";
 import {
   changeAfter,
   COUNTDOWN_SECONDS,
@@ -192,7 +192,10 @@ export function useTakes({
     if (!take) return;
     setRemoving(true);
     try {
-      await store.remove(take);
+      await store.remove(take).catch((error) => {
+        // Already gone, which is what was asked for: the answer to an earlier try was lost.
+        if (!(error instanceof RequestError && error.status === 404)) throw error;
+      });
       setSaved((all) => all.filter((t) => t !== take));
       store.count(take.label, -1);
       setMessage({ tone: "success", text: `Deleted the last take of ${signName(take.label)}.` });
