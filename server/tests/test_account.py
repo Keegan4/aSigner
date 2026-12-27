@@ -53,6 +53,10 @@ def test_needs_a_session(client, path):
     assert client.get(path).status_code == 401
 
 
+def test_a_named_download_needs_a_session(client, user):
+    assert client.post("/api/me/export", data={"user": user.id}).status_code == 401
+
+
 def test_counts_are_of_the_user_alone(signed_in, user, other, db_factory, clips_dir):
     empty = {"id": user.id, "email": user.email, "name": user.name,
              "attempts": 0, "progress": 0, "translations": 0, "clips": 0}
@@ -92,6 +96,19 @@ def test_the_download_has_everything_of_the_user_and_nothing_else(
         "sign": "B", "mastery": 2, "streak": 1, "next_review_at": "2026-01-01T00:00:00+00:00"}
     assert "Not yours." not in response.text and "other@example.com" not in response.text
     assert any("/record" in line for line in data["left_out"])
+
+
+def test_a_page_downloads_only_the_data_of_the_user_it_names(signed_in, user, other, db_factory, clips_dir):
+    fill(db_factory, user, 3)
+    named = signed_in.post("/api/me/export", data={"user": user.id})
+    assert named.headers["content-disposition"].startswith('attachment; filename="asigner-data-')
+    assert len(named.json()["attempts"]) == 3
+    signed_in.post(f"/test/login/{other.id}")  # in another tab
+    for body in ({"user": user.id}, {}, {"user": "x"}):
+        refused = signed_in.post("/api/me/export", data=body)
+        assert refused.status_code == 409
+        assert "content-disposition" not in refused.headers
+    assert signed_in.get("/api/me/export", headers={"X-User-Id": str(user.id)}).status_code == 409
 
 
 def test_the_download_of_a_new_account_is_whole(signed_in, clips_dir):

@@ -32,7 +32,7 @@ test("the account page says what is stored and gives a copy of it", async ({ pag
   await expect(stored.getByRole("note")).toContainText("not deleted with your account");
 
   const downloading = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Download my data" }).click();
+  await button(page, "Download my data").click();
   const download = await downloading;
   expect(download.suggestedFilename()).toMatch(/^asigner-data-\d{4}-\d\d-\d\d\.json$/);
   const data = JSON.parse(readFileSync(await download.path(), "utf8"));
@@ -126,6 +126,35 @@ test("a page left open deletes neither whoever signs in since nor claims to have
   await expect(alert(page)).toContainText("You are signed out, so this did nothing.");
   await signIn(page, "developer");
   expect((await (await page.request.get("/api/me/stored")).json()).attempts).toBe(2);
+  expect(consoleErrors.filter((e) => !/401 \(Unauthorized\)|409 \(Conflict\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+test("a page left open gives nobody the data of whoever signs in since", async ({ page, context, consoleErrors }) => {
+  const files: string[] = [];
+  page.on("download", (d) => void files.push(d.suggestedFilename()));
+  await page.goto("/account");
+  const download = page.getByText("Download my data", { exact: true });
+  await expect(download).toBeVisible();
+  await signIn(page, "somebody else"); // in another tab
+  await download.click();
+  await expect(alert(page)).toContainText("Somebody else has signed in");
+  await expect(page.getByRole("link", { name: "Your account: Somebody else" })).toBeVisible();
+  await context.clearCookies();
+  await download.click();
+  await expect(alert(page)).toContainText("You are signed out");
+
+  // Signed in as somebody else between the question and the download: the server refuses that as well.
+  await signIn(page, "developer");
+  await page.route("**/api/me", async (route) => {
+    const response = await route.fetch();
+    await signIn(page, "somebody else");
+    await route.fulfill({ response });
+  }, { times: 1 });
+  const refused = page.waitForResponse("**/api/me/export");
+  await download.click();
+  expect((await refused).status()).toBe(409);
+  expect(files).toEqual([]);
   expect(consoleErrors.filter((e) => !/401 \(Unauthorized\)|409 \(Conflict\)/.test(e))).toEqual([]);
   consoleErrors.length = 0;
 });
