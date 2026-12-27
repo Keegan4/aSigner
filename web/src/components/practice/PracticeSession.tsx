@@ -20,6 +20,7 @@ import {
   type PracticeResult,
 } from "@/lib/practice";
 import { cn } from "@/lib/cn";
+import { watchHand } from "@/lib/handWatch";
 
 const COUNTDOWN = 3;
 // Same countdown and take length as the training recorders (Recorder.tsx,
@@ -62,6 +63,9 @@ export function PracticeSession({
     phase: { name: "idle" },
   });
   const phase: Phase = tagged.signId === sign.id ? tagged.phase : { name: "idle" };
+  // null until it is clear.
+  const [handInView, setHandInView] = useState<boolean | null>(null);
+  const [watch] = useState(() => watchHand(setHandInView));
   const signId = sign.id;
   const setPhase = useCallback((next: Phase) => setTagged({ signId, phase: next }), [signId]);
   /** Drops an attempt under way, back to where Record can be pressed; a result stays on screen. */
@@ -138,7 +142,8 @@ export function PracticeSession({
 
   const onFrame = useCallback((frame: Float32Array) => {
     if (recording.current) link.current?.frame(frame);
-  }, []);
+    watch(frame, performance.now());
+  }, [watch]);
 
   function record() {
     setUnavailable(null);
@@ -163,6 +168,9 @@ export function PracticeSession({
     scoring: "Checking…",
     result: "",
   }[phase.name];
+
+  const noHand =
+    handInView === false && status === "open" && (phase.name === "idle" || phase.name === "countdown");
 
   const overlay: StageOverlay =
     phase.name === "countdown"
@@ -203,10 +211,15 @@ export function PracticeSession({
             >
               {phase.name === "result" ? "Try again" : "Record"}
             </Button>
+            <div className="flex min-h-10 flex-col justify-center gap-1">
             <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm font-medium text-foreground">
               {status !== "open" && <span aria-hidden className="spinner size-4" />}
               {status === "connecting" ? "Connecting…" : status === "reconnecting" ? "Connection lost. Reconnecting…" : prompt}
             </p>
+            <p role="status" className="text-sm text-muted">
+              {noHand && "No hand in view yet. Hold it up where the camera can see it."}
+            </p>
+            </div>
           </div>
           {unavailable && (
             <Callout tone="warning" role="alert">
