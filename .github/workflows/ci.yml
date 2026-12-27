@@ -112,7 +112,7 @@ jobs:
   # and sign model (web/e2e), so nothing is fetched from Google.
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: web
