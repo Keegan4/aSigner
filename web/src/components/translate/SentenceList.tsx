@@ -1,10 +1,22 @@
+import { memo } from "react";
+
 import { Card } from "@/components/ui/Card";
 import { GlossTokens } from "@/components/ui/Gloss";
 import type { Translation } from "@/lib/api";
 import type { PendingSentence } from "@/lib/pendingSentences";
 
-/** Finished sentences, newest first, under those the server is still writing. */
-export function SentenceList({ pending, sentences }: { pending: PendingSentence[]; sentences: Translation[] }) {
+/**
+ * Finished sentences, newest first, under those the server is still writing.
+ * Memoised, as the page renders with every prediction, five times a second, and
+ * a long session has hundreds of sentences.
+ */
+export const SentenceList = memo(function SentenceList({
+  pending,
+  sentences,
+}: {
+  pending: PendingSentence[];
+  sentences: Translation[];
+}) {
   return (
     <>
       {pending.length > 0 && (
@@ -40,4 +52,4 @@ export function SentenceList({ pending, sentences }: { pending: PendingSentence[
       </ul>
     </>
   );
-}
+});
