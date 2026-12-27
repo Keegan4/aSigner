@@ -1,12 +1,27 @@
 import type { Point } from "@/lib/tracking/features";
 
+declare global {
+  interface Window {
+    /** Loading the trackers takes until this is done. */
+    e2eTrackers?: Promise<void>;
+  }
+}
+
+type Trackers = { closed: boolean };
+
 /** Takes the place of src/lib/tracking/landmarkers.ts: a video in which "A" is held up all along (see FakeTracker). */
-export const loadTrackers = async () => ({});
-export const closeTrackers = () => {};
+export async function loadTrackers(): Promise<Trackers> {
+  await window.e2eTrackers;
+  return { closed: false };
+}
+export function closeTrackers(trackers: Trackers) {
+  trackers.closed = true;
+}
 
 const point = (x: number, y: number): Point => ({ x, y, z: 0 });
 
-export function detect() {
+export function detect(trackers: Trackers) {
+  if (trackers.closed) throw new Error("These trackers are closed.");
   const rightHand = Array.from({ length: 21 }, () => point(0.5, 0.5));
   rightHand[9] = point(0.5, 0.4);
   const pose = Array.from({ length: 33 }, () => point(0.5, 0.5));

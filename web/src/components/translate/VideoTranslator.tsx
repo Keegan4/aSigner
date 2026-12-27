@@ -91,7 +91,8 @@ export function VideoTranslator() {
   const trackers = useRef<Trackers | null>(null);
   const closeTrackers = useRef<((trackers: Trackers) => void) | null>(null);
   const socket = useRef<WebSocket | null>(null);
-  const cancel = useRef(false);
+  /** Counts runs begun and ended. A run whose number has passed is over, whatever has begun since. */
+  const run = useRef(0);
   /** Every frame has been sent, and the rest is up to the server. */
   const ended = useRef(false);
   const patience = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -113,10 +114,10 @@ export function VideoTranslator() {
 
   useEffect(() => {
     return () => {
-      cancel.current = true;
-      clearTimeout(patience.current);
-      socket.current?.close();
+      // Leaving the page only hides it, so it must be fit to be shown again.
+      stop();
       if (trackers.current) closeTrackers.current?.(trackers.current);
+      trackers.current = null;
     };
   }, []);
 
@@ -174,7 +175,7 @@ export function VideoTranslator() {
         // Once connected nobody waits for the promise any more. A run that was stopped, or has failed, says no more.
         if (!ready || socket.current !== ws) return;
         socket.current = null;
-        cancel.current = true;
+        run.current++;
         setStatus({ kind: "error", message });
       };
       waitFor.current = (ms) => {
@@ -223,10 +224,10 @@ export function VideoTranslator() {
     });
   }
 
-  async function run() {
+  async function translate() {
     const video = videoRef.current;
     if (!video || !url) return;
-    cancel.current = false;
+    const mine = ++run.current;
     ended.current = false;
     setWindows([]);
     setGlosses([]);
@@ -244,19 +245,24 @@ export function VideoTranslator() {
         import("@mediapipe/tasks-vision"),
         import("@/lib/tracking/landmarkers"),
       ]);
+      if (run.current !== mine) return; // before a connection is made that nobody would close
       const { detect } = tracking;
       closeTrackers.current = tracking.closeTrackers;
       const [ws, tracker] = await Promise.all([
         connect(),
         trackers.current ? Promise.resolve(trackers.current) : tracking.loadTrackers(),
       ]);
+      if (run.current !== mine) {
+        if (tracker !== trackers.current) tracking.closeTrackers(tracker);
+        return;
+      }
       trackers.current = tracker;
       const draw = new DrawingUtils(canvasRef.current!.getContext("2d")!);
       const duration = video.duration;
       const base = lastMs.current + 1000;
 
       for (let t = 0; t <= duration; t += 1 / rate) {
-        if (cancel.current) return;
+        if (run.current !== mine) return;
         await seek(video, t);
         const ctx = paint();
         const timeMs = base + t * 1000;
@@ -277,6 +283,7 @@ export function VideoTranslator() {
       ws.send(JSON.stringify({ type: "end" }));
       waitFor.current(SILENCE_MS);
     } catch (err) {
+      if (run.current !== mine) return;
       socket.current?.close();
       const message = err instanceof Error ? err.message : String(err);
       setStatus(message === "signed-out" ? { kind: "signed-out" } : { kind: "error", message });
@@ -284,7 +291,8 @@ export function VideoTranslator() {
   }
 
   function stop() {
-    cancel.current = true;
+    run.current++;
+    clearTimeout(patience.current);
     socket.current?.close();
     socket.current = null;
     setStatus((s) => (s.kind === "running" ? { kind: "stopped" } : s));
@@ -359,7 +367,7 @@ export function VideoTranslator() {
                   Stop
                 </Button>
               ) : (
-                <Button variant="primary" onClick={run} disabled={!url}>
+                <Button variant="primary" onClick={translate} disabled={!url}>
                   {finished ? "Translate again" : "Translate"}
                 </Button>
               )}

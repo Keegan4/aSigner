@@ -285,3 +285,81 @@ test("a frame the server cannot read does not end the attempt", async ({ page })
   await page.getByRole("button", { name: "Record" }).click();
   await expect(page.getByText("90% match for A")).toBeVisible();
 });
+
+test.describe("translating a video", () => {
+  const start = (page: Page) => page.getByRole("button", { name: /^Translate( again)?$/ });
+  const stop = (page: Page) => page.getByRole("button", { name: "Stop" });
+  const read = (page: Page) => page.getByRole("region", { name: "Translation" });
+  const choose = async (page: Page) => {
+    await page.goto("/translate/video");
+    await page.getByLabel("Video file").setInputFiles(path.join(__dirname, "clip.webm"));
+  };
+
+  test("can be stopped while it connects", async ({ page }) => {
+    await page.routeWebSocket("**/ws/translate-video", () => {});
+    await choose(page);
+    const asked = page.waitForEvent("websocket").catch(() => null);
+    await start(page).click();
+    await Promise.race([asked, page.waitForTimeout(1000)]);
+    await stop(page).click();
+    await expect(start(page)).toHaveText("Translate again");
+    await page.waitForTimeout(500);
+    await expect(alert(page)).toHaveCount(0);
+  });
+
+  test("does not connect once it was stopped", async ({ page }) => {
+    let connections = 0;
+    await page.routeWebSocket("**/ws/translate-video", () => void connections++);
+    await choose(page);
+    let load = () => {};
+    const slow = new Promise<void>((resolve) => (load = resolve));
+    await page.route("**/_next/static/chunks/**", async (route) => {
+      await slow;
+      await route.fallback();
+    });
+    await start(page).click();
+    await stop(page).click();
+    load();
+    await page.waitForTimeout(1000);
+    expect(connections).toBe(0);
+  });
+
+  test("can be started again before the stopped one has its trackers", async ({ page }) => {
+    await page.addInitScript(() => {
+      let done = () => {};
+      window.e2eTrackers = new Promise((resolve) => (done = resolve));
+      Object.assign(window, { loaded: done });
+    });
+    await choose(page);
+    await start(page).click();
+    await page.waitForTimeout(500); // connected, and waiting for the trackers
+    await stop(page).click();
+    await start(page).click();
+    await page.waitForTimeout(500);
+    await page.evaluate(() => (window as unknown as { loaded: () => void }).loaded());
+    await expect(read(page)).toContainText("A sentence.");
+    await expect(start(page)).toHaveText("Translate again");
+    await expect(alert(page)).toHaveCount(0);
+  });
+
+  test("works again after leaving the page and coming back", async ({ page }) => {
+    await page.routeWebSocket("**/ws/translate-video", (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((message) => {
+        if (!String(message).includes('"done"') || back) ws.send(message);
+      });
+    });
+    let back = false;
+    await choose(page);
+    await start(page).click();
+    await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "100%");
+    await page.getByRole("link", { name: "Translate live from the camera" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Translate", exact: true })).toBeVisible();
+    await page.goBack();
+    back = true;
+    await expect(start(page)).toHaveText("Translate again");
+    await start(page).click();
+    await expect(read(page)).toContainText("A sentence.");
+    await expect(alert(page)).toHaveCount(0);
+  });
+});
