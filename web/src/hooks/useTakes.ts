@@ -39,6 +39,8 @@ export type TakeStore = {
   remove: (take: SavedTake) => Promise<void>;
   /** Told once a take was saved or removed, to change the counts in `signs`. */
   count: (label: string, by: 1 | -1) => void;
+  /** Asks for the counts again, when they may already have what `count` would tell. Never fails. */
+  recount: () => Promise<void>;
 };
 
 const IDLE: TakePhase = { name: "idle" };
@@ -206,13 +208,16 @@ export function useTakes({
     const take = saved.at(-1);
     if (!take) return;
     setRemoving(true);
+    let gone = false;
     try {
       await store.remove(take).catch((error) => {
-        // Already gone, which is what was asked for: the answer to an earlier try was lost.
-        if (!(error instanceof RequestError && error.status === 404)) throw error;
+        // Already gone, which is what was asked for: the answer to an earlier try was lost, or it was deleted elsewhere.
+        gone = error instanceof RequestError && error.status === 404;
+        if (!gone) throw error;
       });
       setSaved((all) => all.filter((t) => t !== take));
-      store.count(take.label, -1);
+      if (gone) await store.recount();
+      else store.count(take.label, -1);
       setMessage({ tone: "success", text: `Deleted the last take of ${signName(take.label)}.` });
     } catch (error) {
       setMessage({ tone: "danger", text: `The last take could not be deleted. ${problem(error)}` });
@@ -233,6 +238,7 @@ export function useTakes({
     } catch (error) {
       setMessage({ tone: "danger", text: `${failed} ${problem(error)}` });
     } finally {
+      void store.recount(); // some may have been stored, and counted, the first time
       setSettling(false);
     }
   }
