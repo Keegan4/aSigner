@@ -8,6 +8,7 @@ const PAGES: [path: string, ready: (page: Page) => Promise<unknown>][] = [
   ["/", (p) => p.getByRole("link", { name: "Fingerspelling A-Z", exact: true }).waitFor()],
   ["/lessons/alphabet", (p) => p.getByRole("heading", { level: 1, name: "Fingerspelling A-Z" }).waitFor()],
   ["/lessons/alphabet/learn", (p) => p.getByText("Sign 1 of 5").waitFor()],
+  ["/lessons/alphabet/spell", (p) => p.getByRole("button", { name: "Start spelling" }).waitFor()],
   ["/lessons/alphabet/practice", (p) => p.getByTestId("fake-camera").waitFor()],
   ["/lessons/alphabet/quiz", (p) => p.getByRole("button", { name: "Start" }).first().waitFor()],
   ["/review", (p) => p.getByText("Sign 1 of 2").waitFor()],
@@ -64,6 +65,17 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Skip" }).click();
       await expect(page.getByRole("region", { name: "Skipped" })).toBeVisible();
       await expectAccessible(page, "summary");
+
+      await page.goto("/lessons/alphabet/spell");
+      await page.getByRole("button", { name: "Start spelling" }).click();
+      await expect(page.getByText("Type a word or a name first.")).toBeVisible();
+      await expectAccessible(page, "a word refused");
+      await page.getByRole("button", { name: "BAG" }).click();
+      await page.getByRole("button", { name: "Skip" }).click();
+      await show(page, "A");
+      await page.getByRole("button", { name: "Record" }).click();
+      await expect(page.getByText("Letter 3 of 3")).toBeVisible();
+      await expectAccessible(page, "a word being spelt");
 
       await page.goto("/translations");
       await page.getByRole("button", { name: /^Delete translation/ }).click();

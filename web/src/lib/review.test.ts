@@ -51,6 +51,6 @@ describe("review", () => {
       [1, true],
       [2, false],
     ]);
-    expect([1, 2, 3].map((id) => outcomeOf(id, passed))).toEqual(["recognised", "missed", "skipped"]);
+    expect([1, 2, 3].map((at) => outcomeOf(at, passed))).toEqual(["recognised", "missed", "skipped"]);
   });
 });

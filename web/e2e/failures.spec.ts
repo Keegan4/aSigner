@@ -9,6 +9,7 @@ const PAGES: [path: string, content: (page: Page) => ReturnType<Page["locator"]>
   ["/", (p) => p.getByRole("link", { name: "Fingerspelling A-Z", exact: true })],
   ["/lessons/alphabet", (p) => p.getByRole("link", { name: "Take a quiz" })],
   ["/lessons/alphabet/learn", (p) => p.getByText("Sign 1 of 5")],
+  ["/lessons/alphabet/spell", (p) => p.getByRole("button", { name: "Start spelling" })],
   ["/lessons/alphabet/practice", (p) => p.getByRole("button", { name: "Record" })],
   ["/lessons/alphabet/quiz", (p) => p.getByRole("button", { name: "Start" }).first()],
   ["/review", (p) => p.getByText("Sign 1 of 1")],

@@ -57,8 +57,8 @@ export function SessionSummary({
             <section key={group.title} aria-label={group.title} className="flex flex-col gap-2">
               <h2 className="text-sm font-semibold">{group.title}</h2>
               <ul className="flex flex-wrap gap-2">
-                {group.signs.map((sign) => (
-                  <li key={sign.id}>
+                {group.signs.map((sign, i) => (
+                  <li key={i}>
                     <ChipLink href={practiceHref(sign)} className="font-mono">
                       {sign.gloss}
                     </ChipLink>

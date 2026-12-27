@@ -13,10 +13,10 @@ import { useLoad } from "@/hooks/useLoad";
 import { useStepFocus } from "@/hooks/useStepFocus";
 import { outcomeOf, type ReviewSign } from "@/lib/review";
 
-type Session = {
+export type Session = {
   queue: ReviewSign[];
   at: number;
-  /** Per sign scored, whether any attempt was recognised. */
+  /** By place in the queue, for what was scored: whether any attempt was recognised. */
   passed: ReadonlyMap<number, boolean>;
 };
 
@@ -35,6 +35,9 @@ export function SignSession({
   signIn,
   empty,
   more,
+  unit = "sign",
+  header,
+  moveOn,
 }: {
   /** In the page's title, before each sign. */
   name: string;
@@ -50,6 +53,12 @@ export function SignSession({
   empty: ReactNode;
   /** Shown first at the end, to go on with other signs. */
   more?: (go: (queue: ReviewSign[]) => void, skipped: ReviewSign[]) => ReactNode;
+  /** What one thing in the queue is called. */
+  unit?: string;
+  /** Shown above each sign, for example the word it is part of. */
+  header?: (session: Session) => ReactNode;
+  /** Goes on by itself once a sign is recognised. */
+  moveOn?: boolean;
 }) {
   const { state, setData, retry } = useLoad(
     async () => {
@@ -59,6 +68,7 @@ export function SignSession({
     { key: loadKey, keep: underWay },
   );
   const session = state.status === "ready" ? state.data : null;
+  const Unit = unit[0].toUpperCase() + unit.slice(1);
   const line = useStepFocus<HTMLParagraphElement>(session ? session.at : state.status);
 
   const shell = (children: ReactNode, title = name, eyebrow?: string) => (
@@ -90,16 +100,16 @@ export function SignSession({
 
   const sign = queue[at];
   if (!sign) {
-    const which = (outcome: string) => queue.filter((s) => outcomeOf(s.id, passed) === outcome);
+    const which = (outcome: string) => queue.filter((_, i) => outcomeOf(i, passed) === outcome);
     const recognised = which("recognised");
     const again = [...which("missed"), ...which("skipped")];
     return shell(
       <SessionSummary
         scoreRef={line}
-        label="Signs recognised"
+        label={`${Unit}s recognised`}
         done={recognised.length}
         total={queue.length}
-        spoken={`${recognised.length} of ${queue.length} signs were recognised.`}
+        spoken={`${recognised.length} of ${queue.length} ${unit}s were recognised.`}
         groups={[
           { title: "Recognised", signs: recognised },
           { title: "Try again", signs: which("missed") },
@@ -124,15 +134,15 @@ export function SignSession({
 
   const last = at + 1 === queue.length;
   const advance = () => setData((r) => r && { ...r, at: r.at + 1 });
-  const record = (id: number, ok: boolean) =>
-    setData((r) => r && { ...r, passed: new Map(r.passed).set(id, ok || r.passed.get(id) === true) });
+  const record = (ok: boolean) =>
+    setData((r) => r && { ...r, passed: new Map(r.passed).set(at, ok || r.passed.get(at) === true) });
 
   return shell(
     <>
       <div className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-3 text-sm">
           <p ref={line} tabIndex={-1} role="status" className="font-medium text-foreground outline-none">
-            Sign {at + 1} of {queue.length}
+            {Unit} {at + 1} of {queue.length}
             <span className="sr-only">: {sign.gloss}</span>
           </p>
           <p className="text-muted tabular-nums">{[...passed.values()].filter(Boolean).length} recognised so far</p>
@@ -145,11 +155,12 @@ export function SignSession({
           label={`${name} progress`}
           valueText={`${at} of ${queue.length} done`}
         />
+        {header?.(session)}
       </div>
       <PracticeLayout
         sign={sign}
         action={
-          !passed.has(sign.id) && (
+          !passed.has(at) && (
             <Button variant="ghost" size="sm" onClick={advance}>
               Skip
             </Button>
@@ -158,8 +169,10 @@ export function SignSession({
       >
         <PracticeSession
           sign={sign}
-          onResult={(r) => record(sign.id, r.passed)}
-          next={{ label: last ? "Finish" : `Next: ${queue[at + 1].gloss}`, go: advance, primary: passed.get(sign.id) }}
+          turn={at}
+          moveOn={moveOn}
+          onResult={(r) => record(r.passed)}
+          next={{ label: last ? "Finish" : `Next: ${queue[at + 1].gloss}`, go: advance, primary: passed.get(at) }}
         />
       </PracticeLayout>
     </>,

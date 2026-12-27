@@ -25,7 +25,8 @@ export function reviewQueue(progress: Progress, lessons: Lesson[]): ReviewSign[]
     .flatMap((s) => signs.get(s.sign_id) ?? []);
 }
 
-export function outcomeOf(id: number, passed: ReadonlyMap<number, boolean>): Outcome {
-  const result = passed.get(id);
+/** `at` is the place in the session: a sign may come more than once. */
+export function outcomeOf(at: number, passed: ReadonlyMap<number, boolean>): Outcome {
+  const result = passed.get(at);
   return result === undefined ? "skipped" : result ? "recognised" : "missed";
 }

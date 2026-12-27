@@ -10,6 +10,7 @@ import { Demo, LessonFallback, Mastery, Shell } from "@/components/ui/Shell";
 import { SignInPrompt } from "@/components/ui/States";
 import { useLesson } from "@/hooks/useLesson";
 import { canScore, nextSigns } from "@/lib/guided";
+import { scoredLetters } from "@/lib/spelling";
 
 export function LessonView() {
   const { slug } = useParams<{ slug: string }>();
@@ -20,6 +21,7 @@ export function LessonView() {
   const bySign = new Map(progress?.signs.map((p) => [p.sign_id, p]));
   const todo = progress ? nextSigns(lesson, progress) : [];
   const begun = lesson.signs.some((s) => bySign.has(s.id));
+  const letters = scoredLetters(lesson);
   const base = `/lessons/${encodeURIComponent(lesson.slug)}`;
 
   return (
@@ -54,6 +56,7 @@ export function LessonView() {
           <ButtonLink href={`${base}/quiz`} icon={<IconQuiz size={18} />}>
             Take a quiz
           </ButtonLink>
+          {letters.size > 0 && <ButtonLink href={`${base}/spell`}>Spell a word</ButtonLink>}
         </>
       }
     >

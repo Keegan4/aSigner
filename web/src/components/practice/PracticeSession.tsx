@@ -68,29 +68,34 @@ export function PracticeSession({
   onResult,
   next,
   retryMisses = true,
+  turn = 0,
+  moveOn = false,
 }: {
   sign: Pick<Sign, "id" | "gloss">;
   onResult?: (result: PracticeResult) => void;
   next?: NextStep;
   /** Set false where only the first try counts: "Keep going" then moves on after a miss too. */
   retryMisses?: boolean;
+  /** The place in the session, where the same sign may come twice running. */
+  turn?: number;
+  /** Goes on by itself once the sign is recognised, also without "Keep going". */
+  moveOn?: boolean;
 }) {
   const link = useRef<PracticeLink | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const recording = useRef(false);
   const awaitingReady = useRef(false);
+  const awaitingResult = useRef(false);
   const sawHand = useRef(false);
   const misses = useRef(0);
   const onResultRef = useRef(onResult);
   const [status, setStatus] = useState<Link_>("connecting");
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [model, setModel] = useState<ModelInfo | null>(null);
-  // Tagged with the sign so a new sign starts idle without an effect.
-  const [tagged, setTagged] = useState<{ signId: number; phase: Phase }>({
-    signId: sign.id,
-    phase: { name: "idle" },
-  });
-  const phase: Phase = tagged.signId === sign.id ? tagged.phase : { name: "idle" };
+  // Tagged with the turn and sign so a new one starts idle without an effect.
+  const tag = `${turn}:${sign.id}`;
+  const [tagged, setTagged] = useState<{ tag: string; phase: Phase }>({ tag, phase: { name: "idle" } });
+  const phase: Phase = tagged.tag === tag ? tagged.phase : { name: "idle" };
   // null until it is clear.
   const [handInView, setHandInView] = useState<boolean | null>(null);
   const [watch] = useState(() => watchHand(setHandInView));
@@ -104,13 +109,13 @@ export function PracticeSession({
     setRunning(on);
   }, []);
   const signId = sign.id;
-  const setPhase = useCallback((next: Phase) => setTagged({ signId, phase: next }), [signId]);
+  const setPhase = useCallback((next: Phase) => setTagged({ tag, phase: next }), [tag]);
   /** Ends a run and drops an attempt under way, back to where Record can be pressed; a result stays on screen. */
   const abandon = useCallback((error?: string) => {
     clearTimeout(timer.current);
-    recording.current = awaitingReady.current = false;
+    recording.current = awaitingReady.current = awaitingResult.current = false;
     setRun(false);
-    setTagged(({ signId, phase }) => ({ signId, phase: dropped(phase, error) }));
+    setTagged(({ tag, phase }) => ({ tag, phase: dropped(phase, error) }));
   }, [setRun]);
 
   /** Counts down, then asks the server to start. */
@@ -165,17 +170,19 @@ export function PracticeSession({
           setPhase({ name: "recording" });
           timer.current = setTimeout(() => {
             recording.current = false;
+            awaitingResult.current = true;
             link.current?.score();
             setPhase({ name: "scoring" });
           }, RECORD_MS);
           break;
         case "result": {
-          if (event.sign_id !== signId) break;
+          if (event.sign_id !== signId || !awaitingResult.current) break;
+          awaitingResult.current = false;
           misses.current = event.passed ? 0 : misses.current + 1;
           onResultRef.current?.(event);
-          const step =
-            runningRef.current &&
-            handsFreeStep({ passed: event.passed, sawHand: sawHand.current, misses: misses.current, retryMisses });
+          const step = runningRef.current
+            ? handsFreeStep({ passed: event.passed, sawHand: sawHand.current, misses: misses.current, retryMisses })
+            : moveOn && event.passed && "next";
           if (step === "retry" || (step === "next" && nextRef.current)) {
             setPhase({ name: "result", result: event, then: step });
             timer.current = setTimeout(() => (step === "retry" ? begin() : nextRef.current?.go()), RESULT_PAUSE_MS);
@@ -188,7 +195,7 @@ export function PracticeSession({
           break;
         }
         case "error":
-          recording.current = awaitingReady.current = false;
+          recording.current = awaitingReady.current = awaitingResult.current = false;
           clearTimeout(timer.current);
           if (event.code !== "bad_frame") setRun(false);
           if (["no_model", "bad_model", "unsupported_sign"].includes(event.code)) {
@@ -200,7 +207,7 @@ export function PracticeSession({
           break;
       }
     };
-  }, [abandon, begin, retryMisses, setPhase, setRun, signId]);
+  }, [abandon, begin, moveOn, retryMisses, setPhase, setRun, signId]);
 
   useEffect(() => {
     const opened = openPractice((event) => handlers.current(event));
@@ -221,8 +228,8 @@ export function PracticeSession({
     }
     return () => {
       clearTimeout(timer.current);
-      recording.current = awaitingReady.current = false;
-      setTagged(({ signId, phase }) => ({ signId, phase: dropped(phase) })); // for coming back to this sign
+      recording.current = awaitingReady.current = awaitingResult.current = false;
+      setTagged(({ tag, phase }) => ({ tag, phase: dropped(phase) })); // for coming back to this sign
     };
   }, [begin]);
 
@@ -235,6 +242,7 @@ export function PracticeSession({
   }, [watch]);
 
   function record() {
+    clearTimeout(timer.current);
     misses.current = 0;
     setStopped(null);
     setRun(keepGoing);
