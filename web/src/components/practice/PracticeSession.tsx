@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type Ref, useCallback, useEffect, useRef, useState } from "react";
 
 import { CameraStage, type StageOverlay } from "@/components/camera/CameraStage";
 import { CameraTracker } from "@/components/camera/Camera";
@@ -27,6 +27,7 @@ import {
   type PracticeLink,
   type PracticeResult,
 } from "@/lib/practice";
+import { bringIntoView } from "@/lib/bringIntoView";
 import { cn } from "@/lib/cn";
 import { handText } from "@/lib/clips";
 import { handsFreeStep, MAX_MISSES, RESULT_PAUSE_MS } from "@/lib/handsFree";
@@ -98,6 +99,8 @@ export function PracticeSession({
   const link = useRef<PracticeLink | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const stage = useRef<HTMLDivElement>(null);
+  const banner = useRef<HTMLDivElement>(null);
+  const shownTag = useRef<string>(undefined);
   const recording = useRef(false);
   const frames = useRef<Float32Array[]>([]);
   const seconds = useRef(0);
@@ -140,6 +143,7 @@ export function PracticeSession({
   /** Counts down, then asks the server to start. */
   const begin = useCallback(() => {
     setUnavailable(null);
+    bringIntoView(stage.current);
     const tick = (left: number) => {
       if (left === 0) {
         setPhase({ name: "starting" });
@@ -257,6 +261,17 @@ export function PracticeSession({
     };
   }, [begin]);
 
+  // On most screens the camera and what comes of an attempt do not both fit, so each is shown in its turn.
+  useEffect(() => {
+    if (shownTag.current !== undefined && shownTag.current !== tag) bringIntoView(stage.current);
+    shownTag.current = tag;
+  }, [tag]);
+  // Not when the next attempt is about to start by itself: that outcome is drawn on the video.
+  const settled = phase.name === "result" && !phase.then ? phase.result : null;
+  useEffect(() => {
+    if (settled) bringIntoView(banner.current);
+  }, [settled]);
+
   const onFrame = useCallback((frame: Float32Array) => {
     setCameraRuns(true);
     if (recording.current) {
@@ -339,116 +354,122 @@ export function PracticeSession({
   );
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 short:grid short:grid-cols-[calc((100svh-7.5rem)*4/3)_minmax(0,1fr)] short:items-start">
       {MOCK_PRACTICE && (
-        <Callout tone="warning" title="Demo mode">
+        <Callout tone="warning" title="Demo mode" className="short:col-span-2">
           Demo mode: results are made up and nothing is saved.
         </Callout>
       )}
-      <div ref={stage}>
+      {/* The margins keep the sign's name above it and Record below it on screen as well. */}
+      <div
+        ref={stage}
+        className="mx-auto w-full max-w-[max(20rem,calc((100svh-14rem)*4/3))] scroll-my-28 lg:scroll-mt-4 short:max-w-none short:scroll-mt-24 short:scroll-mb-4"
+      >
         <CameraStage overlay={overlay}>
           <CameraTracker onFrame={onFrame} />
         </CameraStage>
       </div>
 
-      {status === "signed-out" ? (
-        <SignInPrompt role="alert" to="practise and keep your progress" />
-      ) : status === "other-user" ? (
-        <SomebodyElse />
-      ) : status === "closed" || status === "too-many" ? (
-        <ServerUnreachable
-          message={status === "too-many" ? TOO_MANY_TEXT : undefined}
-          onRetry={() => link.current?.retry()}
-        />
-      ) : (
-        <>
-          <div className="flex flex-col gap-3 rounded-card border border-line bg-surface p-3 shadow-card">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-              <Button
-                variant={running ? "secondary" : "primary"}
-                size="lg"
-                icon={running ? <IconClose size={20} /> : <IconRecord size={20} />}
-                onClick={recordOrStop}
-                disabled={!running && !canRecord}
-                className="sm:min-w-44"
-              >
-                {running ? "Stop" : phase.name === "result" ? "Try again" : "Record"}
-                <KeyHint onAccent={!running}>Space</KeyHint>
-              </Button>
-              <div className="flex min-h-10 flex-col justify-center gap-1">
-                <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm font-medium text-foreground">
-                  {status !== "open" && <span aria-hidden className="spinner size-4" />}
-                  {status === "connecting" ? "Connecting…" : status === "reconnecting" ? "Connection lost. Reconnecting…" : prompt}
-                </p>
-                <p role="status" className="text-sm text-muted">
-                  {noHand && "No hand in view yet. Hold it up where the camera can see it."}
-                  {!cameraRuns && status === "open" && "The first time, about 20 MB is downloaded to track your hands, body and face."}
+      <div className="flex min-w-0 flex-col gap-4">
+        {status === "signed-out" ? (
+          <SignInPrompt role="alert" to="practise and keep your progress" />
+        ) : status === "other-user" ? (
+          <SomebodyElse />
+        ) : status === "closed" || status === "too-many" ? (
+          <ServerUnreachable
+            message={status === "too-many" ? TOO_MANY_TEXT : undefined}
+            onRetry={() => link.current?.retry()}
+          />
+        ) : (
+          <>
+            <div className="flex flex-col gap-3 rounded-card border border-line bg-surface p-3 shadow-card">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4 short:flex-col short:items-stretch short:gap-3">
+                <Button
+                  variant={running ? "secondary" : "primary"}
+                  size="lg"
+                  icon={running ? <IconClose size={20} /> : <IconRecord size={20} />}
+                  onClick={recordOrStop}
+                  disabled={!running && !canRecord}
+                  className="sm:min-w-44"
+                >
+                  {running ? "Stop" : phase.name === "result" ? "Try again" : "Record"}
+                  <KeyHint onAccent={!running}>Space</KeyHint>
+                </Button>
+                <div className="flex min-h-10 flex-col justify-center gap-1">
+                  <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm font-medium text-foreground">
+                    {status !== "open" && <span aria-hidden className="spinner size-4" />}
+                    {status === "connecting" ? "Connecting…" : status === "reconnecting" ? "Connection lost. Reconnecting…" : prompt}
+                  </p>
+                  <p role="status" className="text-sm text-muted">
+                    {noHand && "No hand in view yet. Hold it up where the camera can see it."}
+                    {!cameraRuns && status === "open" && "The first time, about 20 MB is downloaded to track your hands, body and face."}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-2">
+                <Switch
+                  checked={keepGoing}
+                  onChange={(e) => {
+                    setKeepGoing(e.target.checked);
+                    if (!e.target.checked && running) stop();
+                  }}
+                  label="Keep going"
+                  description="After each result, the next attempt starts by itself"
+                />
+                <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted pointer-coarse:hidden">
+                  <Kbd>Space</Kbd>
+                  {characterKeys && (
+                    <>
+                      or <Kbd>R</Kbd>
+                    </>
+                  )}
+                  records
+                  {characterKeys && next && (
+                    <>
+                      · <Kbd>N</Kbd> next
+                    </>
+                  )}
+                  ·
+                  <TextLink
+                    native
+                    href={`#${SHORTCUT_SETTING}`}
+                    onClick={(e) => {
+                      // Not left in the address: after a reload the switch would take the focus, and Space with it.
+                      e.preventDefault();
+                      document.getElementById(SHORTCUT_SETTING)?.focus();
+                    }}
+                  >
+                    Shortcut settings
+                  </TextLink>
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-2">
-              <Switch
-                checked={keepGoing}
-                onChange={(e) => {
-                  setKeepGoing(e.target.checked);
-                  if (!e.target.checked && running) stop();
-                }}
-                label="Keep going"
-                description="After each result, the next attempt starts by itself"
-              />
-              <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted pointer-coarse:hidden">
-                <Kbd>Space</Kbd>
-                {characterKeys && (
-                  <>
-                    or <Kbd>R</Kbd>
-                  </>
-                )}
-                records
-                {characterKeys && next && (
-                  <>
-                    · <Kbd>N</Kbd> next
-                  </>
-                )}
-                ·
-                <TextLink
-                  native
-                  href={`#${SHORTCUT_SETTING}`}
-                  onClick={(e) => {
-                    // Not left in the address: after a reload the switch would take the focus, and Space with it.
-                    e.preventDefault();
-                    document.getElementById(SHORTCUT_SETTING)?.focus();
-                  }}
-                >
-                  Shortcut settings
-                </TextLink>
-              </p>
-            </div>
-          </div>
-          {unavailable && (
-            <Callout tone="warning" role="alert" actions={nextButton}>
-              {unavailable}
-            </Callout>
-          )}
-          {phase.name === "idle" && phase.error && (
-            <Callout tone="danger" role="alert">
-              {phase.error}
-            </Callout>
-          )}
-        </>
-      )}
+            {unavailable && (
+              <Callout tone="warning" role="alert" actions={nextButton}>
+                {unavailable}
+              </Callout>
+            )}
+            {phase.name === "idle" && phase.error && (
+              <Callout tone="danger" role="alert">
+                {phase.error}
+              </Callout>
+            )}
+          </>
+        )}
 
-      {phase.name === "result" && (
-        <ResultBanner result={phase.result} attempt={phase.attempt} gloss={sign.gloss}>
-          {nextButton}
-        </ResultBanner>
-      )}
-      {/* After a miss alone: after a pass what matters is the next sign, and it would only be one more button.
-          Not while the next attempt or sign is about to take its place. */}
-      {phase.name === "result" && !phase.result.passed && !phase.then && Boolean(phase.attempt?.frames.length) && (
-        <AttemptReplay attempt={phase.attempt!} sign={sign} />
-      )}
+        {phase.name === "result" && (
+          <ResultBanner ref={banner} result={phase.result} attempt={phase.attempt} gloss={sign.gloss}>
+            {nextButton}
+          </ResultBanner>
+        )}
+        {/* After a miss alone: after a pass what matters is the next sign, and it would only be one more button.
+            Not while the next attempt or sign is about to take its place. */}
+        {phase.name === "result" && !phase.result.passed && !phase.then && Boolean(phase.attempt?.frames.length) && (
+          <AttemptReplay attempt={phase.attempt!} sign={sign} />
+        )}
 
-      <ModelNote model={model} />
+        <ModelNote model={model} />
+      </div>
     </div>
   );
 }
@@ -504,11 +525,13 @@ const outcome = (result: PracticeResult) => (result.passed ? "Recognised" : "Not
 
 /** The outcome of one attempt: an icon and words as well as colour, and the score as a bar. */
 function ResultBanner({
+  ref,
   result,
   attempt,
   gloss,
   children,
 }: {
+  ref: Ref<HTMLDivElement>;
   result: PracticeResult;
   attempt?: Attempt;
   gloss: string;
@@ -517,9 +540,10 @@ function ResultBanner({
   const percent = Math.round(result.score * 100);
   return (
     <div
+      ref={ref}
       role="status"
       className={cn(
-        "flex flex-col gap-3 rounded-card border p-4 sm:p-5",
+        "flex scroll-my-4 flex-col gap-3 rounded-card border p-4 sm:p-5",
         result.passed ? "border-success-line bg-success-soft" : "border-warning-line bg-warning-soft",
       )}
     >
