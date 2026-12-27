@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import get_db
-from app.routes.deps import learnt_signs, read_take
+from app.routes.deps import TakeId, learnt_signs, read_take
 from app.services import training
 from app.services.training import TrainingError
 
@@ -75,13 +75,23 @@ async def save_sample(
     request: Request,
     label: str = Query(max_length=training.MAX_LABEL),
     fps: float = Query(gt=0, le=120),
+    take: TakeId | None = None,
     who: str = Depends(contributor),
     db: Session = Depends(get_db),
 ):
-    """Store one take. The body is the raw frames back to back, 1024 bytes each."""
+    """Store one take. The body is the raw frames back to back, 1024 bytes each.
+
+    With a `take` id this browser has sent before, the first take is the answer
+    and nothing is stored. Pages from before there were ids send none."""
     body = await read_take(request)
-    sample = await run_in_threadpool(_run, training.save_sample, db, label, fps, body, who)
+    sample = await run_in_threadpool(_run, training.save_sample, db, label, fps, body, who, take)
     return {"id": sample.id, "label": sample.label, "frames": sample.frame_count}
+
+
+@router.delete("/samples", status_code=204, dependencies=[Depends(require_access)])
+def discard_sample(take: TakeId, who: str = Depends(contributor), db: Session = Depends(get_db)):
+    """Make sure that this browser's take with this id is not kept, whether or not it ever arrived."""
+    training.discard_take(db, who, take)
 
 
 @router.delete("/samples/{sample_id}", status_code=204, dependencies=[Depends(require_access)])

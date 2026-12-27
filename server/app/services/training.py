@@ -13,7 +13,8 @@ import re
 from dataclasses import dataclass
 
 import numpy as np
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -164,8 +165,11 @@ def decode_frames(body: bytes) -> np.ndarray:
 
 
 def save_sample(
-    db: Session, label: str, fps: float, body: bytes, contributor: str
+    db: Session, label: str, fps: float, body: bytes, contributor: str, take: str | None = None
 ) -> TrainingSample:
+    """Store a take, or return the one this contributor has already sent with the same `take` id."""
+    if take and (sent := _find_take(db, contributor, take)):
+        return sent
     if not is_collectable(db, label):
         raise TrainingError(404, "Unknown sign. Add it to the list first.")
     frames = decode_frames(body)
@@ -175,10 +179,31 @@ def save_sample(
         frame_count=len(frames),
         fps=fps,
         contributor=contributor,
+        take=take,
     )
     db.add(sample)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        # The same take arrived twice at once, and the other one was first.
+        if take and (sent := _find_take(db, contributor, take)):
+            return sent
+        raise
     return sample
+
+
+def _find_take(db: Session, contributor: str, take: str) -> TrainingSample | None:
+    return db.scalar(
+        select(TrainingSample).where(TrainingSample.contributor == contributor, TrainingSample.take == take)
+    )
+
+
+def discard_take(db: Session, contributor: str, take: str) -> None:
+    db.execute(
+        delete(TrainingSample).where(TrainingSample.contributor == contributor, TrainingSample.take == take)
+    )
+    db.commit()
 
 
 def delete_sample(db: Session, sample_id: int, contributor: str) -> None:

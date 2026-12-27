@@ -140,6 +140,8 @@ class TrainingSample(Base):
     person can be grouped (and undone) without knowing who they are."""
 
     __tablename__ = "training_samples"
+    # A take sent again is found by its id. Takes without one do not clash: nulls all differ.
+    __table_args__ = (Index("ix_training_samples_contributor_take", "contributor", "take", unique=True),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     label: Mapped[str] = mapped_column(String(40), index=True)
@@ -147,4 +149,6 @@ class TrainingSample(Base):
     frame_count: Mapped[int] = mapped_column(Integer)
     fps: Mapped[float] = mapped_column(Float)
     contributor: Mapped[str] = mapped_column(String(32), index=True)
+    # The browser's own id for it (TakeId in app/routes/deps.py); null for takes from before there were any.
+    take: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)

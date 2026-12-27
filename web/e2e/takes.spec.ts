@@ -119,3 +119,67 @@ test("a take whose deletion was not confirmed can be deleted again, and those be
   expect(consoleErrors.filter((e) => !/ERR_FAILED|404 \(Not Found\)/.test(e))).toEqual([]);
   consoleErrors.length = 0;
 });
+
+const waiting = (page: Page) => page.getByRole("status").filter({ hasText: "The server did not confirm" });
+
+for (const { path, url, ofYours, stored } of [
+  {
+    path: "/record",
+    url: "**/api/clips?*",
+    ofYours: "for this sign",
+    stored: async (page: Page) => (await (await page.request.get("/api/clips/counts")).json()).D ?? 0,
+  },
+  {
+    path: "/train",
+    url: "**/api/training/samples?*",
+    ofYours: "from you",
+    stored: async (page: Page) => {
+      const signs = await page.request.get("/api/training/signs", { headers: { "X-Training-Code": "e2e" } });
+      return (await signs.json()).find((s: { label: string }) => s.label === "D").total;
+    },
+  },
+])
+  test(`${path}: a take whose answer was lost can be saved again without being kept twice, or discarded`, async ({ page, consoleErrors }) => {
+    const answers = { lost: true, arrives: true };
+    await page.route(url, async (route) => {
+      if (!answers.lost) return route.continue();
+      if (answers.arrives) await route.fetch();
+      await route.abort();
+    });
+    await page.goto(path);
+    await expect(target(page)).toContainText("D");
+    await button(page, "Record").click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("The take was not saved.");
+    expect(await stored(page)).toBe(1);
+    await button(page, "Save again").click(); // and the answer is lost again
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("The take was not saved.");
+    answers.lost = false;
+    await button(page, "Save again").click();
+    await expect(target(page)).toContainText(`1 of 25 ${ofYours}`);
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+    expect(await stored(page)).toBe(1);
+    await button(page, "Delete last take").click();
+    await expect(target(page)).toContainText(`0 of 25 ${ofYours}`);
+    expect(await stored(page)).toBe(0);
+
+    // Two wait: one that arrived and one that did not. Neither is there afterwards.
+    answers.lost = true;
+    for (const n of [1, 2]) {
+      answers.arrives = n === 1;
+      await button(page, "Record").click();
+      await expect(status(page, "Get the sign ready")).toBeVisible();
+      await expect(page.getByRole("main").getByRole("alert")).toContainText("The take was not saved.");
+    }
+    expect(await stored(page)).toBe(1);
+    await expect(waiting(page)).toContainText("2 takes are waiting");
+    await button(page, "Discard").click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("could not be discarded");
+    answers.lost = false;
+    await button(page, "Discard").click();
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(target(page)).toContainText(`0 of 25 ${ofYours}`);
+    expect(await stored(page)).toBe(0);
+    expect(consoleErrors.filter((e) => !/ERR_FAILED/.test(e))).toEqual([]);
+    consoleErrors.length = 0;
+  });

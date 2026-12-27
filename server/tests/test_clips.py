@@ -18,6 +18,9 @@ def clip_bytes(frames: int = 30, seed: int = 0) -> bytes:
     return rng.uniform(0.2, 0.8, (frames, FRAME_SIZE)).astype("<f4").tobytes()
 
 
+TAKE = "0123456789abcdef" * 2
+
+
 def post(client, body: bytes, label: str = "A", fps: float = 30):
     return client.post("/api/clips", params={"label": label, "fps": fps}, content=body)
 
@@ -104,3 +107,60 @@ def test_oversized_body_is_refused_without_reading_it_all(signed_in, clips_dir):
     response = signed_in.post("/api/clips", params={"label": "A", "fps": 30}, content=chunks())
     assert response.status_code == 413
     assert list(clips_dir.iterdir()) == []
+
+
+def send(client, take=TAKE, label="A", seed=1):
+    return client.post("/api/clips", params={"label": label, "fps": 30, "take": take}, content=clip_bytes(seed=seed))
+
+
+def test_a_clip_sent_twice_is_kept_once(signed_in, clips_dir):
+    first = send(signed_in)
+    kept = clips_dir / "A" / f"{first.json()['id']}.npz"
+    before = kept.read_bytes()
+    assert first.status_code == 201
+    # The same answer, whatever comes along with the id the second time.
+    for again in (send(signed_in), send(signed_in, label="B", seed=2)):
+        assert (again.status_code, again.json()) == (201, first.json())
+    assert list(clips_dir.glob("*/*")) == [kept]
+    assert kept.read_bytes() == before
+
+
+def test_a_clip_id_of_someone_else_reveals_and_changes_nothing(signed_in, user, db_factory, clips_dir):
+    mine = send(signed_in).json()["id"]
+    with db_factory() as db:
+        other = User(google_sub="sub-2", email="other@example.com")
+        db.add(other)
+        db.commit()
+    signed_in.post(f"/test/login/{other.id}")
+    theirs = send(signed_in, label="B", seed=2)
+    assert theirs.json() == {"id": f"u{other.id}_{TAKE}", "label": "B", "frames": 30}
+    assert signed_in.delete("/api/clips", params={"take": TAKE}).status_code == 204
+    assert [p.stem for p in clips_dir.glob("*/*.npz")] == [mine]
+    # Nor can it be told from an id nobody has.
+    assert signed_in.delete("/api/clips", params={"take": TAKE}).status_code == 204
+
+
+def test_a_clip_can_be_discarded_without_knowing_whether_it_arrived(signed_in, clips_dir):
+    send(signed_in)
+    for _ in range(2):
+        assert signed_in.delete("/api/clips", params={"take": TAKE}).status_code == 204
+        assert list(clips_dir.glob("*/*.npz")) == []
+
+
+@pytest.mark.parametrize("take", ["", "x", TAKE.upper(), TAKE + "0", "../" + TAKE[3:], "*" * 32])
+def test_strange_take_ids_are_refused(signed_in, clips_dir, take):
+    assert send(signed_in, take=take).status_code == 422
+    assert signed_in.delete("/api/clips", params={"take": take}).status_code == 422
+    assert signed_in.post("/api/training/samples", params={"label": "A", "fps": 30, "take": take},
+                          content=clip_bytes(), headers={"X-Contributor": "a" * 32}).status_code == 422
+
+
+def test_a_clip_that_fails_to_be_written_leaves_nothing(signed_in, clips_dir, monkeypatch):
+    def full(file, **_):
+        file.write(b"half")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(np, "savez_compressed", full)
+    with pytest.raises(OSError, match="disk full"):
+        send(signed_in)
+    assert list(clips_dir.glob("*/*")) == []

@@ -5,6 +5,7 @@ import { type ReactNode, useCallback, useState } from "react";
 import { CameraStage, type StageOverlay, StagePill } from "@/components/camera/CameraStage";
 import { CameraTracker } from "@/components/camera/Camera";
 import { CaptureControls, CaptureSign, type SignChipItem, SignChips } from "@/components/camera/CapturePanel";
+import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { Meter } from "@/components/ui/Meter";
@@ -182,6 +183,27 @@ export function TakeRecorder({
         {message && (
           <Callout tone={message.tone} role={message.tone === "danger" ? "alert" : "status"}>
             {message.text}
+          </Callout>
+        )}
+
+        {takes.unsaved > 0 && (
+          <Callout
+            tone="warning"
+            role="status"
+            title={takes.unsaved === 1 ? "A take is waiting" : `${takes.unsaved} takes are waiting`}
+            actions={
+              <>
+                <Button size="sm" variant="primary" onClick={takes.saveAgain} disabled={takes.settling || !waiting}>
+                  Save again
+                </Button>
+                <Button size="sm" onClick={takes.discard} disabled={takes.settling || !waiting}>
+                  Discard
+                </Button>
+              </>
+            }
+          >
+            The server did not confirm {takes.unsaved === 1 ? "it" : "them"}, but may have it all the same. Saving again
+            never keeps a take twice, and discarding removes it there too.
           </Callout>
         )}
 

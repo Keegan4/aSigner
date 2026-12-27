@@ -103,7 +103,7 @@ Never verified:
 Each task can be done independently unless it lists a dependency. Claim one on the noticeboard before starting so two people do not build the same thing.
 
 ### T1. Sample recorder: done
-`/record` page and `/api/clips` (`server/app/routes/clips.py`, `server/app/services/clips.py`). One `.npz` per clip under `server/data/clips/<label>/`: raw frames `(time, 256)`, `label`, an opaque `signer` id, `fps`. A "No sign" class (`_idle`) is recorded the same way. Clips are deleted with the account. `DEV_LOGIN=true` gives a localhost-only sign-in so clips can be recorded without Google OAuth.
+`/record` page and `/api/clips` (`server/app/routes/clips.py`, `server/app/services/clips.py`). One `.npz` per clip under `server/data/clips/<label>/`: raw frames `(time, 256)`, `label`, an opaque `signer` id, `fps`. A "No sign" class (`_idle`) is recorded the same way. Clips are deleted with the account. Each take is sent with an id made up in the browser (`take`), here and on `/train`, so a take whose answer was lost can be sent again and is kept once. `DEV_LOGIN=true` gives a localhost-only sign-in so clips can be recorded without Google OAuth.
 Verified with a live camera by the owner.
 `/record` and `/train` are one component (`TakeRecorder.tsx`, `useTakes.ts`; `web/src/lib/takes.ts` decides). The signs the installed model has not learnt come first, then those with the fewest takes. "Keep going" records take after take (about 6 s each), goes on at 25 to the sign that needs takes most, and stops when no hand is seen. The countdown is shared with practice (`COUNTDOWN_SECONDS`). This was run with a fake camera only.
 

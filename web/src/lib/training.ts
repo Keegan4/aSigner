@@ -7,7 +7,7 @@
  */
 
 import { request, RequestError, UPLOAD_TIMEOUT_MS } from "@/lib/request";
-import type { SavedTake } from "@/lib/takes";
+import { type NewTake, randomId, type SavedTake } from "@/lib/takes";
 
 export type TrainingSign = {
   label: string;
@@ -41,19 +41,13 @@ function write(key: string, value: string | null) {
   }
 }
 
-function randomToken(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 let sessionToken: string | null = null;
 
 /** This browser's contributor token, made on first use. */
 export function contributorToken(): string {
   sessionToken ??= read(TOKEN_KEY);
   if (!sessionToken) {
-    sessionToken = randomToken();
+    sessionToken = randomId();
     write(TOKEN_KEY, sessionToken);
   }
   return sessionToken;
@@ -93,8 +87,8 @@ export const addSign = (code: string, label: string, description: string) =>
 export const removeSign = (code: string, label: string) =>
   call<void>(code, `/signs/${encodeURIComponent(label)}`, { method: "DELETE" });
 
-export const saveTake = (code: string, label: string, fps: number, frames: Float32Array<ArrayBuffer>) =>
-  call<SavedTake>(code, `/samples?${new URLSearchParams({ label, fps: fps.toFixed(2) })}`, {
+export const saveTake = (code: string, { take, label, fps, frames }: NewTake) =>
+  call<SavedTake>(code, `/samples?${new URLSearchParams({ label, fps: fps.toFixed(2), take })}`, {
     method: "POST",
     headers: { "Content-Type": "application/octet-stream" },
     body: frames,
@@ -102,3 +96,7 @@ export const saveTake = (code: string, label: string, fps: number, frames: Float
 
 export const deleteTake = (code: string, id: SavedTake["id"]) =>
   call<void>(code, `/samples/${id}`, { method: "DELETE" });
+
+/** For a take of which nobody knows whether it was stored. */
+export const discardTake = (code: string, take: string) =>
+  call<void>(code, `/samples?${new URLSearchParams({ take })}`, { method: "DELETE" });

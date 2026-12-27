@@ -34,6 +34,21 @@ export type TakeSign = {
 
 export type SavedTake = { id: string | number; label: string };
 
+/** A take as it is sent. */
+export type NewTake = {
+  /** Its own from the start, so that it can be sent again without being kept twice. */
+  take: string;
+  label: string;
+  fps: number;
+  frames: Float32Array<ArrayBuffer>;
+};
+
+/** 32 random hexadecimal digits. Not crypto.randomUUID, which there is none of without HTTPS. */
+export function randomId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export const signName = (label: string) => (label === IDLE_LABEL ? "No sign" : label);
 
 /** The traced letters, and every word: only a single letter can be a held shape. */

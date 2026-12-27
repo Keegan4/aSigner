@@ -16,6 +16,7 @@ import { problem, RequestError } from "@/lib/request";
 import {
   addSign,
   deleteTake,
+  discardTake,
   listSigns,
   removeSign,
   saveAccessCode,
@@ -85,7 +86,8 @@ export function Trainer() {
 
   const store = useMemo<TakeStore>(
     () => ({
-      save: (label, fps, frames) => saveTake(code, label, fps, frames),
+      save: (take) => saveTake(code, take),
+      discard: ({ take }) => discardTake(code, take),
       remove: (take) => deleteTake(code, take.id),
       count: (label, by) =>
         setSigns((all) =>

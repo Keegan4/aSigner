@@ -1,10 +1,16 @@
-from fastapi import Depends, HTTPException, Request
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.models import User
 from app.recognition.features import TAKE_MAX_BYTES
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
+
+# Made up by the browser for each take it records, so that a take can be sent again when
+# no answer came: whoever sends one twice is given the first. It means nothing to anyone else.
+TakeId = Annotated[str, Query(pattern="^[0-9a-f]{32}$")]
 
 
 def current_user(request: Request, db: Session = Depends(get_db)) -> User:

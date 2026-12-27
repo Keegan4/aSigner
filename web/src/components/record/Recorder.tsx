@@ -44,10 +44,13 @@ export function Recorder() {
   const [selected, setSelected] = useState<string | null>(null);
   const store = useMemo<TakeStore>(
     () => ({
-      save: async (label, fps, body) => {
-        const query = new URLSearchParams({ label, fps: fps.toFixed(2) });
+      save: async ({ take, label, fps, frames: body }) => {
+        const query = new URLSearchParams({ label, fps: fps.toFixed(2), take });
         const headers = { "Content-Type": "application/octet-stream" };
         return (await ask(`?${query}`, { method: "POST", headers, body }, UPLOAD_TIMEOUT_MS)).json<SavedTake>();
+      },
+      discard: async ({ take }) => {
+        await ask(`?${new URLSearchParams({ take })}`, { method: "DELETE" });
       },
       remove: async (take) => {
         await ask(`/${take.label}/${take.id}`, { method: "DELETE" });

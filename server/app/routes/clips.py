@@ -17,8 +17,8 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.models import Sign, User
 from app.recognition.features import IDLE_LABEL, decode_take
-from app.routes.deps import current_user, read_take
-from app.services.clips import get_clips_dir, signer_id
+from app.routes.deps import TakeId, current_user, read_take
+from app.services.clips import find_clips, get_clips_dir, signer_id, write_clip
 
 router = APIRouter(prefix="/api/clips", tags=["clips"])
 
@@ -30,19 +30,26 @@ async def save_clip(
     request: Request,
     label: str = Query(max_length=80),
     fps: float = Query(gt=0, le=120),
+    take: TakeId | None = None,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
     clips_dir: Path = Depends(get_clips_dir),
 ):
-    """Store one clip. The body is the raw frames back to back, 1024 bytes each."""
+    """Store one clip. The body is the raw frames back to back, 1024 bytes each.
+
+    With a `take` id this user has sent before, the first clip is the answer and
+    nothing is stored. Pages from before there were ids send none."""
     body = await read_take(request)
-    return await run_in_threadpool(_store_clip, db, clips_dir, signer_id(user), label, fps, body)
+    return await run_in_threadpool(_store_clip, db, clips_dir, signer_id(user), label, fps, body, take)
 
 
 def _store_clip(
-    db: Session, clips_dir: Path, signer: str, label: str, fps: float, body: bytes
+    db: Session, clips_dir: Path, signer: str, label: str, fps: float, body: bytes, take: str | None
 ) -> dict:
     """The blocking part of save_clip: check the label, then compress and write the file."""
+    for path in find_clips(clips_dir, signer, take) if take else ():
+        with np.load(path) as clip:
+            return {"id": path.stem, "label": path.parent.name, "frames": len(clip["frames"])}
     known = label == IDLE_LABEL or (
         _SAFE.fullmatch(label) and db.scalar(select(Sign).where(Sign.gloss == label)) is not None
     )
@@ -52,12 +59,8 @@ def _store_clip(
         frames = decode_take(body)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    clip_id = f"{signer}_{uuid.uuid4().hex}"
-    folder = clips_dir / label
-    folder.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(
-        folder / f"{clip_id}.npz", frames=frames, label=label, signer=signer, fps=np.float32(fps)
-    )
+    clip_id = f"{signer}_{take or uuid.uuid4().hex}"
+    write_clip(clips_dir / label / f"{clip_id}.npz", frames, label, signer, fps)
     return {"id": clip_id, "label": label, "frames": len(frames)}
 
 
@@ -73,6 +76,15 @@ def clip_counts(user: User = Depends(current_user), clips_dir: Path = Depends(ge
         if folder.is_dir()
     }
     return {label: n for label, n in counts.items() if n}
+
+
+@router.delete("", status_code=204)
+def discard_clip(
+    take: TakeId, user: User = Depends(current_user), clips_dir: Path = Depends(get_clips_dir)
+):
+    """Make sure that the user's clip with this `take` id is not kept, whether or not it ever arrived."""
+    for path in find_clips(clips_dir, signer_id(user), take):
+        path.unlink(missing_ok=True)
 
 
 @router.delete("/{label}/{clip_id}", status_code=204)

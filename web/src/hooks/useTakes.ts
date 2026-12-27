@@ -9,7 +9,9 @@ import {
   COUNTDOWN_SECONDS,
   flaw,
   neediest,
+  type NewTake,
   pack,
+  randomId,
   type SavedTake,
   SIGN_PAUSE_MS,
   signName,
@@ -30,7 +32,10 @@ export type TakePhase =
 
 /** How a page keeps takes. */
 export type TakeStore = {
-  save: (label: string, fps: number, frames: Float32Array<ArrayBuffer>) => Promise<SavedTake>;
+  /** May be called again with the same take: it is kept once. */
+  save: (take: NewTake) => Promise<SavedTake>;
+  /** Makes sure that a take is not kept, whether or not it was ever stored. */
+  discard: (take: NewTake) => Promise<void>;
   remove: (take: SavedTake) => Promise<void>;
   /** Told once a take was saved or removed, to change the counts in `signs`. */
   count: (label: string, by: 1 | -1) => void;
@@ -64,6 +69,9 @@ export function useTakes({
   // All of them, since several may have gone wrong before anyone gets back to the keyboard.
   const [saved, setSaved] = useState<SavedTake[]>([]);
   const [removing, setRemoving] = useState(false);
+  /** Good takes that could not be saved, or whose answer was lost. They wait here for a decision. */
+  const [unsaved, setUnsaved] = useState<NewTake[]>([]);
+  const [settling, setSettling] = useState(false);
 
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const runningRef = useRef(false);
@@ -82,6 +90,13 @@ export function useTakes({
     setRunning(on);
   }, []);
 
+  const keep = useCallback(async (take: NewTake) => {
+    const { store } = latest.current;
+    const kept = await store.save(take);
+    setSaved((all) => [...all, kept]);
+    store.count(kept.label, 1);
+  }, []);
+
   const begin = useCallback(() => {
     const mine = (turn.current += 1);
     const stop = (text: string | null, tone: "danger" | "success" = "danger") => {
@@ -98,11 +113,11 @@ export function useTakes({
       const takes = (latest.current.signs.find((s) => s.label === label)?.takes ?? 0) + 1;
       if (!wrong) {
         setPhase({ name: "saving" });
+        const take = { take: randomId(), label, fps: frames.length / seconds, frames: pack(frames) };
         try {
-          const take = await latest.current.store.save(label, frames.length / seconds, pack(frames));
-          setSaved((all) => [...all, take]);
-          latest.current.store.count(label, 1);
+          await keep(take);
         } catch (error) {
+          setUnsaved((all) => [...all, take]);
           return stop(`The take was not saved. ${problem(error)}`);
         }
       }
@@ -150,7 +165,7 @@ export function useTakes({
 
     setMessage(null);
     start();
-  }, [label, setPhase, setRun]);
+  }, [keep, label, setPhase, setRun]);
 
   // A new sign drops the take under way; a run carries on with it.
   useEffect(() => {
@@ -206,6 +221,22 @@ export function useTakes({
     }
   }
 
+  /** Does `one` for each take that waits, oldest first, up to the first that fails. */
+  async function settle(one: (take: NewTake) => Promise<void>, failed: string) {
+    setSettling(true);
+    setMessage(null);
+    try {
+      for (const take of unsaved) {
+        await one(take);
+        setUnsaved((all) => all.filter((t) => t !== take));
+      }
+    } catch (error) {
+      setMessage({ tone: "danger", text: `${failed} ${problem(error)}` });
+    } finally {
+      setSettling(false);
+    }
+  }
+
   return {
     phase,
     /** A hands-free run is under way, also while it waits for the next take. */
@@ -215,6 +246,10 @@ export function useTakes({
     record,
     stop,
     undo,
+    unsaved: unsaved.length,
+    settling,
+    saveAgain: () => settle(keep, "The take was not saved."),
+    discard: () => settle(store.discard, "The take could not be discarded, and may have been saved."),
     canUndo: saved.length > 0 && !removing && phase.name !== "saving",
   };
 }
