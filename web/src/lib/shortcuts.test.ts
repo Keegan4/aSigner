@@ -24,8 +24,13 @@ describe("shortcutFor", () => {
     expect(press("n", { target: inside(null) })).toBe("n");
   });
 
-  it.each(["input", "textarea", "select", "button"])("leaves keys aimed at a %s alone", (tag) => {
-    expect(press(" ", { target: inside(tag) })).toBeNull();
+  it.each(["input:not([type=checkbox])", "textarea", "select"])("leaves every key aimed at a %s alone", (tag) => {
+    expect([" ", "Enter", "n", "1"].map((key) => press(key, { target: inside(tag) }))).toEqual([null, null, null, null]);
+  });
+
+  it.each(["button", "summary", "input[type=checkbox]"])("leaves only Space and Enter to a %s", (tag) => {
+    expect([" ", "Enter"].map((key) => press(key, { target: inside(tag) }))).toEqual([null, null]);
+    expect(["n", "R", "1", "Escape"].map((key) => press(key, { target: inside(tag) }))).toEqual(["n", "r", "1", "escape"]);
   });
 
   it("leaves Enter to a link, which has no use for other keys", () => {
