@@ -7,6 +7,7 @@ from sqlalchemy import insert, select
 
 from app.main import app
 from app.models import Attempt, Progress, Sign, TrainingSample, Translation, User
+from app.recognition.features import TAKE_MAX_BYTES
 from app.routes import clips as clips_route
 from app.services import account
 from app.services.clips import get_clips_dir
@@ -109,6 +110,10 @@ def test_a_page_downloads_only_the_data_of_the_user_it_names(signed_in, user, ot
         assert refused.status_code == 409
         assert "content-disposition" not in refused.headers
     assert signed_in.get("/api/me/export", headers={"X-User-Id": str(user.id)}).status_code == 409
+
+
+def test_a_download_does_not_hold_a_long_body(signed_in):
+    assert signed_in.post("/api/me/export", content=b"x" * (TAKE_MAX_BYTES + 1)).status_code == 413
 
 
 def test_the_download_of_a_new_account_is_whole(signed_in, clips_dir):

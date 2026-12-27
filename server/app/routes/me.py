@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.db import get_db, get_session_factory
 from app.models import User, now
-from app.routes.deps import current_user, session_user_id
+from app.routes.deps import current_user, read_take, session_user_id
 from app.services.account import count_rows, export
 from app.services.clips import count_clips, delete_clips_for, get_clips_dir, signer_id
 
@@ -60,7 +60,8 @@ async def download_for(
     """The same, only for the user named in the body: `user=<id>`, as a form sends it.
 
     A page can send no X-User-Id with what the browser is to save by itself."""
-    if await request.body() != f"user={user.id}".encode():
+    # Not a take, but read like one: never more of it than is allowed there.
+    if await read_take(request) != f"user={user.id}".encode():
         raise HTTPException(409, "Somebody else has signed in")
     return await run_in_threadpool(download, user, sessions, clips_dir)
 
