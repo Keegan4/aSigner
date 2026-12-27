@@ -110,3 +110,11 @@ def test_a_flood_of_frames_lets_other_clients_in():
         return turns
 
     assert asyncio.run(flood()) >= 99
+
+
+def test_a_process_uses_no_more_than_two_threads_unless_told(monkeypatch):
+    for cores, threads in [(1, 1), (2, 2), (16, 2)]:
+        monkeypatch.setattr(inference.os, "cpu_count", lambda: cores)
+        inference._executor.cache_clear()
+        assert inference._executor()._max_workers == threads
+    inference._executor.cache_clear()

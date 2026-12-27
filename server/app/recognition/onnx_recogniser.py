@@ -25,7 +25,7 @@ INFO_KEY = "asigner.info"  # optional JSON object: how much data the model was t
 class OnnxRecogniser:
     def __init__(self, model_path: Path):
         # InferenceSession.run may be called from several threads at once. The server
-        # does, one per core, so each call stays on its own thread: letting every call
+        # does, so each call stays on its own thread: letting every call
         # spread over all the cores makes them fight for them (a third fewer
         # predictions a second with four callers on four cores).
         options = ort.SessionOptions()

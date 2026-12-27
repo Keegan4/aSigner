@@ -29,8 +29,8 @@ class Settings(BaseSettings):
     clips_dir: str = "data/clips"
     # Written by ml/train.py; labels and pass score are inside the file.
     model_path: str = "models/signs.onnx"
-    # Model predictions run at once (app/services/inference.py); 0 means one per CPU core.
-    # Set it when a container is given fewer cores than the machine has.
+    # Model predictions each server process runs at once (app/services/inference.py); 0 means
+    # two, or one on a single core. More make everything else wait (docs/capacity.md).
     inference_threads: int = Field(default=0, ge=0)
     # Sockets one user may have open at once in this process (app/ws/session.py). Each open
     # tab uses one, and a connection that broke can linger for 40 seconds beside its successor.
