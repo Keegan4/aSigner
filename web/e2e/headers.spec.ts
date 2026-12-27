@@ -1,6 +1,9 @@
+import { utimes } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 
+import { version } from "../node_modules/@mediapipe/tasks-vision/package.json";
 import { WEB } from "./ports";
 import { expect, test } from "./test";
 
@@ -35,6 +38,22 @@ test("they leave the camera and the hand tracker's files usable", async ({ page 
     };
   });
   expect(allowed).toEqual({ camera: true, microphone: false, script: true, wasm: true });
+});
+
+test("the hand tracker's files are fetched again after an upgrade, but not after each deployment", async ({ request }) => {
+  const name = "vision_wasm_internal.js";
+  const path = `/mediapipe/wasm/${name}`;
+  const { etag, "last-modified": date, "cache-control": caching } = (await request.get(path)).headers();
+  expect(caching).toBe("public, max-age=0"); // asked about each time
+
+  // Building again copies the files, which gives them a new date.
+  const later = new Date(Date.now() + 60_000);
+  await utimes(join(__dirname, "../public/mediapipe/wasm", name), later, later);
+  const ask = async (etag: string) =>
+    (await request.get(path, { headers: { "If-None-Match": etag, "If-Modified-Since": date } })).status();
+  expect(await ask(etag)).toBe(304);
+  expect(etag).toContain(version);
+  expect(await ask(etag.replace(version, "0.0.1"))).toBe(200);
 });
 
 test("another site cannot show the app in a frame", async ({ page, consoleErrors }) => {
