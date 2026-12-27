@@ -28,7 +28,7 @@ Working and tested (server and training tests, web unit tests (`npm test`, Vites
 - Practice scoring (T3): `/ws/practice`, spaced repetition, `GET /api/progress`. Scoring runs against the `Recogniser` interface in `server/app/recognition/recogniser.py`; no model is installed, so the live socket answers `no_model` until T2 delivers one.
 - Lesson, practice, quiz and progress screens (T4). Driven in headless Chromium with a fake camera and a fake model: an attempt was scored, stored and shown on the progress page.
 - Review: `/review` goes through every due sign in one session. The queue is fixed when it loads, because a missed sign stays due. Practice also has keyboard shortcuts and a "Keep going" switch that starts the next attempt by itself.
-- The practice and translate sockets reconnect by themselves (`web/src/lib/reconnect.ts`): growing, partly random waits for about a minute, then a button. They do not when signed out or when the server closed on purpose, so a server error that is final must close normally (1000).
+- The practice and translate sockets reconnect by themselves (`web/src/lib/reconnect.ts`): growing, partly random waits for about a minute, then a button. They do not when signed out or when the server closed on purpose, so a server error that is final must close normally (1000). Code 4429 means the user has too many sockets open; the page says so.
 - Translator groundwork (T5): `server/app/services/sentence.py` asks Ollama for a sentence and falls back to the glosses; `POST /api/translations` stores one; `/translations` lists them with delete and browser speech. Tested against a fake Ollama only.
 - Live translator (T5): `server/app/services/segmentation.py` segments a frame stream into glosses, `/ws/translate` stores each finished sentence, `/translate` shows it. Tested with a fake model only; the page was loaded in headless Chromium but no sign was ever recognised in a browser.
 - Model honesty: practice and translate show what the loaded model was trained on, with a caution when that is one signer, few held-out clips or untested signs (`server/app/services/model_info.py`). A model file that will not load (for example one exported before the feature layout changed) gives a "needs retraining" message instead of a dead socket.
@@ -52,7 +52,7 @@ Never verified:
 | `server/app/recognition/` | Frame decode and normalise (`features.py`), the model interface (`recogniser.py`), the ONNX loader (`onnx_recogniser.py`). Imports nothing but numpy and onnxruntime, because `ml/` imports it too |
 | `server/app/services/` | Logic with no HTTP in it: scoring and review schedule (`practice.py`), segmentation for the translator (`segmentation.py`), the Ollama sentence layer (`sentence.py`), clip storage (`clips.py`), saving translations (`translations.py`), the threads the model runs on (`inference.py`) |
 | `server/app/routes/` | REST endpoints, one module per resource, including Google OAuth (`auth.py`) and the signed-in user dependency (`deps.py`) |
-| `server/app/ws/` | WebSocket endpoints, one module per socket (message formats in their docstrings); `session.py` has `authorise` |
+| `server/app/ws/` | WebSocket endpoints, one module per socket (message formats in their docstrings); `session.py` has `socket_user`, the signed-in user of a socket and the limit on how many each may open; `inbox.py` notes when live frames arrived |
 | `server/seed/lessons.yaml` | Lesson content |
 | `server/tests/` | pytest; `conftest.py` has the signed-in client fixture |
 | `ml/` | Training: `data.py` (loading, augmentation), `train.py` (model, evaluation, export), `pull_samples.py` (takes from the training page's database into clip files) |
@@ -68,6 +68,7 @@ Never verified:
 - A new REST resource: a module in `server/app/routes/` with its own `router`, added to the list in `routes/__init__.py`. A new socket: the same in `server/app/ws/`.
 - Routes and sockets stay thin. Anything worth testing without HTTP goes in `server/app/services/`. Services do not import from `routes/` or `ws/`.
 - Database work in a socket or an `async` route goes in a thread (`run_in_threadpool`). Sockets take `get_session_factory`, not `get_db`, and open a session per piece of work, so nobody holds a connection while signing or while a sentence is being made (`server/tests/test_connections.py`).
+- A new socket takes its user from `Depends(socket_user)` and returns when that is None.
 - Model predictions in a socket go through `run_inference` (`services/inference.py`), not the shared threadpool.
 - Anything the model or training needs goes in `server/app/recognition/` and must not import FastAPI, settings or the database at module level.
 - A new screen: a page in `web/src/app/` and a component in its feature folder under `web/src/components/`. Server imports are absolute (`from app.services.practice import ...`); web imports use the `@/` alias.
@@ -82,6 +83,8 @@ Never verified:
 - **Python.** The server was developed on 3.14. PyTorch and MediaPipe's Python package may not support 3.14; check before starting `ml/` and use 3.12 or 3.13 there if needed.
 - **Route types are generated.** `npx tsc --noEmit` fails on `LayoutProps` in a fresh checkout until `npx next typegen` (or a build) has run.
 - **Dynamic routes need Suspense.** `cacheComponents` is on, so a page that reads `useParams`/`useSearchParams` must sit inside `<Suspense>` or the build fails.
+- **Limits are per process.** `MAX_SOCKETS_PER_USER`, `INFERENCE_THREADS` and the database pool are counted by each server process on its own, so two processes allow twice as much.
+- **Hand model and private windows.** Chromium keeps no file above about 6 MB in the memory cache of a private window (or a Playwright context), so the 7.6 MB hand model is fetched again on every visit there. A normal profile keeps it; this is not a bug.
 - **WebSocket message size.** The Dockerfile caps messages at 4096 bytes (`--ws-max-size`); a frame is at most 1032. Raise it there if a message ever grows.
 - **Tests on Postgres.** Set `TEST_DATABASE_URL` to an empty database; every table in it is dropped for each test.
 - **Web unit tests.** `npm test` runs Vitest on `src/**/*.test.ts`, in Node with no browser. Keep them to code without React or DOM APIs, or add a DOM environment first.
