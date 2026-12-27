@@ -132,3 +132,26 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run e2e
+
+  # The images as docker-compose.yml builds and runs them, apart from Ollama,
+  # which nothing waits for.
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp .env.example .env
+      # Waits for the health check: migrated, seeded and able to reach the database.
+      - run: docker compose up --detach --build --wait --wait-timeout 180 postgres server web
+      - name: Pages, files and the API are served
+        run: |
+          get() { curl -sSf --retry 10 --retry-connrefused --max-time 10 "http://localhost:3000$1"; }
+          get /lessons/alphabet > /dev/null
+          get /mediapipe/wasm/vision_wasm_internal.wasm > /dev/null
+          get /api/ready | tee /dev/stderr | jq -e '.database and .model'
+          get /api/lessons | jq -e 'length > 0'
+      - name: The web server does not run as root
+        run: test "$(docker compose exec -T web id -u)" != 0
+      - name: What the containers said
+        if: failure()
+        run: docker compose logs postgres server web
