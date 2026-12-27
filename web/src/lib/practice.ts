@@ -22,7 +22,7 @@ export type PracticeEvent =
   | { type: "error"; code: string; message: string }
   /** Dropped, and trying again by itself. Whatever attempt was under way is lost. */
   | { type: "reconnecting" }
-  | { type: "closed"; signedOut: boolean };
+  | { type: "closed"; signedOut: boolean; tooMany?: true };
 
 export type PracticeLink = {
   start(signId: number): void;
@@ -47,6 +47,7 @@ function openSocket(onEvent: (event: PracticeEvent) => void): PracticeLink {
   const socket = openReconnecting(`${WS_URL}/ws/practice`, {
     state: (state) => {
       if (state === "open" || state === "reconnecting") onEvent({ type: state });
+      else if (state === "too-many") onEvent({ type: "closed", signedOut: false, tooMany: true });
       else onEvent({ type: "closed", signedOut: state === "signed-out" });
     },
     message: (data) => onEvent(JSON.parse(data)),

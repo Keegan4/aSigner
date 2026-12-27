@@ -13,7 +13,7 @@ from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services.inference import run_inference
 from app.services.model_info import describe
 from app.services.practice import MAX_FRAMES, MIN_FRAMES, last_window, score_clip, store_attempt
-from app.ws.session import authorise
+from app.ws.session import socket_user
 
 router = APIRouter()
 
@@ -33,6 +33,7 @@ async def practice(
     ws: WebSocket,
     sessions: sessionmaker[Session] = Depends(get_session_factory),
     recogniser: Recogniser | None = Depends(get_recogniser),
+    user_id: int | None = Depends(socket_user),
 ):
     """Score attempts at a named sign.
 
@@ -45,7 +46,6 @@ async def practice(
     An attempt is the last WINDOW_SECONDS of frames before "score": the length
     the model is trained on. The practice screen sends exactly that much.
     """
-    user_id = await authorise(ws)
     if user_id is None:
         return
 

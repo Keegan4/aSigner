@@ -18,7 +18,7 @@ from app.services.sentence import make_sentence
 from app.services.translations import save_translation
 from app.ws.inbox import Inbox
 from app.ws.practice import BAD_MODEL
-from app.ws.session import authorise
+from app.ws.session import socket_user
 
 router = APIRouter()
 
@@ -66,6 +66,7 @@ async def translate(
     ws: WebSocket,
     sessions: sessionmaker[Session] = Depends(get_session_factory),
     recogniser: Recogniser | None = Depends(get_recogniser),
+    user_id: int | None = Depends(socket_user),
 ):
     """Translate continuous signing.
 
@@ -78,7 +79,6 @@ async def translate(
     "window", "label", "top": [[gloss, probability], ...]}, as on
     /ws/translate-video but without a time.
     """
-    user_id = await authorise(ws)
     if user_id is None or not await has_model(ws, recogniser):
         return
 
@@ -133,6 +133,7 @@ async def translate_video(
     save: bool = False,
     sessions: sessionmaker[Session] = Depends(get_session_factory),
     recogniser: Recogniser | None = Depends(get_recogniser),
+    user_id: int | None = Depends(socket_user),
 ):
     """Translate a recorded video, frame by frame. A debugging aid for the model.
 
@@ -149,7 +150,6 @@ async def translate_video(
     end of the video; the sentence in progress is finished and {"type": "done"}
     follows. Sentences are stored in the user's history only with ?save=true.
     """
-    user_id = await authorise(ws)
     if user_id is None or not await has_model(ws, recogniser):
         return
 

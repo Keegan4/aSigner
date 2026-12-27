@@ -10,9 +10,10 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 import { Shell } from "@/components/ui/Shell";
 import { Stat, StatGrid } from "@/components/ui/Stat";
 import { WS_URL } from "@/lib/api";
+import { TOO_MANY } from "@/lib/reconnect";
 import { FACE, FRAME_SIZE, LEFT_HAND, POSE, RIGHT_HAND } from "@/lib/tracking/features";
 
-type Link_ = "connecting" | "open" | "signed-out" | "closed";
+type Link_ = "connecting" | "open" | "signed-out" | "too-many" | "closed";
 
 const present = (frame: Float32Array, start: number, length: number) =>
   frame.subarray(start, start + length).some((v) => v !== 0);
@@ -30,7 +31,7 @@ export function TrackingCheck() {
     ws.binaryType = "arraybuffer";
     ws.onopen = () => setLink("open");
     ws.onmessage = (e) => setAcked(JSON.parse(e.data).frames);
-    ws.onclose = (e) => setLink(e.code === 4401 ? "signed-out" : "closed");
+    ws.onclose = (e) => setLink(e.code === 4401 ? "signed-out" : e.code === TOO_MANY ? "too-many" : "closed");
     socket.current = ws;
     return () => ws.close();
   }, []);
@@ -61,9 +62,10 @@ export function TrackingCheck() {
     connecting: "Connecting…",
     open: `Connected, ${acked} frames received`,
     "signed-out": "Sign in to send frames to the server",
+    "too-many": "Not connected: aSigner is open in too many tabs",
     closed: "Not connected",
   }[link];
-  const linkTone = { connecting: "warning", open: "success", "signed-out": "danger", closed: "danger" } as const;
+  const linkTone = { connecting: "warning", open: "success", "signed-out": "danger", "too-many": "danger", closed: "danger" } as const;
 
   return (
     <Shell

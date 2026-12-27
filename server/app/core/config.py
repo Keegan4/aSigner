@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # Model predictions run at once (app/services/inference.py); 0 means one per CPU core.
     # Set it when a container is given fewer cores than the machine has.
     inference_threads: int = Field(default=0, ge=0)
+    # Sockets one user may have open at once in this process (app/ws/session.py). Each open
+    # tab uses one, and a connection that broke can linger for 40 seconds beside its successor.
+    max_sockets_per_user: int = Field(default=10, ge=1)
     # Local development only: enables /api/auth/dev-login. Refused unless FRONTEND_URL is localhost.
     dev_login: bool = False
     # The training page (/train) takes takes from anyone with this code. It may be

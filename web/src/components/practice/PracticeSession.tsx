@@ -25,6 +25,7 @@ import {
 } from "@/lib/practice";
 import { cn } from "@/lib/cn";
 import { handsFreeStep, MAX_MISSES, RESULT_PAUSE_MS } from "@/lib/handsFree";
+import { TOO_MANY_TEXT } from "@/lib/reconnect";
 import { hasHand, watchHand } from "@/lib/handWatch";
 
 const COUNTDOWN = 3;
@@ -32,7 +33,7 @@ const COUNTDOWN = 3;
 // Trainer.tsx), so practice clips look like the clips the model was trained on.
 const RECORD_MS = CLIP_SECONDS * 1000;
 
-type Link_ = "connecting" | "open" | "reconnecting" | "signed-out" | "closed";
+type Link_ = "connecting" | "open" | "reconnecting" | "signed-out" | "too-many" | "closed";
 type Phase =
   | { name: "idle"; error?: string }
   | { name: "countdown"; left: number }
@@ -139,7 +140,15 @@ export function PracticeSession({
           break;
         case "reconnecting":
         case "closed":
-          setStatus(event.type === "reconnecting" ? "reconnecting" : event.signedOut ? "signed-out" : "closed");
+          setStatus(
+            event.type === "reconnecting"
+              ? "reconnecting"
+              : event.signedOut
+                ? "signed-out"
+                : event.tooMany
+                  ? "too-many"
+                  : "closed",
+          );
           abandon("The connection dropped during that attempt. Try it again.");
           break;
         case "ready":
@@ -298,8 +307,12 @@ export function PracticeSession({
 
       {status === "signed-out" ? (
         <SignInPrompt role="alert" to="practise and keep your progress" />
-      ) : status === "closed" ? (
-        <ServerUnreachable reason="lost" onRetry={() => link.current?.retry()} />
+      ) : status === "closed" || status === "too-many" ? (
+        <ServerUnreachable
+          reason="lost"
+          message={status === "too-many" ? TOO_MANY_TEXT : undefined}
+          onRetry={() => link.current?.retry()}
+        />
       ) : (
         <>
           <div className="flex flex-col gap-3 rounded-card border border-line bg-surface p-3 shadow-card">

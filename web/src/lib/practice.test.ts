@@ -78,6 +78,11 @@ describe("practice socket", () => {
     openPractice((e) => events.push(e));
     FakeSocket.last.onclose?.({ code: 4401 });
     expect(events).toEqual([{ type: "closed", signedOut: true }]);
+
+    events.length = 0;
+    openPractice((e) => events.push(e));
+    FakeSocket.last.onclose?.({ code: 4429 });
+    expect(events).toEqual([{ type: "closed", signedOut: false, tooMany: true }]);
   });
 
   it("reconnects after a drop and reports when it has given up", async () => {

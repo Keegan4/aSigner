@@ -132,6 +132,7 @@ describe("openReconnecting", () => {
   it.each([
     [4401, "signed-out"],
     [4403, "closed"],
+    [4429, "too-many"],
     [1000, "closed"], // how the server closes after no_model and bad_model
   ])("does not come back after code %i", (code, state) => {
     const { states } = open();

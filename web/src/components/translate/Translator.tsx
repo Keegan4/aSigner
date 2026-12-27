@@ -25,9 +25,9 @@ import { ServerUnreachable, SignInPrompt } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type ModelInfo, type Translation, WS_URL } from "@/lib/api";
-import { openReconnecting, type ReconnectingSocket } from "@/lib/reconnect";
+import { openReconnecting, type ReconnectingSocket, TOO_MANY_TEXT } from "@/lib/reconnect";
 
-type Link_ = "connecting" | "open" | "reconnecting" | "signed-out" | "closed";
+type Link_ = "connecting" | "open" | "reconnecting" | "signed-out" | "too-many" | "closed";
 
 /** Messages of the server's /ws/translate endpoint (server/app/ws/translate.py). */
 type Message =
@@ -127,6 +127,7 @@ export function Translator() {
     open: { tone: "success", text: "Connected" },
     reconnecting: { tone: "warning", text: "Reconnecting…" },
     "signed-out": { tone: "danger", text: "Signed out" },
+    "too-many": { tone: "danger", text: "Not connected" },
     closed: { tone: "danger", text: "Not connected" },
   } as const;
   const linkState = connection[link];
@@ -178,8 +179,12 @@ export function Translator() {
             <SignInPrompt role="alert" to="translate" />
           ) : (
             <>
-              {link === "closed" && (
-                <ServerUnreachable reason="lost" onRetry={() => socket.current?.retry()} />
+              {(link === "closed" || link === "too-many") && (
+                <ServerUnreachable
+                  reason="lost"
+                  message={link === "too-many" ? TOO_MANY_TEXT : undefined}
+                  onRetry={() => socket.current?.retry()}
+                />
               )}
               <Card as="section" aria-labelledby="signs-so-far" className="flex flex-col gap-4">
                 <SectionHeading id="signs-so-far" variant="eyebrow">

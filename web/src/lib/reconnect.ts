@@ -13,9 +13,14 @@ const STABLE_MS = 5000;
 /**
  * Close codes after which trying again cannot help: the server ended the
  * conversation on purpose (1000, for example when it has no usable model),
- * refused a message as too big (1009), or refused who is asking (4401, 4403).
+ * refused a message as too big (1009), or refused who is asking (4401, 4403,
+ * and TOO_MANY for someone with too many sockets open).
  */
-const FINAL_CODES = new Set([1000, 1009, 4401, 4403]);
+export const TOO_MANY = 4429;
+const FINAL_CODES = new Set([1000, 1009, 4401, 4403, TOO_MANY]);
+
+export const TOO_MANY_TEXT =
+  "aSigner is open in too many tabs. Close some that are practising or translating, then try again.";
 
 /**
  * How long to wait before try number `tried` (from 0). It doubles up to a limit,
@@ -33,6 +38,8 @@ export type ConnectionState =
   /** Dropped; the next try is on its way. */
   | "reconnecting"
   | "signed-out"
+  /** This user has too many sockets open. `retry` helps once one is closed. */
+  | "too-many"
   /** Gave up, or the server ended it. `retry` starts again. */
   | "closed";
 
@@ -67,6 +74,7 @@ export function openReconnecting(
       ws = null;
       if (openedAt !== null && Date.now() - openedAt >= STABLE_MS) tried = 0;
       if (e.code === 4401) on.state("signed-out");
+      else if (e.code === TOO_MANY) on.state("too-many");
       else if (FINAL_CODES.has(e.code) || tried >= MAX_TRIES) on.state("closed");
       else {
         timer = setTimeout(connect, retryDelay(tried++));

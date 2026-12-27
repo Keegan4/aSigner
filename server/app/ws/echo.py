@@ -1,14 +1,14 @@
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 
-from app.ws.session import authorise
+from app.ws.session import socket_user
 
 router = APIRouter()
 
 
 @router.websocket("/ws/echo")
-async def echo(ws: WebSocket):
+async def echo(ws: WebSocket, user_id: int | None = Depends(socket_user)):
     """Plumbing check: counts landmark frames and reports their size."""
-    if await authorise(ws) is None:
+    if user_id is None:
         return
     frames = 0
     try:

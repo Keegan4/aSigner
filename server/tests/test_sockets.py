@@ -1,0 +1,120 @@
+"""One person cannot crowd out the others."""
+import json
+import threading
+import time
+
+import pytest
+from starlette.websockets import WebSocketDisconnect
+
+from app.core.config import get_settings
+from app.main import app
+from app.models import User
+from app.recognition.recogniser import get_recogniser
+from app.ws import session
+from tests import test_practice, test_translate
+from tests.test_practice import ORIGIN, recorded_frame, sign_id
+
+SOCKETS = ["/ws/echo", "/ws/practice", "/ws/translate", "/ws/translate-video"]
+
+
+@pytest.fixture(autouse=True)
+def two_each(monkeypatch):
+    monkeypatch.setattr(get_settings(), "max_sockets_per_user", 2)
+    yield
+    assert not session._open  # every socket gave its place back
+
+
+def refused(client, path) -> int:
+    with client.websocket_connect(path, headers=ORIGIN) as ws:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_json()
+    return closed.value.code
+
+
+@pytest.mark.parametrize("path", SOCKETS)
+def test_a_socket_too_many_is_refused_until_another_closes(signed_in, path):
+    app.dependency_overrides[get_recogniser] = lambda: test_translate.FakeRecogniser()
+    with signed_in.websocket_connect("/ws/echo", headers=ORIGIN):
+        with signed_in.websocket_connect("/ws/practice", headers=ORIGIN):
+            assert refused(signed_in, path) == session.TOO_MANY_SOCKETS
+            assert refused(signed_in, path) == session.TOO_MANY_SOCKETS  # a refusal takes no place
+        with signed_in.websocket_connect("/ws/echo", headers=ORIGIN) as ws:
+            ws.send_bytes(b"1234")
+            assert ws.receive_json() == {"frames": 1, "bytes": 4}
+
+
+def test_other_users_and_strangers_do_not_count(signed_in, db_factory):
+    with db_factory() as db:
+        other = User(google_sub="sub-2", email="other@example.com")
+        db.add(other)
+        db.commit()
+    with signed_in.websocket_connect("/ws/echo", headers=ORIGIN):
+        with signed_in.websocket_connect("/ws/echo", headers=ORIGIN):
+            assert signed_in.post(f"/test/login/{other.id}").status_code == 200
+            with signed_in.websocket_connect("/ws/echo", headers=ORIGIN) as ws:
+                ws.send_bytes(b"1234")
+                assert ws.receive_json()["frames"] == 1
+            signed_in.post("/api/auth/logout")
+            for _ in range(3):
+                assert refused(signed_in, "/ws/echo") == 4401
+
+
+def test_a_place_is_given_back_when_the_handler_fails(signed_in, db_factory):
+    class Broken(test_practice.FakeRecogniser):
+        def predict(self, frames):
+            raise ValueError("model")
+
+    app.dependency_overrides[get_recogniser] = lambda: Broken()
+    with pytest.raises(ValueError, match="model"):
+        with signed_in.websocket_connect("/ws/practice", headers=ORIGIN) as ws:
+            test_practice.attempt(ws, sign_id(db_factory, "A"), 0)
+
+
+@pytest.mark.parametrize("path", ["/ws/practice", "/ws/translate", "/ws/translate-video"])
+def test_a_socket_has_one_prediction_running_at_most(signed_in, db_factory, path):
+    """However fast it asks: here 5 seconds of signing, or 5 attempts, all at once."""
+    lock, running, most, total = threading.Lock(), 0, 0, 0
+
+    def slowly(fake):
+        class Slow(fake):
+            def predict(self, frames):
+                nonlocal running, most, total
+                with lock:
+                    running += 1
+                    total += 1
+                    most = max(most, running)
+                time.sleep(0.02)
+                with lock:
+                    running -= 1
+                return super().predict(frames)
+
+        recogniser = Slow()
+        app.dependency_overrides[get_recogniser] = lambda: recogniser
+
+    slowly(test_practice.FakeRecogniser if path == "/ws/practice" else test_translate.FakeRecogniser)
+    with signed_in.websocket_connect(path, headers=ORIGIN) as ws:
+        if path == "/ws/practice":
+            for _ in range(5):
+                ws.send_text(json.dumps({"type": "start", "sign_id": sign_id(db_factory, "A")}))
+                for _ in range(10):
+                    ws.send_bytes(recorded_frame(0))
+                ws.send_json({"type": "score"})
+            results = 0
+            while results < 5:
+                results += ws.receive_json()["type"] == "result"
+        elif path == "/ws/translate":
+            began = time.monotonic()
+            while time.monotonic() - began < 1.7:
+                ws.send_bytes(test_translate.frame("A").tobytes())
+                time.sleep(0.01)
+            ws.send_json({"type": "clear"})
+            while ws.receive_json()["type"] != "cleared":
+                pass
+        else:
+            for i in range(1, 5 * test_translate.FPS):
+                ws.send_bytes(test_translate.video_frame("A", i / test_translate.FPS))
+            ws.send_json({"type": "end"})
+            while ws.receive_json()["type"] != "done":
+                pass
+    assert total >= 4
+    assert most == 1
