@@ -1,0 +1,86 @@
+import type { Page } from "@playwright/test";
+
+import { expect, show, test } from "./test";
+
+/** The banner under the camera with the outcome of an attempt. */
+const result = (page: Page) =>
+  page.getByRole("status").filter({ has: page.getByRole("meter", { name: /^Match for/ }) });
+
+test("home shows the lessons, what is due, and leads to practice", async ({ page, api }) => {
+  await api.reset({ due: ["A", "B"] });
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: /review/i }).first()).toBeVisible();
+  await page.getByRole("link", { name: "Fingerspelling A-Z", exact: true }).click();
+  await expect(page).toHaveURL(/\/lessons\/alphabet$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Fingerspelling A-Z" })).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: /practi[sc]e/i }).first().click();
+  await expect(page).toHaveURL(/\/practice/);
+  await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
+});
+
+test("a practice attempt is recorded, scored and can be repeated", async ({ page }) => {
+  await page.goto("/lessons/alphabet/practice");
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(page.getByText("Recording: keep signing.")).toBeVisible();
+  await expect(result(page)).toContainText("Recognised");
+  await expect(page.getByRole("meter", { name: /^Match for/ })).toHaveAttribute("aria-valuetext", "95%");
+
+  await show(page, null);
+  await expect(page.getByText("No hand in view yet.")).toBeHidden(); // only said before an attempt
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("No hand in view yet.")).toBeVisible();
+  await expect(result(page)).toContainText("Not recognised yet");
+  await expect(page.getByText("No clear sign was seen.")).toBeVisible();
+});
+
+test("a review goes through every sign that is due and ends in a summary", async ({ page, api }) => {
+  await api.reset({ due: ["C", "A", "B"] });
+  await page.goto("/progress");
+  await page.getByRole("link", { name: "Start review" }).click();
+
+  await expect(page.getByText("Sign 1 of 3")).toBeVisible();
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(result(page)).toContainText("Recognised");
+  await page.getByRole("button", { name: /^Next: / }).click();
+
+  await expect(page.getByText("Sign 2 of 3")).toBeVisible();
+  await show(page, null);
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(result(page)).toContainText("Not recognised yet");
+  await page.getByRole("button", { name: /^Next: / }).click();
+
+  await expect(page.getByText("Sign 3 of 3")).toBeVisible();
+  await page.getByRole("button", { name: "Skip" }).click();
+
+  await expect(page.getByText("1 of 3 signs were recognised.")).toBeAttached();
+  await expect(page.getByRole("region", { name: "Recognised" }).getByRole("link")).toHaveText(["C"]);
+  await expect(page.getByRole("region", { name: "Try again" }).getByRole("link")).toHaveText(["A"]);
+  await expect(page.getByRole("region", { name: "Skipped" }).getByRole("link")).toHaveText(["B"]);
+  await page.getByRole("button", { name: "Go over these 2 again" }).click();
+  await expect(page.getByText("Sign 1 of 2")).toBeVisible();
+});
+
+test("a quiz can be retried with the signs that were missed or skipped", async ({ page }) => {
+  await page.goto("/lessons/alphabet/quiz");
+  await page.getByRole("button", { name: "Start" }).first().click();
+  await expect(page.getByText("Question 1 of 5")).toBeVisible();
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(result(page)).toContainText("Recognised");
+  await page.getByRole("button", { name: "Next question" }).click();
+
+  await expect(page.getByText("Question 2 of 5")).toBeVisible();
+  await show(page, null);
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(result(page)).toContainText("Not recognised yet");
+  await page.getByRole("button", { name: "Next question" }).click();
+  for (const question of [3, 4, 5]) {
+    await expect(page.getByText(`Question ${question} of 5`)).toBeVisible();
+    await page.getByRole("button", { name: "Skip" }).click();
+  }
+
+  await expect(page.getByText("You got 1 of 5.")).toBeAttached();
+  await expect(page.getByRole("region", { name: "Missed" }).getByRole("link")).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "Skipped" }).getByRole("link")).toHaveCount(3);
+  await page.getByRole("button", { name: "Retry missed" }).click();
+  await expect(page.getByText("Question 1 of 4")).toBeVisible();
+});

@@ -1,0 +1,85 @@
+"""The real server for the browser tests, with a stand-in sign model and a way to set up data.
+
+Started by e2e/server.ts. The database is the SQLite file in DATABASE_URL, which
+outlives a restart, as a real one does.
+"""
+import asyncio
+import os
+import sys
+from datetime import timedelta
+from pathlib import Path
+
+SERVER = Path(__file__).resolve().parents[2] / "server"
+sys.path.insert(0, str(SERVER))
+os.chdir(SERVER)
+
+import httpx  # noqa: E402
+import uvicorn  # noqa: E402
+from fastapi import Body  # noqa: E402
+from sqlalchemy import delete, select  # noqa: E402
+
+from app.core.config import get_settings  # noqa: E402
+from app.core.db import Base, SessionLocal, engine  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models import Attempt, Progress, Sign, Translation, User, now  # noqa: E402
+from app.recognition.recogniser import get_recogniser  # noqa: E402
+from app.routes.auth import upsert_user  # noqa: E402
+from app.seed import load_seed  # noqa: E402
+from app.services import sentence  # noqa: E402
+from tests.test_translate import FakeRecogniser  # noqa: E402
+
+# e2e/FakeTracker.tsx makes the frames this model reads: A, B, C or nothing.
+recogniser = FakeRecogniser()
+app.dependency_overrides[get_recogniser] = lambda: recogniser
+
+write = asyncio.Event()
+write.set()
+
+
+async def write_sentence(request: httpx.Request) -> httpx.Response:
+    await write.wait()
+    return httpx.Response(200, json={"response": "A sentence."})
+
+
+get_settings().sentence_model = "stand-in"
+sentence.transport = httpx.MockTransport(write_sentence)
+
+
+@app.post("/e2e/reset", status_code=204)
+def reset(
+    translations: int = Body(0),
+    due: list[str] = Body([]),
+    attempts: list[tuple[str, float, bool]] = Body([]),
+):
+    """Leave the dev user with exactly this: so many translations, these signs
+    due, and these attempts (sign, days ago, passed)."""
+    write.set()
+    with SessionLocal() as db:
+        for table in (Attempt, Progress, Translation, User):
+            db.execute(delete(table))
+        user = upsert_user(db, {"sub": "dev-local", "email": "dev@localhost", "name": "Local developer"})
+        sign_ids = {gloss: id_ for id_, gloss in db.execute(select(Sign.id, Sign.gloss))}
+        for i in range(translations):
+            db.add(Translation(user_id=user.id, glosses=["A", "B"], sentence=f"Sentence {i + 1}."))
+            db.flush()  # one id after another
+        for i, gloss in enumerate(due):
+            at = now() - timedelta(days=len(due) - i)
+            db.add(Progress(user_id=user.id, sign_id=sign_ids[gloss], mastery=1, streak=1, next_review_at=at))
+        for gloss, days_ago, passed in attempts:
+            at = now() - timedelta(days=days_ago)
+            db.add(Attempt(user_id=user.id, sign_id=sign_ids[gloss], score=0.9 if passed else 0.1,
+                           passed=passed, created_at=at))
+        db.commit()
+
+
+@app.post("/e2e/sentences/{state}", status_code=204)
+async def sentences(state: str):
+    """`hold` keeps the sentence model thinking until `write`."""
+    write.clear() if state == "hold" else write.set()
+
+
+if __name__ == "__main__":
+    Base.metadata.create_all(engine)
+    with SessionLocal() as session:
+        load_seed(session)
+    uvicorn.run(app, port=int(sys.argv[1]), log_level="warning")

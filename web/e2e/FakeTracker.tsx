@@ -1,0 +1,44 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+
+import { FRAME_SIZE, POSE, RIGHT_HAND } from "@/lib/tracking/features";
+
+declare global {
+  interface Window {
+    /** What the learner is doing in front of the camera. Undefined means "A". */
+    e2eSign?: "A" | "B" | "C" | null;
+  }
+}
+
+const FPS = 30;
+
+/** The frame server/tests/test_translate.py makes for a sign: the index fingertip says which. */
+function frameOf(sign: "A" | "B" | "C" | null): Float32Array {
+  const frame = new Float32Array(FRAME_SIZE);
+  frame.set([0.6, 0.5, 0, 0.4, 0.5, 0], POSE + 11 * 3); // shoulders
+  if (sign) {
+    frame.set([0.5, 0.5, 0], RIGHT_HAND); // wrist
+    frame.set([0.5 + 0.1 * "ABC".indexOf(sign), 0.5, 0], RIGHT_HAND + 8 * 3);
+    frame.set([0.5, 0.4, 0], RIGHT_HAND + 9 * 3);
+  }
+  return frame;
+}
+
+/**
+ * Takes the place of CameraTracker in the browser tests (see next.config.ts):
+ * no camera, no MediaPipe and no models to download, just a steady stream of frames.
+ */
+export function CameraTracker({ onFrame }: { onFrame?: (frame: Float32Array) => void }) {
+  const latest = useRef(onFrame);
+  useEffect(() => {
+    latest.current = onFrame;
+  }, [onFrame]);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      latest.current?.(frameOf(window.e2eSign === undefined ? "A" : window.e2eSign));
+    }, 1000 / FPS);
+    return () => clearInterval(timer);
+  }, []);
+  return <div className="aspect-[4/3] w-full rounded-card bg-stage" data-testid="fake-camera" />;
+}

@@ -1,0 +1,62 @@
+import { expect, show, test } from "./test";
+
+test("new signs are shown while the last sentence is being written", async ({ page, api }) => {
+  await page.goto("/translate");
+  const soFar = page.getByRole("region", { name: "Signs so far" });
+  const sentences = page.getByRole("region", { name: "Sentences" });
+  await expect(soFar.getByText("A", { exact: true })).toBeVisible();
+
+  await api.sentences("hold");
+  await page.getByRole("button", { name: "End sentence" }).click();
+  await expect(sentences.getByText("Writing…")).toBeVisible();
+  await show(page, "B");
+  await expect(soFar.getByText("B", { exact: true })).toBeVisible();
+  await expect(sentences.getByText("Writing…")).toBeVisible();
+
+  await api.sentences("write");
+  await expect(sentences.getByText("A sentence.")).toBeVisible();
+  await expect(sentences.getByText("Writing…")).toHaveCount(0);
+  await expect(soFar.getByText("B", { exact: true })).toBeVisible(); // still being signed
+});
+
+test("the page reconnects after the server restarts, and keeps what it had", async ({ page, api, consoleErrors }) => {
+  await page.goto("/translate");
+  const soFar = page.getByRole("region", { name: "Signs so far" });
+  const sentences = page.getByRole("region", { name: "Sentences" });
+  await expect(soFar.getByText("A", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "End sentence" }).click();
+  await expect(sentences.getByText("A sentence.")).toBeVisible();
+
+  await api.stop();
+  await expect(page.getByText("Connection lost. Reconnecting…")).toBeVisible();
+  await api.start();
+  await expect(page.getByText("Connected", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+  await expect(sentences.getByText("A sentence.")).toBeVisible();
+  await show(page, "B");
+  await expect(soFar.getByText("B", { exact: true })).toBeVisible();
+
+  // The browser reports each try while the server was away, and nothing else.
+  expect(consoleErrors.filter((e) => !/WebSocket connection to .* failed/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+test("past translations are loaded page by page and can be deleted", async ({ page, api }) => {
+  await api.reset({ translations: 60 });
+  await page.goto("/translations");
+  const rows = page.getByRole("main").getByRole("listitem").filter({ has: page.getByRole("time") });
+  await expect(rows).toHaveCount(50);
+  await expect(rows.first()).toContainText("Sentence 60.");
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect(rows).toHaveCount(60);
+  await expect(rows.nth(50)).toBeFocused();
+  await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Delete translation: Sentence 59.", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.getByRole("button", { name: "Yes, delete translation: Sentence 59." }).click();
+  await expect(rows).toHaveCount(59);
+  await expect(page.getByRole("button", { name: "Delete translation: Sentence 58.", exact: true })).toBeFocused();
+  await page.reload();
+  await expect(rows).toHaveCount(50);
+  await expect(page.getByText("Sentence 59.", { exact: true })).toHaveCount(0);
+});

@@ -3,10 +3,15 @@ import type { NextConfig } from "next";
 // The FastAPI server. Proxying /api through Next keeps the session cookie same-origin.
 const apiUrl = process.env.API_URL ?? "http://localhost:8000";
 
+// The browser tests (playwright.config.ts) get a build of their own, with a made-up camera.
+const e2e = process.env.E2E === "1";
+
 const nextConfig: NextConfig = {
+  ...(e2e && { distDir: ".next-e2e", typescript: { tsconfigPath: "e2e/tsconfig.json" } }),
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
+    ...(e2e && { resolveAlias: { "@/components/camera/CameraTracker": "./e2e/FakeTracker.tsx" } }),
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],
