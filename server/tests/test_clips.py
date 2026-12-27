@@ -243,7 +243,15 @@ def test_a_damaged_clip_is_listed_and_can_be_deleted(signed_in, user, clips_dir)
     (clips_dir / "A").mkdir()
     whole = post(signed_in, clip_bytes()).json()["id"]
     data = (clips_dir / "A" / f"{whole}.npz").read_bytes()
-    broken = {"empty": b"", "cut": data[: len(data) // 2], "text": b"not a zip file"}
+    entry = data.index(b"PK\x01\x02")
+    broken = {
+        "empty": b"",
+        "cut": data[: len(data) // 2],
+        "text": b"not a zip file",
+        # One wrong byte in the list of what is in the file: the version it needs, or that it is encrypted.
+        "version": data[: entry + 6] + b"\x72" + data[entry + 7 :],
+        "locked": data[: entry + 8] + b"\x01" + data[entry + 9 :],
+    }
     for name, content in broken.items():
         (clips_dir / "A" / f"u{user.id}_{name}.npz").write_bytes(content)
     listed = {c["id"]: c["frames"] for c in signed_in.get("/api/clips?label=A").json()["clips"]}

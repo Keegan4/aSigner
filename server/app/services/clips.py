@@ -7,7 +7,6 @@ import heapq
 import os
 import uuid
 import zipfile
-import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -79,7 +78,7 @@ def _length(path: Path) -> dict:
                 (count, _), _, _ = np.lib.format.read_array_header_1_0(frames)
             with clip.open("fps.npy") as fps:
                 return {"frames": count, "fps": float(np.lib.format.read_array(fps))}
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile, zlib.error):
+    except Exception:  # numpy and zipfile raise many kinds for a damaged file, and it must not hide the others
         return {"frames": None, "fps": None}
 
 
@@ -90,7 +89,7 @@ def read_frames(path: Path) -> bytes:
             return clip["frames"].astype("<f4").tobytes()
     except FileNotFoundError:
         raise
-    except (OSError, EOFError, KeyError, zipfile.BadZipFile, zlib.error) as e:
+    except Exception as e:  # as in _length
         raise ValueError("The clip cannot be read.") from e
 
 
