@@ -88,3 +88,38 @@ for (const remembered of [true, false])
     await show(page, null);
     await expect.poll(() => page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(["A sentence."]);
   });
+
+const slow = "Tracking runs at about";
+
+test("a device too slow for any sign to be read is told so, once, until it is fast enough", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.e2eFps = 3;
+  });
+  await page.goto("/translate");
+  const alert = page.getByRole("main").getByRole("alert");
+  await expect(alert).toHaveText(/^Tracking runs at about [23]\.?\d? frames a second here\. Below 5, signs are missed\. Closing/);
+  await expect(page.getByText("Sign to the camera. Pause to end a sentence.")).toBeVisible(); // nothing was read
+  const first = await alert.textContent();
+  await page.waitForTimeout(3000);
+  expect(await alert.textContent()).toBe(first);
+  await page.evaluate(() => (window.e2eFps = 30));
+  await expect(alert).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "End sentence" })).toBeEnabled(); // now a sign was read
+});
+
+test("a device that is fast enough is never told that it is slow", async ({ page }) => {
+  await page.addInitScript((slow) => {
+    window.e2eFps = 3; // as while the first frames are tracked
+    setTimeout(() => (window.e2eFps = 8), 3000);
+    new MutationObserver(() => {
+      if (document.body?.textContent?.includes(slow)) document.documentElement.dataset.slow = "said";
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  }, slow);
+  await page.goto("/translate");
+  await expect(page.getByRole("button", { name: "End sentence" })).toBeEnabled(); // a sign was read
+  await page.evaluate(() => (window.e2ePaused = true)); // as in a tab behind others
+  await page.waitForTimeout(6000);
+  await page.evaluate(() => (window.e2ePaused = false));
+  await page.waitForTimeout(6000);
+  await expect(page.locator("html")).not.toHaveAttribute("data-slow");
+});

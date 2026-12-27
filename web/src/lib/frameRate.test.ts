@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { measureRate, tooFewFrames, tooSlow } from "./frameRate";
+import { measureRate, SETTLE_MS, tooFewFrames, tooSlow, tooSlowToRead, watchRate } from "./frameRate";
 
 /** The rate measured after frames with these gaps between them. */
 function rateOf(gaps: number[]) {
@@ -30,6 +30,40 @@ describe("measureRate", () => {
 
   it("forgets how fast it used to be", () => {
     expect(rateOf([...every(33), ...every(250, 18)])).toBeCloseTo(4);
+  });
+});
+
+describe("watchRate", () => {
+  /** What is reported while frames come with these gaps between them. */
+  function reports(gaps: number[]) {
+    const said: (number | null)[] = [];
+    const watch = watchRate((rate) => said.push(rate));
+    let now = 1000;
+    watch(now);
+    for (const gap of gaps) watch((now += gap));
+    return said.map((rate) => rate && Math.round(rate * 10) / 10);
+  }
+
+  it("tells a slow device once, and takes it back once it is fast enough", () => {
+    expect(reports(every(250, 200))).toEqual([4]);
+    expect(reports([...every(250, 60), ...every(33, 300)])).toEqual([4, null]);
+    expect(tooSlowToRead(4.98)).toMatch(/about 4\.9 frames a second here\. Below 5, signs are missed\. Closing/);
+  });
+
+  it("waits for a slow start or a stutter to be over", () => {
+    expect(reports([...every(400, Math.floor(SETTLE_MS / 400)), ...every(33, 300)])).toEqual([]);
+    expect(reports([...every(33, 60), ...every(300, 14), ...every(33, 300)])).toEqual([]);
+  });
+
+  it("goes by nothing while the page is not looked at", () => {
+    expect(reports([1, 2, 3, 4, 5, 6].flatMap(() => [...every(33), 60_000]))).toEqual([]);
+    expect(reports([...every(400, 8), 60_000, ...every(400, 3), ...every(33)])).toEqual([]);
+  });
+
+  it("does not waver on a device at the edge", () => {
+    const edge = Array.from({ length: 40 }, (_, i) => every(i % 2 ? 190 : 210, 40)).flat();
+    expect(reports(edge)).toEqual([4.8]);
+    expect(reports(every(200, 400))).toEqual([]);
   });
 });
 

@@ -3,7 +3,7 @@
  * a take too few frames. It names what was measured and never why.
  */
 
-/** Must match MIN_FRAMES in server/app/services/practice.py and TAKE_MIN_FRAMES in server/app/recognition/features.py. */
+/** Must match MIN_FRAMES in server/app/services/practice.py, MIN_WINDOW_FRAMES in segmentation.py beside it and TAKE_MIN_FRAMES in server/app/recognition/features.py. */
 export const MIN_FRAMES = 5;
 /** Below this many a second, one stutter is enough to fall short. */
 const LITTLE_TO_SPARE = 2 * MIN_FRAMES;
@@ -35,19 +35,55 @@ export function measureRate() {
 /** Whether the next try cannot be expected to go better. */
 export const tooSlow = (rate: number | null) => rate !== null && rate < MIN_FRAMES;
 
+/** A slow start or a stutter is over before this. */
+export const SETTLE_MS = 5000;
+/** So that a device on the edge is not told one thing and then the other. */
+const CLEARLY_ENOUGH = MIN_FRAMES + 1;
+
+/**
+ * Follows whether tracking is too slow, frame by frame, and calls `onChange` only
+ * when that has settled: with the rate once it is, and null once it no longer is.
+ */
+export function watchRate(onChange: (tooSlowAt: number | null) => void) {
+  const tracking = measureRate();
+  let slow = false;
+  let since: number | null = null;
+  let last = 0;
+  return (nowMs: number) => {
+    if (nowMs - last > SETTLE_MS) since = null; // a pause proves nothing
+    last = nowMs;
+    tracking.frame(nowMs);
+    const rate = tracking.rate();
+    if (rate === null || (slow ? rate < CLEARLY_ENOUGH : !tooSlow(rate))) {
+      since = null;
+      return;
+    }
+    since ??= nowMs;
+    if (nowMs - since < SETTLE_MS) return;
+    slow = !slow;
+    since = null;
+    onChange(slow ? rate : null);
+  };
+}
+
+const about = (rate: number) => Math.floor(rate * 10) / 10; // never up to the least there has to be
+const MAY_HELP =
+  "Closing other tabs and programs or turning off power saving may help, and so may a faster device. " +
+  "The Camera check page shows the rate.";
+
+/** What to say on a page that reads signs all the time, at a rate from `watchRate`. */
+export const tooSlowToRead = (rate: number) =>
+  `Tracking runs at about ${about(rate)} frames a second here. Below ${MIN_FRAMES}, signs are missed. ${MAY_HELP}`;
+
 /** What to say after a second of recording with `count` frames in it, which turned out too few. */
 export function tooFewFrames(count: number, rate: number | null): string {
   if (count >= MIN_FRAMES && !tooSlow(rate))
     return "Enough frames were tracked, but too few of them reached the server in time to be scored. Check your connection and try again.";
-  if (rate !== null && rate < LITTLE_TO_SPARE) {
-    const about = Math.floor(rate * 10) / 10; // never up to the least there has to be
+  if (rate !== null && rate < LITTLE_TO_SPARE)
     return (
-      `Too few frames: tracking runs at about ${about} a second here, ` +
-      `${tooSlow(rate) ? "and it takes" : "which leaves little to spare, as it takes"} at least ${MIN_FRAMES}. ` +
-      "Closing other tabs and programs or turning off power saving may help, and so may a faster device. " +
-      "The Camera check page shows the rate."
+      `Too few frames: tracking runs at about ${about(rate)} a second here, ` +
+      `${tooSlow(rate) ? "and it takes" : "which leaves little to spare, as it takes"} at least ${MIN_FRAMES}. ${MAY_HELP}`
     );
-  }
   if (count === 0)
     return "No frames came from the camera in that second. Check that it still shows a picture, and keep this tab in front.";
   return (

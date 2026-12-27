@@ -27,6 +27,7 @@ import { Switch } from "@/components/ui/Switch";
 import { usePageUser } from "@/hooks/useSession";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type ModelInfo, type Translation, WS_URL } from "@/lib/api";
+import { tooSlowToRead, watchRate } from "@/lib/frameRate";
 import { addPending, losePending, type PendingSentence, settlePending } from "@/lib/pendingSentences";
 import { hush, speak as say, unlockSpeech, unlockSpeechLater } from "@/lib/speech";
 import { type ConnectionState, openReconnecting, type ReconnectingSocket, TOO_MANY_TEXT } from "@/lib/reconnect";
@@ -67,6 +68,9 @@ export function Translator() {
   const [live, setLive] = useState<LiveSeen>({});
   const [debug, setDebug] = useStoredFlag("debug-panels", true);
   const feed = useRef<FrameFeed>(emptyFeed());
+  // Too slow for the server to have enough frames to read a sign from, which it does not say.
+  const [slowRate, setSlowRate] = useState<number | null>(null);
+  const [watch] = useState(() => watchRate(setSlowRate));
 
   useEffect(() => {
     speakRef.current = speak;
@@ -136,8 +140,10 @@ export function Translator() {
     feed.current.sent++;
     feed.current.points += landmarkCount(frame);
     socket.current?.send(frame);
-    if (performance.now() - heardAt.current > ANSWERED_AFTER_MS) socket.current?.expectAnswer();
-  }, []);
+    const now = performance.now();
+    if (now - heardAt.current > ANSWERED_AFTER_MS) socket.current?.expectAnswer();
+    watch(now);
+  }, [watch]);
 
   const onVideoFrame = useCallback((presentedFrames: number) => {
     feed.current.videoFrames = presentedFrames;
@@ -213,6 +219,11 @@ export function Translator() {
                   message={link === "too-many" ? TOO_MANY_TEXT : undefined}
                   onRetry={() => socket.current?.retry()}
                 />
+              )}
+              {link === "open" && slowRate !== null && (
+                <Callout tone="warning" role="alert">
+                  {tooSlowToRead(slowRate)}
+                </Callout>
               )}
               <Card as="section" aria-labelledby="signs-so-far" className="flex flex-col gap-4">
                 <SectionHeading id="signs-so-far" variant="eyebrow">
