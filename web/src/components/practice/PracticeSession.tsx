@@ -337,7 +337,7 @@ export function PracticeSession({
   }[phase.name];
 
   const noHand =
-    handInView === false && status === "open" && (phase.name === "idle" || phase.name === "countdown");
+    cameraRuns && handInView === false && status === "open" && (phase.name === "idle" || phase.name === "countdown");
 
   const overlay: StageOverlay =
     phase.name === "countdown"

@@ -87,6 +87,37 @@ test("a run on a device too slow for a take stops at once, and says what may hel
   await expect(button(page, "Record")).toBeEnabled();
 });
 
+for (const path of ["/record", "/train"])
+  test(`${path}: a take cannot be begun before the camera runs, nor on coming back to the page`, async ({ page }) => {
+    const held = page.getByText("You can record once the camera is running.");
+    const cannotRecord = async () => {
+      await expect(held).toBeVisible();
+      await expect(button(page, "Record")).toBeDisabled();
+      await page.keyboard.press("Space");
+      await expect(status(page, "Get the sign ready")).toHaveCount(0);
+    };
+    await page.addInitScript(() => {
+      window.e2ePaused = true; // as while the tracking models are still downloading
+    });
+    await page.goto(path);
+    await cannotRecord();
+    await page.evaluate(() => (window.e2ePaused = false));
+    await expect(status(page, "Press Space or Record.")).toBeVisible();
+
+    // The camera starts afresh with a page that was left, in the middle of a run too.
+    await keepGoing(page).press("Space");
+    await button(page, "Record").click();
+    await expect(status(page, "Get the sign ready")).toBeVisible();
+    await page.getByRole("link", { name: "Camera check" }).first().click();
+    await expect(page).toHaveURL(/check/);
+    await page.evaluate(() => (window.e2ePaused = true));
+    await page.goBack();
+    await cannotRecord();
+    await page.evaluate(() => (window.e2ePaused = false));
+    await button(page, "Record").click();
+    await expect(target(page)).toContainText("1 of 25");
+  });
+
 test("a sign left during its countdown can be recorded on coming back", async ({ page }) => {
   await page.goto("/record");
   await button(page, "Record").click();

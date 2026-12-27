@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { CameraStage, type StageOverlay, StagePill } from "@/components/camera/CameraStage";
 import { CameraTracker } from "@/components/camera/Camera";
@@ -70,9 +70,13 @@ export function TakeRecorder({
   // null until it is clear.
   const [handInView, setHandInView] = useState<boolean | null>(null);
   const [watch] = useState(() => watchHand(setHandInView));
+  // As in practice, the page is there long before the camera, and is only hidden when it is left.
+  const [cameraRuns, setCameraRuns] = useState(false);
+  useEffect(() => () => setCameraRuns(false), []);
   const { onFrame: keep } = takes;
   const onFrame = useCallback(
     (frame: Float32Array) => {
+      setCameraRuns(true);
       keep(frame);
       watch(frame, performance.now());
     },
@@ -81,10 +85,11 @@ export function TakeRecorder({
 
   const step = (by: number) => onSelect(sorted[(sorted.indexOf(sign) + by + sorted.length) % sorted.length].label);
   const waiting = phase.name === "idle" && !running;
+  const canRecord = waiting && cameraRuns;
   const stop = running || phase.name === "countdown" || phase.name === "recording" ? takes.stop : undefined;
   const undo = takes.canUndo ? takes.undo : undefined;
   useShortcuts({
-    space: stop ?? (waiting ? takes.record : undefined),
+    space: stop ?? (canRecord ? takes.record : undefined),
     escape: stop,
     arrowright: () => step(1),
     arrowleft: () => step(-1),
@@ -99,7 +104,11 @@ export function TakeRecorder({
   const name = signName(sign.label);
   const next = `Next: ${name}`;
   const prompt = {
-    idle: running ? `${next}. ${how}` : `Press Space or Record. ${how}`,
+    idle: running
+      ? `${next}. ${how}`
+      : cameraRuns
+        ? `Press Space or Record. ${how}`
+        : "You can record once the camera is running.",
     countdown: `Get the sign ready… ${phase.name === "countdown" ? phase.left : ""}`,
     recording: "Recording: keep signing.",
     saving: "Saving…",
@@ -117,7 +126,7 @@ export function TakeRecorder({
             : running
               ? { kind: "message", label: next, detail: "Get ready for a new sign." }
               : { kind: "none" };
-  const noHand = !idle && handInView === false && (phase.name === "idle" || phase.name === "countdown");
+  const noHand = !idle && cameraRuns && handInView === false && (phase.name === "idle" || phase.name === "countdown");
 
   const all = overall(signs);
   const query = filter.trim().toUpperCase();
@@ -178,6 +187,7 @@ export function TakeRecorder({
           </p>
           <p role="status" className="text-sm text-muted">
             {noHand && "No hand in view yet. Hold it up where the camera can see it."}
+            {!cameraRuns && "The first time, about 20 MB is downloaded to track your hands, body and face."}
           </p>
         </div>
         {message && (
@@ -213,7 +223,7 @@ export function TakeRecorder({
           onStop={stop}
           onNext={() => step(1)}
           onUndo={takes.undo}
-          canRecord={waiting}
+          canRecord={canRecord}
           canUndo={Boolean(undo)}
           handsFree={handsFree}
           onHandsFree={(on) => {
