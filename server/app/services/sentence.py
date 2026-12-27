@@ -16,8 +16,27 @@ PROMPT = (
     "Reply with the sentence only."
 )
 
-# Tests swap this for an httpx.MockTransport.
+# Tests swap this for an httpx.MockTransport. Read when the client is made.
 transport: httpx.AsyncBaseTransport | None = None
+
+_client: httpx.AsyncClient | None = None
+
+
+def _shared_client() -> httpx.AsyncClient:
+    """One client for the life of the app, made on first use: a new one takes
+    about 10 ms on the event loop (it loads the CA certificates) and reconnects."""
+    global _client
+    if _client is None:
+        _client = httpx.AsyncClient(transport=transport, timeout=TIMEOUT_SECONDS)
+    return _client
+
+
+async def close_client() -> None:
+    """Called when the app shuts down. The next use makes a new client."""
+    global _client
+    client, _client = _client, None
+    if client is not None:
+        await client.aclose()
 
 
 def plain(glosses: list[str]) -> str:
@@ -30,17 +49,16 @@ async def make_sentence(glosses: list[str]) -> tuple[str, bool]:
     if not settings.sentence_model:
         return plain(glosses), False
     try:
-        async with httpx.AsyncClient(transport=transport, timeout=TIMEOUT_SECONDS) as client:
-            response = await client.post(
-                f"{settings.ollama_url}/api/generate",
-                json={
-                    "model": settings.sentence_model,
-                    "prompt": PROMPT.format(glosses=plain(glosses)),
-                    "stream": False,
-                },
-            )
-            response.raise_for_status()
-            sentence = response.json()["response"].strip()
+        response = await _shared_client().post(
+            f"{settings.ollama_url}/api/generate",
+            json={
+                "model": settings.sentence_model,
+                "prompt": PROMPT.format(glosses=plain(glosses)),
+                "stream": False,
+            },
+        )
+        response.raise_for_status()
+        sentence = response.json()["response"].strip()
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
         return plain(glosses), False
     if not sentence or len(sentence) > MAX_SENTENCE_CHARS:

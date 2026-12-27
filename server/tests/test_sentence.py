@@ -1,9 +1,13 @@
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
+from app.main import app
 from app.services import sentence
 
 
@@ -64,3 +68,43 @@ def test_translation_rejects_unknown_glosses_and_anonymous_users(signed_in, clie
     assert signed_in.get("/api/translations").json() == []
     signed_in.post("/api/auth/logout")
     assert client.post("/api/translations", json={"glosses": ["A"]}).status_code == 401
+
+
+def test_sentences_share_a_connection_until_the_app_stops(signed_in, monkeypatch):
+    """Against a real socket, because a connection belongs to the event loop that opened it."""
+    connections = set()
+
+    class Ollama(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"  # keep-alive
+
+        def do_POST(self):
+            connections.add(self.client_address)
+            self.rfile.read(int(self.headers["content-length"]))
+            body = b'{"response": "Hello."}'
+            self.send_response(200)
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Ollama)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(get_settings(), "sentence_model", "tiny-model")
+    monkeypatch.setattr(get_settings(), "ollama_url", f"http://127.0.0.1:{server.server_port}")
+
+    def translate(client):
+        return client.post("/api/translations", json={"glosses": ["A"]}).json()["from_model"]
+
+    try:
+        for run in (1, 2):  # the app started twice, each time on an event loop of its own
+            with TestClient(app, cookies=signed_in.cookies) as client:
+                assert translate(client) and translate(client)
+                used = sentence._client
+            assert len(connections) == run
+            assert sentence._client is None and used.is_closed
+    finally:
+        server.shutdown()
+        server.server_close()

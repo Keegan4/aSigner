@@ -1,13 +1,23 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import routes, ws
 from app.core.config import get_settings
+from app.services.sentence import close_client
 
 settings = get_settings()
 settings.check_session_secret()
 
-app = FastAPI(title="aSigner API")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    yield
+    await close_client()
+
+
+app = FastAPI(title="aSigner API", lifespan=lifespan)
 app.add_middleware(
     SessionMiddleware,
     secret_key=settings.session_secret,
