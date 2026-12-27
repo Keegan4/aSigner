@@ -82,9 +82,11 @@ class LessonSign(Base):
 
 class Attempt(Base):
     __tablename__ = "attempts"
+    # Recent practice is read by time; the user alone would mean all they ever did.
+    __table_args__ = (Index("ix_attempts_user_id_created_at", "user_id", "created_at"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     sign_id: Mapped[int] = mapped_column(ForeignKey("signs.id", ondelete="CASCADE"))
     score: Mapped[float] = mapped_column(Float)
     passed: Mapped[bool]

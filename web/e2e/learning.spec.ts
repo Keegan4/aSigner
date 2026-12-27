@@ -84,3 +84,30 @@ test("a quiz can be retried with the signs that were missed or skipped", async (
   await page.getByRole("button", { name: "Retry missed" }).click();
   await expect(page.getByText("Question 1 of 4")).toBeVisible();
 });
+
+test("progress shows the attempts of the last two weeks and the signs recognised least", async ({ page, api }) => {
+  const of = (gloss: string, daysAgo: number, passed: number, missed: number) => [
+    ...Array<[string, number, boolean]>(passed).fill([gloss, daysAgo, true]),
+    ...Array<[string, number, boolean]>(missed).fill([gloss, daysAgo, false]),
+  ];
+  await api.reset({
+    due: ["A"],
+    attempts: [...of("A", 0, 4, 1), ...of("B", 2, 1, 5), ...of("C", 2, 0, 4), ...of("D", 20, 0, 9)],
+  });
+  await page.goto("/progress");
+  const recent = page.getByRole("region", { name: "Last 14 days" });
+  await expect(recent.getByText("15 attempts on 2 days. 5 recognised (33%).")).toBeVisible();
+  await expect(recent.getByRole("listitem")).toHaveText([/^B.*1 of 6$/, /^A.*4 of 5$/]);
+
+  await recent.getByText("Show as a table").click();
+  const rows = recent.getByRole("table", { name: "Attempts per day" }).getByRole("row");
+  await expect(rows).toHaveCount(15);
+  await expect(rows.last()).toHaveText(/5480%$/); // 5 attempts, 4 recognised, 80%
+
+  await recent.getByRole("link", { name: "B", exact: true }).click();
+  await expect(page).toHaveURL(/\/lessons\/alphabet\/practice\?/);
+
+  await api.reset({ due: ["A"] });
+  await page.goto("/progress");
+  await expect(recent.getByText("No attempts in the last 14 days.")).toBeVisible();
+});

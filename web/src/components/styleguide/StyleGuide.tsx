@@ -9,6 +9,7 @@ import { Button, ButtonLink, OptionButton, SortButton, TextLink } from "@/compon
 import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { Chip, ChipLink } from "@/components/ui/Chip";
+import { DayBars } from "@/components/ui/DayBars";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, FileInput, Input, SearchInput, Select, Textarea } from "@/components/ui/Field";
 import { GlossTokens } from "@/components/ui/Gloss";
@@ -34,6 +35,12 @@ const TOKENS: { group: string; names: string[] }[] = [
   { group: "Danger", names: ["danger", "danger-hover", "on-danger", "danger-soft", "danger-line", "danger-fg"] },
   { group: "Info", names: ["info", "info-soft", "info-line", "info-fg"] },
 ];
+
+const DAYS = [0, 4, 9, 0, 0, 12, 7, 3, 0, 15, 6, 0, 2, 8].map((attempts, i) => ({
+  date: `2026-01-${10 + i}`,
+  attempts,
+  passed: Math.round((attempts * (i + 3)) / 16),
+}));
 
 const OVERLAYS: StageOverlay[] = [
   { kind: "none" },
@@ -275,6 +282,9 @@ export function StyleGuide() {
           <Meter kind="progress" value={2} max={5} label="Quiz progress" />
           <Meter value={0.4} size="sm" tone="neutral" label="Probability" />
         </div>
+        <Card>
+          <DayBars days={DAYS} />
+        </Card>
         <Row label="Mastery">
           <Mastery level={0} max={5} />
           <Mastery level={3} max={5} />
