@@ -121,15 +121,10 @@ export function VideoTranslator() {
     };
   }, []);
 
-  useEffect(() => {
-    return () => {
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [url]);
-
   function choose(file: File | undefined) {
     if (!file) return;
     stop();
+    if (url) URL.revokeObjectURL(url); // not on leaving the page: it still shows the video on coming back
     setUrl(URL.createObjectURL(file));
     setName(file.name);
     setStatus({ kind: "loaded" });

@@ -358,6 +358,9 @@ test.describe("translating a video", () => {
     await page.goBack();
     back = true;
     await expect(start(page)).toHaveText("Translate again");
+    // The browser reads the rest of a long video only when it gets there.
+    const video = page.locator("video");
+    expect(await video.evaluate((v: HTMLVideoElement) => fetch(v.src).then((r) => r.ok, () => false))).toBe(true);
     await start(page).click();
     await expect(read(page)).toContainText("A sentence.");
     await expect(alert(page)).toHaveCount(0);
