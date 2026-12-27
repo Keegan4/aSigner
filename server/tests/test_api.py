@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
 
-from app.models import Attempt, Lesson, Sign, Translation, User
+from app.models import Attempt, Lesson, Sign, Translation, User, now
 from app.routes.auth import upsert_user
 
 
@@ -85,6 +85,40 @@ def test_translation_history_is_per_user(signed_in, user, db_factory):
     assert signed_in.delete(f"/api/translations/{theirs_id}").status_code == 404
     assert signed_in.delete(f"/api/translations/{mine_id}").status_code == 204
     assert signed_in.get("/api/translations").json() == []
+
+
+def test_translation_history_pages_through_everything_once(signed_in, user, db_factory):
+    at = now()  # all at the same moment, so only the id can order them
+    with db_factory() as db:
+        other = User(google_sub="sub-2", email="other@example.com")
+        db.add(other)
+        db.flush()
+        for i in range(205):
+            db.add(Translation(user_id=user.id, glosses=["A"], sentence=str(i), created_at=at))
+            db.add(Translation(user_id=other.id, glosses=["B"], sentence="theirs", created_at=at))
+            db.flush()
+        db.commit()
+
+    def page(**params):
+        return signed_in.get("/api/translations", params=params).json()
+
+    newest_first = [str(i) for i in reversed(range(205))]
+    first = page()
+    assert [r["sentence"] for r in first] == newest_first[:200]
+    assert [r["sentence"] for r in page(before=first[-1]["id"])] == newest_first[200:]
+
+    seen, rows = [], page(limit=50)
+    while rows:
+        seen += [r["sentence"] for r in rows]
+        # The history page can delete the row it would page from.
+        assert signed_in.delete(f"/api/translations/{rows[-1]['id']}").status_code == 204
+        rows = page(limit=50, before=rows[-1]["id"])
+    assert seen == newest_first
+
+
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 201}, {"before": 0}, {"before": "x"}])
+def test_translation_history_refuses_bad_pages(signed_in, params):
+    assert signed_in.get("/api/translations", params=params).status_code == 422
 
 
 def test_delete_me_removes_all_user_rows(signed_in, user, db_factory):

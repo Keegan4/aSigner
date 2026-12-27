@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -12,14 +12,26 @@ from app.services.translations import save_translation
 router = APIRouter(prefix="/api/translations", tags=["translations"])
 
 
+MAX_PAGE = 200
+
+
 @router.get("")
-def list_translations(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    rows = db.scalars(
-        select(Translation)
-        .where(Translation.user_id == user.id)
-        .order_by(Translation.created_at.desc())
-        .limit(200)
-    ).all()
+def list_translations(
+    limit: int = Query(default=MAX_PAGE, ge=1, le=MAX_PAGE),
+    before: int | None = Query(default=None, ge=1),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """The user's translations, newest first.
+
+    For the next page, pass the last id received as `before`; a page shorter
+    than `limit` is the last. Ids only ever grow, so they are the order: they
+    never tie, and paging still works if that last row has been deleted since.
+    """
+    query = select(Translation).where(Translation.user_id == user.id)
+    if before is not None:
+        query = query.where(Translation.id < before)
+    rows = db.scalars(query.order_by(Translation.id.desc()).limit(limit)).all()
     return [
         {"id": t.id, "glosses": t.glosses, "sentence": t.sentence, "created_at": t.created_at}
         for t in rows
