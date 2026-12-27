@@ -14,6 +14,7 @@ import { useLoad } from "@/hooks/useLoad";
 import { getJson, type Translation } from "@/lib/api";
 import { visibleMain } from "@/lib/focusMain";
 import { request } from "@/lib/request";
+import { hush, speak } from "@/lib/speech";
 
 type History = {
   rows: Translation[];
@@ -32,12 +33,6 @@ async function fetchPage(before?: number): Promise<History | null> {
 
 const MAIN = "main#main";
 
-/** Reads a sentence aloud with the browser's own voice; nothing is sent anywhere. */
-function speak(text: string) {
-  window.speechSynthesis.cancel();
-  window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
-}
-
 export function TranslationHistory() {
   const { state, setData, retry } = useLoad(() => fetchPage());
   const history = state.status === "ready" ? state.data : null;
@@ -52,7 +47,7 @@ export function TranslationHistory() {
     const timer = setTimeout(() => setCanSpeak("speechSynthesis" in window));
     return () => {
       clearTimeout(timer);
-      window.speechSynthesis?.cancel();
+      hush();
     };
   }, []);
 
@@ -280,7 +275,10 @@ function Row({
               {copied ? "Copied" : "Copy"}
             </Button>
             {canSpeak && (
-              <Button size="sm" variant="ghost" icon={<IconSpeaker size={16} />} onClick={() => speak(row.sentence)}>
+              <Button size="sm" variant="ghost" icon={<IconSpeaker size={16} />} onClick={() => {
+                hush();
+                speak(row.sentence);
+              }}>
                 Speak
               </Button>
             )}

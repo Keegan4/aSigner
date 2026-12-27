@@ -27,6 +27,7 @@ import { Switch } from "@/components/ui/Switch";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type ModelInfo, type Translation, WS_URL } from "@/lib/api";
 import { addPending, losePending, type PendingSentence, settlePending } from "@/lib/pendingSentences";
+import { hush, speak as say, unlockSpeech, unlockSpeechLater } from "@/lib/speech";
 import { openReconnecting, type ReconnectingSocket, TOO_MANY_TEXT } from "@/lib/reconnect";
 
 type Link_ = "connecting" | "open" | "reconnecting" | "signed-out" | "too-many" | "closed";
@@ -59,7 +60,8 @@ export function Translator() {
 
   useEffect(() => {
     speakRef.current = speak;
-    if (!speak) window.speechSynthesis?.cancel();
+    if (speak) return unlockSpeechLater(); // it may have been turned on in an earlier visit
+    hush();
   }, [speak]);
 
   useEffect(() => {
@@ -88,9 +90,7 @@ export function Translator() {
           if (message.number === undefined) setGlosses([]);
           else setPending((list) => settlePending(list, message.number!));
           setSentences((list) => [message, ...list]);
-          if (speakRef.current && "speechSynthesis" in window) {
-            window.speechSynthesis.speak(new SpeechSynthesisUtterance(message.sentence));
-          }
+          if (speakRef.current) say(message.sentence);
           break;
         case "cleared":
           setGlosses([]);
@@ -114,7 +114,7 @@ export function Translator() {
       ws.close();
       setPending(losePending);
       setLink("connecting"); // leaving the page only hides it; it may be shown again
-      window.speechSynthesis?.cancel();
+      hush();
     };
   }, []);
 
@@ -224,7 +224,10 @@ export function Translator() {
                   </Button>
                   <Switch
                     checked={speak}
-                    onChange={(e) => setSpeak(e.target.checked)}
+                    onChange={(e) => {
+                      if (e.target.checked) unlockSpeech();
+                      setSpeak(e.target.checked);
+                    }}
                     label="Speak sentences aloud"
                     className="sm:ml-auto"
                   />
@@ -250,7 +253,7 @@ export function Translator() {
           </p>
         </div>
         {debug && (
-          <aside aria-label="Landmark output" className="order-3 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
+          <aside aria-label="Landmark output" className="order-3 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
             <LandmarksPanel feed={feed} />
           </aside>
         )}

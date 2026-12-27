@@ -50,19 +50,25 @@ const RATES = [10, 15, 30];
 const time = (t: number) => `${t.toFixed(2)}s`;
 const percent = (p: number) => `${Math.round(p * 100)}%`;
 
+const SEEK_MS = 15_000;
+
 /** Waits for the video to show the frame at `t` seconds. */
 function seek(video: HTMLVideoElement, t: number) {
   return new Promise<void>((resolve, reject) => {
-    const done = () => {
+    const clear = () => {
+      clearTimeout(timer);
       video.removeEventListener("seeked", done);
       video.removeEventListener("error", fail);
+    };
+    const done = () => {
+      clear();
       resolve();
     };
     const fail = () => {
-      video.removeEventListener("seeked", done);
-      video.removeEventListener("error", fail);
+      clear();
       reject(new Error("The video could not be read."));
     };
+    const timer = setTimeout(fail, SEEK_MS);
     video.addEventListener("seeked", done);
     video.addEventListener("error", fail);
     video.currentTime = t;
@@ -226,7 +232,13 @@ export function VideoTranslator() {
     setGlosses([]);
     setSentences([]);
     setStatus({ kind: "running", progress: 0 });
+    // iOS loads no video until something plays it, which must follow a tap straight away.
+    const loaded = video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA ? null : video.play();
     try {
+      if (loaded) {
+        await loaded;
+        video.pause();
+      }
       // Fetched here, not with the page: most visits to the site never track anything.
       const [{ DrawingUtils, HandLandmarker }, tracking] = await Promise.all([
         import("@mediapipe/tasks-vision"),
@@ -234,11 +246,11 @@ export function VideoTranslator() {
       ]);
       const { detect } = tracking;
       closeTrackers.current = tracking.closeTrackers;
-      const [ws, loaded] = await Promise.all([
+      const [ws, tracker] = await Promise.all([
         connect(),
         trackers.current ? Promise.resolve(trackers.current) : tracking.loadTrackers(),
       ]);
-      trackers.current = loaded;
+      trackers.current = tracker;
       const draw = new DrawingUtils(canvasRef.current!.getContext("2d")!);
       const duration = video.duration;
       const base = lastMs.current + 1000;
@@ -249,7 +261,7 @@ export function VideoTranslator() {
         const ctx = paint();
         const timeMs = base + t * 1000;
         lastMs.current = timeMs;
-        const result = detect(loaded, ctx.canvas, timeMs);
+        const result = detect(tracker, ctx.canvas, timeMs);
         for (const hand of result.hands) {
           draw.drawConnectors(hand, HandLandmarker.HAND_CONNECTIONS, { color: "#f59e0b", lineWidth: 2 });
           draw.drawLandmarks(hand, { color: "#fef3c7", radius: 2 });
@@ -284,7 +296,8 @@ export function VideoTranslator() {
     link.href = URL.createObjectURL(new Blob([JSON.stringify(log, null, 2)], { type: "application/json" }));
     link.download = `${name.replace(/\.[^.]+$/, "") || "video"}-translation.json`;
     link.click();
-    URL.revokeObjectURL(link.href);
+    // Safari starts the download later, and finds nothing if the URL is gone by then.
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
   }
 
   const running = status.kind === "running";
@@ -393,7 +406,7 @@ export function VideoTranslator() {
               muted
               playsInline
               preload="auto"
-              onLoadedData={() => show(0)}
+              onLoadedData={() => show(0).catch(() => {})}
               className="hidden"
             />
             <canvas ref={canvasRef} className="h-auto w-full" />

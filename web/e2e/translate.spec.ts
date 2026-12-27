@@ -60,3 +60,26 @@ test("past translations are loaded page by page and can be deleted", async ({ pa
   await expect(rows).toHaveCount(50);
   await expect(page.getByText("Sentence 59.", { exact: true })).toHaveCount(0);
 });
+
+// Safari and Chrome keep a page silent until it has spoken because of a click or key.
+for (const remembered of [true, false])
+  test(`sentences are spoken when that is turned on ${remembered ? "in an earlier visit" : "now"}`, async ({ page }) => {
+    await page.addInitScript((flag) => {
+      localStorage.setItem("asigner.speak-sentences", flag);
+      const said: string[] = [];
+      let allowed = false;
+      Object.assign(window, { said });
+      window.speechSynthesis.speak = (u) => {
+        if (u.volume === 0) allowed ||= navigator.userActivation.isActive;
+        else if (allowed) said.push(u.text);
+      };
+    }, remembered ? "1" : "0");
+    await page.goto("/translate");
+    const speaking = page.getByRole("switch", { name: "Speak sentences aloud" });
+    if (remembered) await page.getByRole("switch", { name: "Show debug panels" }).press("Space"); // any will do
+    else await speaking.press("Space");
+    await expect(speaking).toBeChecked();
+    await expect(page.getByRole("region", { name: "Signs so far" }).getByText("A", { exact: true })).toBeVisible();
+    await show(page, null);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(["A sentence."]);
+  });
