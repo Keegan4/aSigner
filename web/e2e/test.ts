@@ -1,5 +1,8 @@
+import { randomBytes } from "node:crypto";
+
 import { type ConsoleMessage, expect, type Page, test as base } from "@playwright/test";
 
+import { FRAME_SIZE, POSE, RIGHT_HAND } from "../src/lib/tracking/features";
 import { API, WEB } from "./ports";
 import type {} from "./practiceMode";
 import { ApiServer } from "./server";
@@ -59,6 +62,27 @@ export async function signIn(page: Page, who: "developer" | "somebody else") {
       ? await page.request.get(`${WEB}/api/auth/dev-login`, { maxRedirects: 0 })
       : await page.request.post(`${API}/e2e/other-user`);
   expect(answer.status()).toBeLessThan(400);
+}
+
+/** Stores a take for whoever is signed in: a hand moving to the side for half a second, then nothing for as long. */
+export async function saveClip(page: Page, label: string) {
+  const frames = new Float32Array(FRAME_SIZE * 30);
+  for (let i = 0; i < 15; i++) {
+    const frame = frames.subarray(i * FRAME_SIZE);
+    const x = 0.35 + i * 0.01;
+    // Shoulders, elbows and wrists, then the hand: five fingers of four points above the wrist.
+    [[0.65, 0.5], [0.35, 0.5], [0.72, 0.75], [0.28, 0.75], [0.7, 0.95], [x, 0.6]].forEach(([px, py], n) =>
+      frame.set([px, py, 0], POSE + (11 + n) * 3),
+    );
+    frame.set([x, 0.6, 0], RIGHT_HAND);
+    for (let p = 0; p < 20; p++)
+      frame.set([x + (Math.floor(p / 4) - 2) * 0.025, 0.53 - (p % 4) * 0.035, 0], RIGHT_HAND + (p + 1) * 3);
+  }
+  const answer = await page.request.post(`/api/clips?label=${label}&fps=30&take=${randomBytes(16).toString("hex")}`, {
+    data: Buffer.from(frames.buffer),
+    headers: { "Content-Type": "application/octet-stream" },
+  });
+  expect(answer.status()).toBe(201);
 }
 
 /** Has attempts scored and stored by the server, on every page opened after this. */

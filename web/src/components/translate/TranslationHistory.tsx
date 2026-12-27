@@ -5,9 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
+import { Deletable } from "@/components/ui/Deletable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { GlossTokens } from "@/components/ui/Gloss";
-import { IconChat, IconCheck, IconClock, IconCopy, IconSpeaker, IconTrash } from "@/components/ui/Icons";
+import { IconChat, IconCheck, IconClock, IconCopy, IconSpeaker } from "@/components/ui/Icons";
 import { Shell } from "@/components/ui/Shell";
 import { LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
@@ -230,32 +231,13 @@ function Row({
   /** Resolves true when the translation is gone (the row then unmounts). */
   onDelete: (id: number) => Promise<boolean>;
 }) {
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const deleteButton = useRef<HTMLButtonElement>(null);
-  const cancelButton = useRef<HTMLButtonElement>(null);
-  const returnFocus = useRef(false);
-
-  // Focus follows the question: to "Cancel" when it appears, back to "Delete" when it goes.
-  useEffect(() => {
-    if (confirming) cancelButton.current?.focus();
-    else if (returnFocus.current) {
-      returnFocus.current = false;
-      deleteButton.current?.focus();
-    }
-  }, [confirming]);
 
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), 2000);
     return () => clearTimeout(timer);
   }, [copied]);
-
-  const cancel = () => {
-    returnFocus.current = true;
-    setConfirming(false);
-  };
 
   return (
     <Card as="li" data-row-id={row.id} tabIndex={-1} className="flex flex-col gap-3">
@@ -266,66 +248,25 @@ function Row({
           <IconClock size={16} />
           {new Date(row.created_at).toLocaleString()}
         </time>
-        {confirming ? (
-          // Keyed so React mounts new buttons instead of restyling the old ones, which would fade the colours in.
-          <div
-            key="confirm"
-            role="group"
-            aria-label="Confirm delete"
-            className="flex flex-wrap items-center gap-2 rounded-control bg-danger-soft py-1 pr-1 pl-3"
+        <Deletable name={`translation: ${row.sentence}`} focusId={row.id} onDelete={() => onDelete(row.id)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
+            onClick={async () => setCopied(await onCopy(row.sentence))}
+            aria-label={`${copied ? "Copied" : "Copy"} translation: ${row.sentence}`}
           >
-            <span className="font-medium text-danger-fg">Delete for good?</span>
-            <Button
-              size="sm"
-              variant="danger"
-              loading={busy}
-              aria-label={`Yes, delete translation: ${row.sentence}`}
-              onClick={async () => {
-                setBusy(true);
-                if (await onDelete(row.id)) return;
-                // Still here means the delete failed; the page says so above the list.
-                setBusy(false);
-                cancel();
-              }}
-            >
-              Delete
+            {copied ? "Copied" : "Copy"}
+          </Button>
+          {canSpeak && (
+            <Button size="sm" variant="ghost" icon={<IconSpeaker size={16} />} onClick={() => {
+              hush();
+              speak(row.sentence);
+            }}>
+              Speak
             </Button>
-            <Button ref={cancelButton} size="sm" variant="ghost" onClick={cancel} disabled={busy}>
-              Cancel
-            </Button>
-          </div>
-        ) : (
-          <div key="actions" className="flex flex-wrap items-center gap-1">
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
-              onClick={async () => setCopied(await onCopy(row.sentence))}
-              aria-label={`${copied ? "Copied" : "Copy"} translation: ${row.sentence}`}
-            >
-              {copied ? "Copied" : "Copy"}
-            </Button>
-            {canSpeak && (
-              <Button size="sm" variant="ghost" icon={<IconSpeaker size={16} />} onClick={() => {
-                hush();
-                speak(row.sentence);
-              }}>
-                Speak
-              </Button>
-            )}
-            <Button
-              ref={deleteButton}
-              data-delete-id={row.id}
-              size="sm"
-              variant="danger-ghost"
-              icon={<IconTrash size={16} />}
-              onClick={() => setConfirming(true)}
-              aria-label={`Delete translation: ${row.sentence}`}
-            >
-              Delete
-            </Button>
-          </div>
-        )}
+          )}
+        </Deletable>
       </div>
     </Card>
   );

@@ -17,6 +17,7 @@ const PAGES: [path: string, content: (page: Page) => ReturnType<Page["locator"]>
   ["/translations", (p) => p.getByText("Sentence 1.", { exact: true })],
   ["/account", (p) => p.getByRole("button", { name: "Delete my account…" })],
   ["/train", (p) => p.getByRole("region", { name: "Sign to record" })],
+  ["/record/clips", (p) => p.getByText("No clips yet.")],
   ["/record", (p) => p.getByRole("region", { name: "Sign to record" })],
 ];
 

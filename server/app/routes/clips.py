@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 import numpy as np
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -18,11 +18,26 @@ from app.core.db import get_db
 from app.models import Sign, User
 from app.recognition.features import IDLE_LABEL, decode_take
 from app.routes.deps import TakeId, current_user, read_take
-from app.services.clips import count_clips, find_clips, get_clips_dir, signer_id, write_clip
+from app.services.clips import (
+    count_clips,
+    delete_clips_of,
+    find_clips,
+    get_clips_dir,
+    list_clips,
+    read_frames,
+    signer_id,
+    write_clip,
+)
 
 router = APIRouter(prefix="/api/clips", tags=["clips"])
 
-_SAFE = re.compile(r"[A-Za-z0-9_-]+")
+# What a label or clip id may be before it becomes part of a path: nothing that leads out of
+# the folder or means something in a pattern, and no longer than a file name can be.
+_SAFE = re.compile(r"[A-Za-z0-9_-]{1,80}")
+# Where a page of clips begins: the time and id of the last one before it.
+_CURSOR = re.compile(r"([0-9]{1,20})-([A-Za-z0-9_-]{1,80})")
+
+MAX_PAGE = 100
 
 
 @router.post("", status_code=201)
@@ -78,13 +93,62 @@ def clip_counts(user: User = Depends(current_user), clips_dir: Path = Depends(ge
     return count_clips(clips_dir, signer_id(user.id))
 
 
-@router.delete("", status_code=204)
-def discard_clip(
-    take: TakeId, user: User = Depends(current_user), clips_dir: Path = Depends(get_clips_dir)
+@router.get("")
+def own_clips(
+    label: str,
+    limit: int = Query(default=MAX_PAGE, ge=1, le=MAX_PAGE),
+    before: str | None = None,
+    user: User = Depends(current_user),
+    clips_dir: Path = Depends(get_clips_dir),
 ):
-    """Make sure that the user's clip with this `take` id is not kept, whether or not it ever arrived."""
-    for path in find_clips(clips_dir, signer_id(user.id), take):
-        path.unlink(missing_ok=True)
+    """The user's clips of one sign, newest first. For the next page, pass `next` as `before`; it is null at the end."""
+    if not _SAFE.fullmatch(label):
+        raise HTTPException(404, "Unknown sign.")
+    cursor = None
+    if before is not None:
+        match = _CURSOR.fullmatch(before)
+        if match is None:
+            raise HTTPException(422, "Not a place in the list.")
+        cursor = (int(match[1]), match[2])
+    clips, after = list_clips(clips_dir, signer_id(user.id), label, limit, cursor)
+    return {"clips": clips, "next": after and f"{after[0]}-{after[1]}"}
+
+
+@router.get("/{label}/{clip_id}")
+def clip_frames(
+    label: str,
+    clip_id: str,
+    user: User = Depends(current_user),
+    clips_dir: Path = Depends(get_clips_dir),
+):
+    """The raw frames of one of the user's own clips, as they were uploaded."""
+    try:
+        frames = read_frames(_own_clip(clips_dir, user, label, clip_id))
+    except FileNotFoundError as e:
+        raise HTTPException(404, "Clip not found.") from e
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    return Response(frames, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+
+@router.delete("", status_code=204)
+def discard_clips(
+    take: TakeId | None = None,
+    label: str | None = None,
+    user: User = Depends(current_user),
+    clips_dir: Path = Depends(get_clips_dir),
+):
+    """Make sure that none of these clips of the user are kept, whether or not there are any:
+    the one with this `take` id, which may never have arrived, or all of one sign."""
+    if (take is None) == (label is None):
+        raise HTTPException(422, "Say which clips: by take or by label.")
+    if take is not None:
+        for path in find_clips(clips_dir, signer_id(user.id), take):
+            path.unlink(missing_ok=True)
+    elif _SAFE.fullmatch(label):
+        delete_clips_of(clips_dir, signer_id(user.id), label)
+    else:
+        raise HTTPException(404, "Unknown sign.")
 
 
 @router.delete("/{label}/{clip_id}", status_code=204)
@@ -94,11 +158,16 @@ def delete_clip(
     user: User = Depends(current_user),
     clips_dir: Path = Depends(get_clips_dir),
 ):
-    """Remove one of the user's own clips, for undoing a bad take."""
+    """Remove one of the user's own clips."""
+    try:
+        _own_clip(clips_dir, user, label, clip_id).unlink()
+    except FileNotFoundError as e:
+        raise HTTPException(404, "Clip not found.") from e
+
+
+def _own_clip(clips_dir: Path, user: User, label: str, clip_id: str) -> Path:
+    """Where the user's clip would be; 404 for anything that cannot be one of theirs."""
     owned = clip_id.startswith(f"{signer_id(user.id)}_")
     if not (owned and _SAFE.fullmatch(label) and _SAFE.fullmatch(clip_id)):
         raise HTTPException(404, "Clip not found.")
-    path = clips_dir / label / f"{clip_id}.npz"
-    if not path.is_file():
-        raise HTTPException(404, "Clip not found.")
-    path.unlink()
+    return clips_dir / label / f"{clip_id}.npz"

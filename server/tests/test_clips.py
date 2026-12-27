@@ -1,5 +1,9 @@
+import os
+import zipfile
+
 import numpy as np
 import pytest
+from sqlalchemy import func, select
 
 from app.main import app
 from app.models import User
@@ -164,3 +168,138 @@ def test_a_clip_that_fails_to_be_written_leaves_nothing(signed_in, clips_dir, mo
     with pytest.raises(OSError, match="disk full"):
         send(signed_in)
     assert list(clips_dir.glob("*/*")) == []
+
+
+def saved(client, count: int, clips_dir, label="A", start=1_800_000_000) -> list[str]:
+    """Records so many clips, a second apart, and gives their ids, newest first."""
+    ids = []
+    for i in range(count):
+        ids.insert(0, post(client, clip_bytes(frames=20 + i, seed=i), label=label, fps=20).json()["id"])
+        os.utime(clips_dir / label / f"{ids[0]}.npz", (start + i, start + i))
+    return ids
+
+
+@pytest.fixture
+def other(db_factory):
+    """Whose id begins like that of `user`, as u1 and u11 do."""
+    with db_factory() as db:
+        other = User(id=int(f"{db.scalar(select(func.max(User.id)))}1"), google_sub="sub-2", email="other@example.com")
+        db.add(other)
+        db.commit()
+        return other
+
+
+def test_clips_are_listed_newest_first_a_page_at_a_time(signed_in, user, other, clips_dir):
+    ids = saved(signed_in, 5, clips_dir)
+    saved(signed_in, 1, clips_dir, label="B")
+    signed_in.post(f"/test/login/{other.id}")
+    theirs = saved(signed_in, 2, clips_dir)
+    assert [c["id"] for c in signed_in.get("/api/clips?label=A").json()["clips"]] == theirs
+    signed_in.post(f"/test/login/{user.id}")
+
+    first = signed_in.get("/api/clips?label=A&limit=2").json()
+    assert first["clips"][0] == {"id": ids[0], "saved_at": "2027-01-15T08:00:04+00:00", "frames": 24, "fps": 20}
+    signed_in.delete(f"/api/clips/A/{ids[1]}")  # the page goes on from there all the same
+    second = signed_in.get("/api/clips", params={"label": "A", "limit": 2, "before": first["next"]}).json()
+    third = signed_in.get("/api/clips", params={"label": "A", "limit": 2, "before": second["next"]}).json()
+    assert [c["id"] for page in (first, second, third) for c in page["clips"]] == ids
+    assert third["next"] is None
+    exact = signed_in.get("/api/clips?label=A&limit=4").json()
+    assert len(exact["clips"]) == 4 and exact["next"] is None
+    assert signed_in.get("/api/clips?label=C").json() == {"clips": [], "next": None}
+
+
+def test_clips_of_the_same_moment_are_neither_skipped_nor_repeated(signed_in, clips_dir):
+    """As in a folder that was restored from a copy."""
+    ids = saved(signed_in, 5, clips_dir)
+    for path in clips_dir.glob("A/*"):
+        os.utime(path, (1, 1))
+    seen, place = [], {}
+    while place is not None:
+        page = signed_in.get("/api/clips", params={"label": "A", "limit": 2, **place}).json()
+        seen += [c["id"] for c in page["clips"]]
+        place = {"before": page["next"]} if page["next"] else None
+    assert sorted(seen) == sorted(ids) and len(seen) == 5
+
+
+def test_a_page_opens_only_its_own_files_and_unpacks_no_frames(signed_in, clips_dir, monkeypatch):
+    saved(signed_in, 6, clips_dir)
+    opened, unpacked = [], []
+    real, read = zipfile.ZipFile, zipfile.ZipExtFile.read
+    monkeypatch.setattr(zipfile, "ZipFile", lambda path, *args: opened.append(path) or real(path, *args))
+
+    def counted(self, n=-1):
+        data = read(self, n)
+        unpacked.append(len(data))
+        return data
+
+    monkeypatch.setattr(zipfile.ZipExtFile, "read", counted)
+    assert len(signed_in.get("/api/clips?label=A&limit=2").json()["clips"]) == 2
+    assert len(opened) == 2
+    assert sum(unpacked) < 1000  # one frame alone is 1024 bytes
+
+
+def test_a_damaged_clip_is_listed_and_can_be_deleted(signed_in, user, clips_dir):
+    (clips_dir / "A").mkdir()
+    whole = post(signed_in, clip_bytes()).json()["id"]
+    data = (clips_dir / "A" / f"{whole}.npz").read_bytes()
+    broken = {"empty": b"", "cut": data[: len(data) // 2], "text": b"not a zip file"}
+    for name, content in broken.items():
+        (clips_dir / "A" / f"u{user.id}_{name}.npz").write_bytes(content)
+    listed = {c["id"]: c["frames"] for c in signed_in.get("/api/clips?label=A").json()["clips"]}
+    assert listed == {whole: 30, **{f"u{user.id}_{name}": None for name in broken}}
+    for name in broken:
+        assert signed_in.get(f"/api/clips/A/u{user.id}_{name}").status_code == 422
+        assert signed_in.delete(f"/api/clips/A/u{user.id}_{name}").status_code == 204
+
+
+def test_a_clip_can_be_read_back_by_its_owner_alone(signed_in, user, other, clips_dir):
+    clip = post(signed_in, clip_bytes()).json()["id"]
+    response = signed_in.get(f"/api/clips/A/{clip}")
+    assert response.content == clip_bytes()
+    assert response.headers["cache-control"] == "no-store"
+    assert signed_in.get(f"/api/clips/B/{clip}").status_code == 404
+    signed_in.post(f"/test/login/{other.id}")
+    assert signed_in.get(f"/api/clips/A/{clip}").status_code == 404
+    signed_in.post("/api/auth/logout")
+    for path in ("/api/clips?label=A", f"/api/clips/A/{clip}"):
+        assert signed_in.get(path).status_code == 401
+    assert signed_in.delete("/api/clips?label=A").status_code == 401
+
+
+def test_deleting_needs_to_be_told_which_clips(signed_in, clips_dir):
+    post(signed_in, clip_bytes())
+    for query in ("", f"?take={TAKE}&label=A"):
+        assert signed_in.delete(f"/api/clips{query}").status_code == 422
+    assert signed_in.get("/api/clips/counts").json() == {"A": 1}
+
+
+def test_all_clips_of_a_sign_go_and_no_others(signed_in, user, other, clips_dir):
+    signed_in.post(f"/test/login/{other.id}")
+    theirs = saved(signed_in, 1, clips_dir)
+    signed_in.post(f"/test/login/{user.id}")
+    saved(signed_in, 3, clips_dir)
+    kept = saved(signed_in, 1, clips_dir, label="B")
+    assert signed_in.delete("/api/clips?label=A", headers={"X-User-Id": str(other.id)}).status_code == 409
+    assert signed_in.get("/api/clips/counts").json() == {"A": 3, "B": 1}
+    for _ in range(2):  # again after a lost answer
+        assert signed_in.delete("/api/clips?label=A").status_code == 204
+    assert sorted(p.stem for p in clips_dir.glob("*/*")) == sorted(theirs + kept)
+
+
+@pytest.mark.parametrize("trick", ["..", ".", "*", "[A]", "A%2F..%2FB", "%2e%2e", "..%2F..", "A%00", "A" * 300, "", "A%5C.."])
+def test_a_label_or_id_cannot_lead_elsewhere(signed_in, user, clips_dir, trick):
+    clip = post(signed_in, clip_bytes()).json()["id"]
+    outside = clips_dir.parent / f"u{user.id}_x.npz"
+    outside.write_bytes(b"")
+    mine = f"u{user.id}_"
+    refused = (404, 405, 422)
+    assert signed_in.get(f"/api/clips?label={trick}").status_code in refused
+    for path in (f"{trick}/{clip}", f"{trick}/{mine}x", f"A/{trick}", f"A/{mine}{trick}"):
+        for ask in (signed_in.get, signed_in.delete):
+            assert ask(f"/api/clips/{path}").status_code in refused, path
+    assert signed_in.delete(f"/api/clips?label={trick}").status_code in refused
+    for before in (trick, f"1-{trick}", f"-1-{clip}"):
+        assert signed_in.get(f"/api/clips?label=A&before={before}").status_code == 422
+    assert outside.exists()
+    assert signed_in.get("/api/clips/counts").json() == {"A": 1}

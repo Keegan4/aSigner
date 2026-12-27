@@ -3,7 +3,7 @@ export const TIMEOUT_MS = 15_000;
 /** For a recorded take, which a slow connection needs longer to send. */
 export const UPLOAD_TIMEOUT_MS = 60_000;
 
-export type Answer = { status: number; ok: boolean; json<T>(): T };
+export type Answer = { status: number; ok: boolean; json<T>(): T; bytes(): ArrayBuffer };
 
 /** A request that got no usable answer. The message is a sentence to show. */
 export class RequestError extends Error {
@@ -35,17 +35,18 @@ export async function request(path: string, init: RequestInit = {}, timeoutMs = 
   }, timeoutMs);
   try {
     const res = await fetch(path, { credentials: "same-origin", ...init, signal: giveUp.signal });
-    const text = await res.text(); // the body can stall as well
+    const body = await res.arrayBuffer(); // the body can stall as well
     return {
       status: res.status,
       ok: res.ok,
       json<T>() {
         try {
-          return JSON.parse(text) as T;
+          return JSON.parse(new TextDecoder().decode(body)) as T;
         } catch {
           throw new RequestError(BROKEN, res.status); // a proxy's error page, for example
         }
       },
+      bytes: () => body,
     };
   } catch {
     throw new RequestError(slow ? TOO_SLOW : navigator.onLine === false ? OFFLINE : UNREACHABLE);

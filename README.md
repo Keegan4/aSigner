@@ -29,7 +29,7 @@ FastAPI: normalise -> sign model -> scoring / captions -> Postgres
 
 ![Landmark pipeline and SignNet architecture](docs/figures/fig1_architecture.png)
 
-Video never leaves the browser. Only landmark coordinates are sent. Progress and past translations are stored as text. Training clips recorded on `/record` are stored as landmark coordinates (no video) until you delete them (on that page, during the same visit) or your account. `/account` (follow your name in the header) shows how much is stored, downloads it as one JSON file (without the clips' coordinates) and deletes the account with all of it. Takes from `/train` are anonymous, so they are not part of an account and stay.
+Video never leaves the browser. Only landmark coordinates are sent. Progress and past translations are stored as text. Training clips recorded on `/record` are stored as landmark coordinates (no video) until you delete them or your account. `/record/clips` (linked from `/record` and `/account`) lists them by sign, replays the points as a drawing and deletes one clip or all of a sign. `/account` (follow your name in the header) shows how much is stored, downloads it as one JSON file (without the clips' coordinates) and deletes the account with all of it. Takes from `/train` are anonymous, so they are not part of an account and stay.
 
 ## Run locally
 

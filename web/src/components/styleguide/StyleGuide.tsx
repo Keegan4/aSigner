@@ -22,6 +22,7 @@ import { SessionSummary } from "@/components/ui/SessionSummary";
 import { Demo, Mastery, Shell } from "@/components/ui/Shell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Stat, StatGrid } from "@/components/ui/Stat";
+import { Deletable } from "@/components/ui/Deletable";
 import { LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 
@@ -211,6 +212,7 @@ export function StyleGuide() {
         <ServerUnreachable message="You are offline. Check your connection." onRetry={() => {}} />
         <ServerUnreachable onRetry={() => {}} />
         <SomebodyElse />
+        <Deletable name="an example" onDelete={async () => false} />
         <LoadingBlock lines={2} />
         <EmptyState
           icon={<Icons.IconClock size={24} />}

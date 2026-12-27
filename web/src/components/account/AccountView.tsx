@@ -61,7 +61,8 @@ export function AccountView() {
           <li>
             <strong className="font-semibold">Recorded clips:</strong> what you saved on{" "}
             <TextLink href="/record">Record training clips</TextLink>, as points on your hands, body and face, for training
-            the sign model.
+            the sign model. You can look at them and delete them under{" "}
+            <TextLink href="/record/clips">Your recorded clips</TextLink>.
           </li>
         </ul>
         <p className="text-sm text-muted">Video never leaves your browser, so none is stored.</p>

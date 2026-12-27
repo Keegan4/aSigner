@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { TakeRecorder } from "@/components/camera/TakeRecorder";
+import { ButtonLink } from "@/components/ui/Button";
 import { Shell } from "@/components/ui/Shell";
 import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
@@ -72,7 +73,13 @@ export function Recorder() {
   );
 
   return (
-    <Shell back="/" backLabel="Lessons" title="Record training clips" width="default">
+    <Shell
+      back="/"
+      backLabel="Lessons"
+      title="Record training clips"
+      width="default"
+      actions={loaded ? <ButtonLink href="/record/clips">Your recorded clips</ButtonLink> : undefined}
+    >
       {state.status === "loading" ? (
         <LoadingBlock lines={4} />
       ) : state.status === "error" ? (
