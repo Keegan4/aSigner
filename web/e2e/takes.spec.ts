@@ -1,0 +1,82 @@
+import type { Page } from "@playwright/test";
+
+import { expect, show, test } from "./test";
+
+const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
+const target = (page: Page) => page.getByRole("region", { name: "Sign to record" });
+const keepGoing = (page: Page) => page.getByRole("switch", { name: /^Keep going/ });
+const status = (page: Page, text: string | RegExp) => page.getByRole("status").filter({ hasText: text });
+
+// The stand-in model has not learnt D, and has learnt B.
+test("a hands-free run goes on to the next sign that needs takes, and its last take can be undone", async ({ page, api }) => {
+  await api.reset({ clips: { "*": 25, B: 24, D: 24 } });
+  await page.goto("/record");
+  await expect(target(page)).toContainText("D");
+  await expect(target(page)).toContainText("24 of 25 for this sign");
+  await expect(page.getByText("2 takes to go")).toBeVisible();
+  await keepGoing(page).press("Space");
+  await button(page, "Record").click();
+  await expect(button(page, "Stop")).toBeVisible();
+
+  await expect(status(page, "Next: B.")).toBeVisible({ timeout: 10_000 });
+  await expect(target(page)).toContainText("24 of 25 for this sign");
+  await expect(status(page, "Every sign has its 25 takes.")).toBeVisible({ timeout: 15_000 });
+  await expect(button(page, "Record")).toBeEnabled();
+  const counts = async () => (await page.request.get("/api/clips/counts")).json();
+  expect(await counts()).toMatchObject({ B: 25, D: 25 });
+
+  await page.keyboard.press("Backspace");
+  await expect(status(page, "Deleted the last take of B.")).toBeVisible();
+  await page.keyboard.press("Backspace");
+  await expect(status(page, "Deleted the last take of D.")).toBeVisible();
+  await expect(button(page, "Delete last take")).toBeDisabled();
+  expect(await counts()).toMatchObject({ B: 24, D: 24 });
+});
+
+test("a hands-free run records take after take until it is stopped", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/train");
+  await expect(target(page)).toContainText("0 of 25 from you");
+  await keepGoing(page).press("Space");
+  await button(page, "Record").click();
+  const taken = async (n: number) =>
+    expect(async () => {
+      await page.clock.runFor(200);
+      await expect(target(page)).toContainText(`${n} of 25 from you`, { timeout: 100 });
+    }).toPass({ intervals: [50] });
+  await taken(1);
+  await expect(status(page, /^Saved 1 of 25\. Move a little/)).toBeVisible();
+  await taken(2);
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Record")).toBeEnabled();
+  await page.clock.runFor(10_000);
+  await expect(target(page)).toContainText("2 of 25 from you");
+});
+
+test("a take without a hand is not saved, except of no sign", async ({ page }) => {
+  let sent = 0;
+  page.on("request", (r) => void (r.url().includes("/api/training/samples") && sent++));
+  await page.goto("/train");
+  await keepGoing(page).press("Space");
+  await show(page, null);
+  await button(page, "Record").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("No hand was in view, so that take was not saved.");
+  await expect(button(page, "Record")).toBeEnabled(); // and the run is over
+  expect(sent).toBe(0);
+  await expect(target(page)).toContainText("0 of 25 from you");
+
+  await button(page, /^No sign/).click();
+  await keepGoing(page).press("Space");
+  await button(page, "Record").click();
+  await expect(target(page)).toContainText("1 of 25 from you");
+  expect(sent).toBe(1);
+});
+
+test("a sign left during its countdown can be recorded on coming back", async ({ page }) => {
+  await page.goto("/record");
+  await button(page, "Record").click();
+  await expect(status(page, "Get the sign ready")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await expect(button(page, "Record")).toBeEnabled();
+});

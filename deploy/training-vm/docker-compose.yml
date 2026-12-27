@@ -37,6 +37,9 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
       FRONTEND_URL: https://${SITE_ADDRESS:?Set SITE_ADDRESS in .env}
       TRAINING_ACCESS_CODE: ${TRAINING_ACCESS_CODE:?Set TRAINING_ACCESS_CODE in .env}
+    volumes:
+      # Only to know which signs the model has learnt, so that /train asks for the others first.
+      - ../../server/models:/app/models:ro
     depends_on:
       postgres:
         condition: service_healthy

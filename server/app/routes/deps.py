@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.models import User
 from app.recognition.features import TAKE_MAX_BYTES
+from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 
 
 def current_user(request: Request, db: Session = Depends(get_db)) -> User:
@@ -15,6 +16,15 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     # thread, an upload or the sentence model. The loaded user stays readable.
     db.commit()
     return user
+
+
+def learnt_signs(
+    recogniser: Recogniser | UnusableModel | None = Depends(get_recogniser),
+) -> frozenset[str] | None:
+    """The glosses the installed model can score, or None without a usable model."""
+    if recogniser is None or isinstance(recogniser, UnusableModel):
+        return None
+    return frozenset(recogniser.labels)
 
 
 async def read_take(request: Request) -> bytes:

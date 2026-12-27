@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import get_db
-from app.routes.deps import read_take
+from app.routes.deps import learnt_signs, read_take
 from app.services import training
 from app.services.training import TrainingError
 
@@ -46,12 +46,17 @@ class NewSign(BaseModel):
 
 
 @router.get("/signs", dependencies=[Depends(require_access)])
-def signs(x_contributor: str | None = Header(default=None), db: Session = Depends(get_db)):
-    """Every sign that can be recorded, with take counts (all, and this browser's)."""
+def signs(
+    x_contributor: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+    learnt: frozenset[str] | None = Depends(learnt_signs),
+):
+    """Every sign that can be recorded, with take counts (all, and this browser's) and
+    whether the model has learnt it, so that the page can ask for what is missing."""
     mine = None
     if x_contributor:
         mine = _run(training.contributor_id, x_contributor)
-    return [vars(s) for s in training.list_signs(db, mine)]
+    return [vars(s) for s in training.list_signs(db, mine, learnt)]
 
 
 @router.post("/signs", status_code=201, dependencies=[Depends(require_access)])

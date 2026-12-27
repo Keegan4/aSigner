@@ -3,13 +3,14 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Chip } from "@/components/ui/Chip";
-import { IconArrowLeft, IconArrowRight, IconCheck, IconRecord, IconTrash } from "@/components/ui/Icons";
+import { IconArrowLeft, IconArrowRight, IconCheck, IconClose, IconRecord, IconTrash } from "@/components/ui/Icons";
 import { Kbd } from "@/components/ui/Kbd";
 import { Meter } from "@/components/ui/Meter";
+import { Switch } from "@/components/ui/Switch";
+import { cn } from "@/lib/cn";
 
 /*
- * Presentational parts shared by the two take recorders (/record and /train).
- * Each page keeps its own state, timers and uploads and passes values in.
+ * Presentational parts of the take recorder (TakeRecorder.tsx).
  */
 
 /** The sign being recorded, large, with progress towards the per-sign target. */
@@ -66,23 +67,31 @@ export function CaptureSign({
 }
 
 /**
- * Previous, Record, Next and Delete last take, with the keyboard shortcuts the
- * page listens for. The key hints are visual only; the buttons keep plain names.
+ * Previous, Record or Stop, Next, the hands-free switch and Delete last take, with
+ * the keyboard shortcuts the page listens for. The key hints are visual only; the
+ * buttons keep plain names.
  */
 export function CaptureControls({
   onPrevious,
   onRecord,
+  onStop,
   onNext,
   onUndo,
   canRecord,
   canUndo,
+  handsFree,
+  onHandsFree,
 }: {
   onPrevious: () => void;
   onRecord: () => void;
+  /** Given while there is something to stop: takes the place of Record. */
+  onStop?: () => void;
   onNext: () => void;
   onUndo: () => void;
   canRecord: boolean;
   canUndo: boolean;
+  handsFree: boolean;
+  onHandsFree: (on: boolean) => void;
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -90,9 +99,20 @@ export function CaptureControls({
         <Button onClick={onPrevious} icon={<IconArrowLeft size={18} />} className="max-sm:px-3">
           <span className="max-sm:sr-only">Previous</span>
         </Button>
-        <Button variant="primary" size="lg" onClick={onRecord} disabled={!canRecord} icon={<IconRecord size={20} />}>
-          Record
-          <Kbd className="ml-1 border-on-accent/40 bg-transparent text-on-accent shadow-none pointer-coarse:hidden">
+        <Button
+          variant={onStop ? "secondary" : "primary"}
+          size="lg"
+          onClick={onStop ?? onRecord}
+          disabled={!onStop && !canRecord}
+          icon={onStop ? <IconClose size={20} /> : <IconRecord size={20} />}
+        >
+          {onStop ? "Stop" : "Record"}
+          <Kbd
+            className={cn(
+              "ml-1 pointer-coarse:hidden",
+              !onStop && "border-on-accent/40 bg-transparent text-on-accent shadow-none",
+            )}
+          >
             <span aria-hidden>Space</span>
           </Kbd>
         </Button>
@@ -100,14 +120,21 @@ export function CaptureControls({
           <span className="max-sm:sr-only">Next</span>
         </Button>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted pointer-coarse:hidden">
-          <Kbd>Space</Kbd> records · <Kbd>←</Kbd> <Kbd>→</Kbd> change the sign
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <Switch
+          checked={handsFree}
+          onChange={(e) => onHandsFree(e.target.checked)}
+          label="Keep going"
+          description="Take after take, then the next sign that needs them"
+        />
         <Button size="sm" variant="danger-ghost" onClick={onUndo} disabled={!canUndo} icon={<IconTrash size={16} />}>
           Delete last take
         </Button>
       </div>
+      <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted pointer-coarse:hidden">
+        <Kbd>Space</Kbd> records or stops · <Kbd>←</Kbd> <Kbd>→</Kbd> change the sign · <Kbd>Backspace</Kbd> deletes the
+        last take
+      </p>
     </div>
   );
 }
@@ -129,11 +156,9 @@ export type SignChipItem = {
 export function SignChips({
   items,
   onSelect,
-  empty,
 }: {
   items: SignChipItem[];
   onSelect: (key: string) => void;
-  empty?: ReactNode;
 }) {
   return (
     <ul className="flex flex-wrap gap-1.5">
@@ -158,7 +183,6 @@ export function SignChips({
           </Chip>
         </li>
       ))}
-      {!items.length && empty && <li className="text-sm text-muted">{empty}</li>}
     </ul>
   );
 }

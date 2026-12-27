@@ -13,6 +13,8 @@ export type Seed = {
   tried?: string[];
   /** Sign, days ago, passed. */
   attempts?: [string, number, boolean][];
+  /** Takes on /record by sign; "*" is for every sign not named. */
+  clips?: Record<string, number>;
 };
 
 /** The Python server (server.py), which a test may stop and start again. */
@@ -29,6 +31,7 @@ export class ApiServer {
         FRONTEND_URL: WEB,
         DEV_LOGIN: "true",
         TRAINING_ACCESS_CODE: "e2e",
+        CLIPS_DIR: join(this.dir, "clips"),
       },
     });
     this.process = child;

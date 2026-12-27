@@ -3,8 +3,10 @@ import pytest
 from sqlalchemy import select
 
 from app.core.config import get_settings
+from app.main import app
 from app.models import TrainingSample
 from app.recognition.features import FRAME_SIZE
+from app.recognition.recogniser import get_recogniser
 from app.services.training import contributor_id
 
 ME = {"X-Contributor": "a" * 32}
@@ -45,15 +47,27 @@ def test_access_code(client, monkeypatch):
 
 def test_sign_list_has_lessons_custom_and_idle(client):
     rows = client.get("/api/training/signs").json()
-    assert rows[0] == {"label": "A", "description": "", "source": "lesson", "total": 0, "mine": 0}
+    assert rows[0] == {"label": "A", "description": "", "source": "lesson", "total": 0, "mine": 0, "can_score": None}
     assert rows[-1]["label"] == "_idle" and rows[-1]["source"] == "idle"
 
     made = client.post("/api/training/signs", json={"label": "  thank you ", "description": "Flat hand from chin"})
     assert made.status_code == 201 and made.json()["label"] == "THANK-YOU"
     custom = [r for r in client.get("/api/training/signs").json() if r["source"] == "custom"]
     assert custom == [
-        {"label": "THANK-YOU", "description": "Flat hand from chin", "source": "custom", "total": 0, "mine": 0}
+        {"label": "THANK-YOU", "description": "Flat hand from chin", "source": "custom", "total": 0, "mine": 0,
+         "can_score": None}
     ]
+
+
+def test_sign_list_says_what_the_model_has_learnt(client):
+    class Model:
+        labels = ["A", "_idle"]
+
+    client.post("/api/training/signs", json={"label": "WAVE"})
+    app.dependency_overrides[get_recogniser] = Model
+    learnt = {r["label"]: r["can_score"] for r in client.get("/api/training/signs").json()}
+    assert [label for label, known in learnt.items() if known] == ["A", "_idle"]
+    assert learnt["B"] is False and learnt["WAVE"] is False
 
 
 @pytest.mark.parametrize("label", ["", "  ", "../x", "_idle", "café", "x" * 41, "-"])

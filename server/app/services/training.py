@@ -82,9 +82,12 @@ class SignCount:
     source: str  # "lesson", "custom" or "idle"
     total: int
     mine: int
+    can_score: bool | None  # whether the model has learnt it; None without a model
 
 
-def list_signs(db: Session, contributor: str | None) -> list[SignCount]:
+def list_signs(
+    db: Session, contributor: str | None, learnt: frozenset[str] | None = None
+) -> list[SignCount]:
     """Every collectable sign: lesson signs, then signs added here, then "No sign"."""
     totals = dict(
         db.execute(select(TrainingSample.label, func.count()).group_by(TrainingSample.label)).all()
@@ -100,7 +103,10 @@ def list_signs(db: Session, contributor: str | None) -> list[SignCount]:
         )
 
     def row(label: str, description: str, source: str) -> SignCount:
-        return SignCount(label, description, source, totals.get(label, 0), mine.get(label, 0))
+        can_score = None if learnt is None else label in learnt
+        return SignCount(
+            label, description, source, totals.get(label, 0), mine.get(label, 0), can_score
+        )
 
     lesson = db.scalars(select(Sign).order_by(Sign.id)).all()
     custom = db.scalars(select(TrainingSign).order_by(TrainingSign.label)).all()

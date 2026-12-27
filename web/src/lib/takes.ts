@@ -1,0 +1,94 @@
+import { hasHand } from "@/lib/handWatch";
+import { FRAME_SIZE } from "@/lib/tracking/features";
+
+/**
+ * What the two take recorders (/record and /train) decide: which sign needs
+ * takes most, and whether a take is worth keeping.
+ */
+
+/** Counted down before a take and before a practice attempt, so both start alike. */
+export const COUNTDOWN_SECONDS = 3;
+/** Takes to aim for, per sign and signer. */
+export const TARGET_PER_SIGN = 25;
+/** How long a hands-free run shows that a take was saved before the next countdown. */
+export const TAKE_PAUSE_MS = 1500;
+/** The same before a new sign, which has to be read and remembered. */
+export const SIGN_PAUSE_MS = 4000;
+// A sign's take is kept when a hand was tracked in at least this share of its
+// frames. Low, because tracking drops out while a hand moves fast.
+const MIN_HAND_SHARE = 0.25;
+const MIN_FRAMES = 5;
+
+/** Must match IDLE_LABEL in server/app/recognition/features.py. */
+export const IDLE_LABEL = "_idle";
+
+export type TakeSign = {
+  label: string;
+  /** This signer's takes, which count towards the target. */
+  takes: number;
+  /** Everyone's takes, where others record too. */
+  everyone?: number;
+  /** False when the installed model has not learnt the sign; null when there is no model to ask. */
+  learnt: boolean | null;
+};
+
+export type SavedTake = { id: string | number; label: string };
+
+export const signName = (label: string) => (label === IDLE_LABEL ? "No sign" : label);
+
+/** The traced letters, and every word: only a single letter can be a held shape. */
+export const moves = (label: string) => label.length > 1 || label === "J" || label === "Z";
+
+const isDone = (sign: TakeSign) => sign.takes >= TARGET_PER_SIGN;
+
+/** Signs the model has not learnt first, then those with takes to go, then the fewest takes. */
+export function byNeed<T extends TakeSign>(signs: T[]): T[] {
+  const order = (s: T) => [s.learnt === false ? 0 : 1, isDone(s) ? 1 : 0, s.everyone ?? s.takes, s.takes];
+  return signs
+    .map((sign) => ({ sign, key: order(sign) }))
+    .sort((a, b) => a.key.map((v, i) => v - b.key[i]).find((d) => d !== 0) ?? 0)
+    .map(({ sign }) => sign);
+}
+
+/** The sign to record next, or null when every one has reached the target. */
+export const neediest = (signs: TakeSign[]) => byNeed(signs.filter((s) => !isDone(s)))[0] ?? null;
+
+/** How far the whole set is. Takes beyond the target do not make up for another sign's. */
+export function overall(signs: TakeSign[]) {
+  return {
+    signs: signs.filter(isDone).length,
+    takes: signs.reduce((n, s) => n + Math.min(s.takes, TARGET_PER_SIGN), 0),
+    target: signs.length * TARGET_PER_SIGN,
+  };
+}
+
+/** Why a take is not worth saving, or null when it is. */
+export function flaw(label: string, frames: Float32Array[]): string | null {
+  if (frames.length < MIN_FRAMES) return "Too few frames were captured. Check the camera and try again.";
+  // A resting take may have no hands in view at all, so this is for signs only.
+  if (label === IDLE_LABEL) return null;
+  const withHand = frames.filter(hasHand).length;
+  if (withHand === 0) return "No hand was in view, so that take was not saved.";
+  if (withHand < frames.length * MIN_HAND_SHARE) return "A hand was hardly in view, so that take was not saved.";
+  return null;
+}
+
+/** Whether anybody was in front of the camera, which is all a "No sign" take can be asked for. */
+export const someoneThere = (label: string, frames: Float32Array[]) =>
+  frames.some(label === IDLE_LABEL ? (frame) => frame.some((v) => v !== 0) : hasHand);
+
+/** The frames back to back, as the server takes them. */
+export function pack(frames: Float32Array[]): Float32Array<ArrayBuffer> {
+  const body = new Float32Array(frames.length * FRAME_SIZE);
+  frames.forEach((frame, i) => body.set(frame, i * FRAME_SIZE));
+  return body;
+}
+
+// The model has to recognise signs from any of these, as the README asks. One at
+// a time, so that somebody standing back from the screen can take it in.
+const CHANGES = [
+  "Change your distance from the camera a little.",
+  "Move a little to one side, or higher or lower.",
+  "Change your hand angle a little.",
+];
+export const changeAfter = (takes: number) => CHANGES[takes % CHANGES.length];

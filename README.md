@@ -75,7 +75,7 @@ npm run e2e
 ## Training the sign model
 
 1. Add `DEV_LOGIN=true` to `.env` to sign in locally without Google (ignored unless `FRONTEND_URL` is localhost), or set up Google sign-in.
-2. Open `/record` and record takes for each sign. Aim for 25 per sign, and vary distance, position and hand angle. Clips are saved under `server/data/clips/`.
+2. Open `/record` and record takes for each sign. The signs that need takes most come first, and "Keep going" records one take after another without touching the keyboard. Aim for 25 per sign, and vary distance, position and hand angle. Clips are saved under `server/data/clips/`.
 3. Train and export:
 
 ```bash

@@ -5,6 +5,7 @@ outlives a restart, as a real one does.
 """
 import asyncio
 import os
+import shutil
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -22,11 +23,13 @@ from sqlalchemy import delete, select  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
 from app.core.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import Attempt, Progress, Sign, Translation, User, now  # noqa: E402
+from app.models import Attempt, Progress, Sign, TrainingSample, Translation, User, now  # noqa: E402
+from app.recognition.features import IDLE_LABEL  # noqa: E402
 from app.recognition.recogniser import get_recogniser  # noqa: E402
 from app.routes.auth import upsert_user  # noqa: E402
 from app.seed import load_seed  # noqa: E402
 from app.services import sentence  # noqa: E402
+from app.services.clips import get_clips_dir, signer_id  # noqa: E402
 from tests.test_translate import FakeRecogniser  # noqa: E402
 
 
@@ -62,12 +65,15 @@ def reset(
     due: list[str] = Body([]),
     tried: list[str] = Body([]),
     attempts: list[tuple[str, float, bool]] = Body([]),
+    clips: dict[str, int] = Body({}),
 ):
     """Leave the dev user with exactly this: so many translations, these signs
-    due, these practised but not due, and these attempts (sign, days ago, passed)."""
+    due, these practised but not due, these attempts (sign, days ago, passed) and
+    so many takes by sign, "*" being every other sign."""
     write.set()
+    shutil.rmtree(get_clips_dir(), ignore_errors=True)
     with SessionLocal() as db:
-        for table in (Attempt, Progress, Translation, User):
+        for table in (Attempt, Progress, Translation, TrainingSample, User):
             db.execute(delete(table))
         user = upsert_user(db, {"sub": "dev-local", "email": "dev@localhost", "name": "Local developer"})
         sign_ids = {gloss: id_ for id_, gloss in db.execute(select(Sign.id, Sign.gloss))}
@@ -84,6 +90,11 @@ def reset(
             at = now() - timedelta(days=days_ago)
             db.add(Attempt(user_id=user.id, sign_id=sign_ids[gloss], score=0.9 if passed else 0.1,
                            passed=passed, created_at=at))
+        for label in [*sign_ids, IDLE_LABEL]:
+            folder = get_clips_dir() / label
+            folder.mkdir(parents=True)
+            for i in range(clips.get(label, clips.get("*", 0))):
+                (folder / f"{signer_id(user)}_{i}.npz").touch()
         db.commit()
 
 

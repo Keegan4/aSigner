@@ -48,6 +48,7 @@ const OVERLAYS: StageOverlay[] = [
   { kind: "recording", seconds: 1 },
   { kind: "busy", label: "Checking…" },
   { kind: "result", passed: true, label: "Recognised" },
+  { kind: "message", label: "Next: HOME", detail: "Get ready for a new sign." },
 ];
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -339,7 +340,7 @@ export function StyleGuide() {
           </CameraStage>
           <div className="flex flex-col gap-4">
             <CaptureSign label="B" count={12} target={25} countText="12 of 25 for this sign" details="40 clips in total" />
-            <CaptureControls onPrevious={() => {}} onRecord={() => {}} onNext={() => {}} onUndo={() => {}} canRecord canUndo={false} />
+            <CaptureControls onPrevious={() => {}} onRecord={() => {}} onNext={() => {}} onUndo={() => {}} canRecord canUndo={false} handsFree={false} onHandsFree={() => {}} />
           </div>
         </div>
         <SignChips

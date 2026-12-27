@@ -4,18 +4,9 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.db import get_db
 from app.models import Lesson, LessonSign, Sign
-from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
+from app.routes.deps import learnt_signs
 
 router = APIRouter(prefix="/api/lessons", tags=["lessons"])
-
-
-def learnt_signs(
-    recogniser: Recogniser | UnusableModel | None = Depends(get_recogniser),
-) -> frozenset[str] | None:
-    """The glosses the installed model can score, or None without a usable model."""
-    if recogniser is None or isinstance(recogniser, UnusableModel):
-        return None
-    return frozenset(recogniser.labels)
 
 
 @router.get("")

@@ -28,10 +28,10 @@ import { cn } from "@/lib/cn";
 import { handsFreeStep, MAX_MISSES, RESULT_PAUSE_MS } from "@/lib/handsFree";
 import { TOO_MANY_TEXT } from "@/lib/reconnect";
 import { hasHand, watchHand } from "@/lib/handWatch";
+import { COUNTDOWN_SECONDS } from "@/lib/takes";
 
-const COUNTDOWN = 3;
-// Same countdown and take length as the training recorders (Recorder.tsx,
-// Trainer.tsx), so practice clips look like the clips the model was trained on.
+// The countdown and the length are those of the takes the model is trained on
+// (hooks/useTakes.ts), so that an attempt looks like them.
 const RECORD_MS = CLIP_SECONDS * 1000;
 
 type Link_ = "connecting" | "open" | "reconnecting" | "signed-out" | "too-many" | "closed";
@@ -123,7 +123,7 @@ export function PracticeSession({
       setPhase({ name: "countdown", left });
       timer.current = setTimeout(() => tick(left - 1), 1000);
     };
-    tick(COUNTDOWN);
+    tick(COUNTDOWN_SECONDS);
   }, [setPhase, signId]);
 
   const nextRef = useRef(next);

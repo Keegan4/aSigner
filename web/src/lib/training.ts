@@ -7,6 +7,7 @@
  */
 
 import { request, RequestError, UPLOAD_TIMEOUT_MS } from "@/lib/request";
+import type { SavedTake } from "@/lib/takes";
 
 export type TrainingSign = {
   label: string;
@@ -16,9 +17,9 @@ export type TrainingSign = {
   total: number;
   /** Takes from this browser. */
   mine: number;
+  /** False when the server's sign model has not learnt it; null when there is no model to ask. */
+  can_score: boolean | null;
 };
-
-export type SavedTake = { id: number; label: string; frames: number };
 
 const CODE_KEY = "asigner.training.code";
 const TOKEN_KEY = "asigner.training.contributor";
@@ -92,12 +93,12 @@ export const addSign = (code: string, label: string, description: string) =>
 export const removeSign = (code: string, label: string) =>
   call<void>(code, `/signs/${encodeURIComponent(label)}`, { method: "DELETE" });
 
-export const saveTake = (code: string, label: string, fps: number, frames: Float32Array) =>
+export const saveTake = (code: string, label: string, fps: number, frames: Float32Array<ArrayBuffer>) =>
   call<SavedTake>(code, `/samples?${new URLSearchParams({ label, fps: fps.toFixed(2) })}`, {
     method: "POST",
     headers: { "Content-Type": "application/octet-stream" },
-    body: frames.buffer as ArrayBuffer,
+    body: frames,
   }, UPLOAD_TIMEOUT_MS);
 
-export const deleteTake = (code: string, id: number) =>
+export const deleteTake = (code: string, id: SavedTake["id"]) =>
   call<void>(code, `/samples/${id}`, { method: "DELETE" });
