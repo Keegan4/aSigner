@@ -1,10 +1,14 @@
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 from app.main import app
 from app.models import User
 from app.recognition.features import FRAME_SIZE, normalise
-from app.services.clips import get_clips_dir
+from app.services.clips import count_clips, get_clips_dir
 
 
 @pytest.fixture
@@ -164,3 +168,25 @@ def test_a_clip_that_fails_to_be_written_leaves_nothing(signed_in, clips_dir, mo
     with pytest.raises(OSError, match="disk full"):
         send(signed_in)
     assert list(clips_dir.glob("*/*")) == []
+
+
+def test_folders_are_counted_by_one_request_at_a_time(signed_in, clips_dir, monkeypatch):
+    """Together, each takes many times as long, and so does everything else."""
+    post(signed_in, clip_bytes())
+    both = threading.Barrier(2)
+    met = []
+    glob = Path.glob
+
+    def meet(path, pattern):
+        try:
+            both.wait(timeout=0.5)
+            met.append(path)
+        except threading.BrokenBarrierError:
+            pass
+        return glob(path, pattern)
+
+    monkeypatch.setattr(Path, "glob", meet)
+    with ThreadPoolExecutor(2) as pool:
+        counts = [pool.submit(count_clips, clips_dir, "u1") for _ in range(2)]
+        assert [c.result() for c in counts] == [{"A": 1}, {"A": 1}]
+    assert met == []
