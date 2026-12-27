@@ -1,6 +1,7 @@
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -47,6 +48,21 @@ def download(
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.post("/export")
+async def download_for(
+    request: Request,
+    user: User = Depends(current_user),
+    sessions: sessionmaker[Session] = Depends(get_session_factory),
+    clips_dir: Path = Depends(get_clips_dir),
+):
+    """The same, only for the user named in the body: `user=<id>`, as a form sends it.
+
+    A page can send no X-User-Id with what the browser is to save by itself."""
+    if await request.body() != f"user={user.id}".encode():
+        raise HTTPException(409, "Somebody else has signed in")
+    return await run_in_threadpool(download, user, sessions, clips_dir)
 
 
 @router.delete("", status_code=204)

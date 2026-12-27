@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { DeleteAccount } from "@/components/account/DeleteAccount";
+import { DownloadData } from "@/components/account/DownloadData";
 import { ButtonLink, TextLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
@@ -76,10 +77,7 @@ export function AccountView() {
           One JSON file with your profile, attempts, progress and translations. The clips themselves are left out; the file
           says how many there are for each sign.
         </p>
-        {/* The browser saves it as it arrives, however long it is, and says so if that fails. */}
-        <ButtonLink native href="/api/me/export" download className="self-start">
-          Download my data
-        </ButtonLink>
+        <DownloadData key={id} userId={id} />
       </Section>
 
       <Section id="delete" title="Delete your account">
