@@ -352,6 +352,9 @@ test.describe("translating a video", () => {
       });
     });
     let back = false;
+    // The live page is only passed through. Once a socket is routed, Playwright stands in for all of them, and
+    // it throws in the page, as a browser does not, when a message comes for one the page is just closing.
+    await page.routeWebSocket("**/ws/translate", () => {});
     await choose(page);
     await start(page).click();
     await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "100%");
