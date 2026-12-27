@@ -82,7 +82,7 @@ test("past translations are neither said to be deleted nor mixed with those of w
   await signIn(page, "somebody else");
   await page.getByRole("button", { name: "Delete translation: Sentence 59.", exact: true }).click();
   await page.getByRole("button", { name: "Yes, delete translation: Sentence 59." }).click();
-  await expect(told(page).or(page.getByText("Translation deleted."))).toBeVisible();
+  await expect(told(page).or(page.getByText(/^Translation deleted/))).toBeVisible();
   await expect(rows).toHaveCount(50); // it is still there, and so is said to be
   await page.getByRole("button", { name: "Load more" }).click();
   await expect(page.getByRole("button", { name: "Load more" })).toBeEnabled();

@@ -96,7 +96,9 @@ def reset(
             folder = get_clips_dir() / label
             folder.mkdir(parents=True)
             for i in range(clips.get(label, clips.get("*", 0))):
-                (folder / f"{signer_id(user.id)}_{i}.npz").touch()
+                clip = folder / f"{signer_id(user.id)}_{i}.npz"
+                clip.touch()
+                os.utime(clip, (1_700_000_000 + i, 1_700_000_000 + i))  # a second apart
         db.commit()
 
 

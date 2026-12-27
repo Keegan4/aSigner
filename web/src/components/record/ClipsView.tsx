@@ -32,6 +32,7 @@ async function load(): Promise<Overview | null> {
   return { user: me.id, signs: signs.sort((a, b) => signName(a.label).localeCompare(signName(b.label), "en")) };
 }
 
+const whenText = (clip: Clip) => new Date(clip.saved_at).toLocaleString();
 const clipsText = (n: number) => `${n} ${n === 1 ? "clip" : "clips"}`;
 
 /** Every clip the user has saved on /record, by sign, to look at and to delete. */
@@ -90,7 +91,8 @@ export function ClipsView() {
   async function removeClip({ label, count }: Sign, clip: Clip, next: string | undefined) {
     if (!(await remove(`/${label}/${clip.id}`, "That clip"))) return false;
     focusAfter.current = next ?? (count > 1 ? label : besides(label));
-    setNotice("Clip deleted.");
+    // Named, because the same words again would not be read out.
+    setNotice(`Clip from ${whenText(clip)} deleted.`);
     setData(
       (o) =>
         o && {
@@ -231,12 +233,12 @@ function ClipList({
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState<string | null>(null);
   const items = useRef<HTMLUListElement>(null);
-  const firstNew = useRef<number | null>(null);
+  const firstNew = useRef<string | null>(null);
 
-  // Reading goes on from the first new row.
+  // Reading goes on from the first new row, or from the page when there was none.
   useEffect(() => {
     if (firstNew.current === null) return;
-    (items.current?.children[firstNew.current] as HTMLElement | undefined)?.focus();
+    (items.current?.querySelector<HTMLElement>(`[data-clip-id="${firstNew.current}"]`) ?? visibleMain())?.focus();
     firstNew.current = null;
   }, [state]);
 
@@ -250,7 +252,7 @@ function ClipList({
     try {
       const page = await fetchClips(user, label, before);
       setFailed(false);
-      firstNew.current = clips.length;
+      firstNew.current = page?.clips[0]?.id ?? "";
       setData((p) => page && (p?.next === before ? { clips: [...p.clips, ...page.clips], next: page.next } : p));
     } catch (e) {
       if (e instanceof RequestError && e.status === 409) onReplaced();
@@ -263,11 +265,11 @@ function ClipList({
     <div className="flex flex-col gap-3">
       <ul ref={items} className="flex flex-col divide-y divide-line border-t border-line">
         {clips.map((clip, i) => {
-          const when = new Date(clip.saved_at).toLocaleString();
+          const when = whenText(clip);
           const name = `clip of ${signName(label)} from ${when}`;
           const shown = playing === clip.id;
           return (
-            <li key={clip.id} tabIndex={-1} className="flex flex-col gap-3 py-2">
+            <li key={clip.id} data-clip-id={clip.id} tabIndex={-1} className="flex flex-col gap-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                 <p className="text-sm">
                   <time dateTime={clip.saved_at}>{when}</time>

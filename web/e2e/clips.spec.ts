@@ -75,6 +75,48 @@ test("all clips of a sign are deleted at once, after asking", async ({ page, api
   await expect(page.getByText("0 of 25 for this sign")).toBeVisible();
 });
 
+test("a take deleted here is not taken off the count again by going back and undoing it", async ({ page, consoleErrors }) => {
+  await page.goto("/record");
+  await button(page, /^Record/).click();
+  await expect(page.getByText("1 of 25 for this sign")).toBeVisible();
+  await page.getByRole("link", { name: "Your recorded clips" }).click();
+  await button(page, /^Delete all clips of/).click();
+  await button(page, /^Yes, delete all clips of/).click();
+  await page.getByRole("main").getByRole("link", { name: "Record training clips" }).last().click();
+  await expect(page.getByText("0 of 25 for this sign")).toBeVisible();
+  await button(page, /^Delete last take/).click();
+  await expect(page.getByRole("status").filter({ hasText: "Deleted the last take" })).toBeVisible();
+  await expect(page.getByText("0 of 25 for this sign", { exact: true })).toBeVisible();
+  expect(consoleErrors.filter((e) => !/404 \(Not Found\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+test("reading goes on from the first clip that was not there, also when one is deleted meanwhile", async ({ page, api }) => {
+  await api.reset({ clips: { A: 45 } });
+  await page.goto("/record/clips");
+  await button(page, "Show clips of A").click();
+  await expect(clips(page)).toHaveCount(20);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/clips?*before=*", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await button(page, "Show more").click();
+  const said = page.getByRole("status").filter({ hasText: "deleted" });
+  const notices: (string | null)[] = [];
+  for (const left of [19, 18]) {
+    await button(page, /^Delete clip of A/).first().click();
+    await button(page, /^Yes, delete clip of A/).click();
+    await expect(clips(page)).toHaveCount(left);
+    notices.push(await said.textContent());
+  }
+  answer();
+  await expect(clips(page)).toHaveCount(38);
+  await expect(clips(page).nth(18)).toBeFocused();
+  expect(notices[1]).not.toBe(notices[0]); // the same words again are not read out
+});
+
 test("a failed deletion says so, and a clip that is gone already is no failure", async ({ page, api, consoleErrors }) => {
   await api.reset({ clips: { A: 2 } });
   await page.goto("/record/clips");
