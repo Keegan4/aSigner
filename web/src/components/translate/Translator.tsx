@@ -12,6 +12,7 @@ import {
   type Prediction,
   PredictionsPanel,
 } from "@/components/translate/DebugPanels";
+import { SentenceList } from "@/components/translate/SentenceList";
 import { type LiveSeen, TrainedSignsPanel } from "@/components/translate/TrainedSignsPanel";
 import { StatusDot } from "@/components/ui/Badge";
 import { Button, TextLink } from "@/components/ui/Button";
@@ -25,6 +26,7 @@ import { ServerUnreachable, SignInPrompt } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type ModelInfo, type Translation, WS_URL } from "@/lib/api";
+import { addPending, losePending, type PendingSentence, settlePending } from "@/lib/pendingSentences";
 import { openReconnecting, type ReconnectingSocket, TOO_MANY_TEXT } from "@/lib/reconnect";
 
 type Link_ = "connecting" | "open" | "reconnecting" | "signed-out" | "too-many" | "closed";
@@ -34,7 +36,9 @@ type Message =
   | { type: "ready"; model: ModelInfo | null }
   | ({ type: "window" } & Prediction)
   | { type: "gloss"; gloss: string; glosses: string[] }
-  | ({ type: "sentence" } & Translation)
+  /** A sentence has ended; its text follows with the same number. Older servers do not send this. */
+  | { type: "writing"; number: number; glosses: string[] }
+  | ({ type: "sentence"; number?: number } & Translation)
   | { type: "cleared" }
   | { type: "error"; code: string; message: string };
 
@@ -45,6 +49,7 @@ export function Translator() {
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [glosses, setGlosses] = useState<string[]>([]);
   const [sentences, setSentences] = useState<Translation[]>([]);
+  const [pending, setPending] = useState<PendingSentence[]>([]);
   const [speak, setSpeak] = useStoredFlag("speak-sentences", false);
   const [model, setModel] = useState<ModelInfo | null>(null);
   const [prediction, setPrediction] = useState<Prediction | null>(null);
@@ -75,8 +80,13 @@ export function Translator() {
         case "gloss":
           setGlosses(message.glosses);
           break;
-        case "sentence":
+        case "writing":
           setGlosses([]);
+          setPending((list) => addPending(list, message.number, message.glosses));
+          break;
+        case "sentence":
+          if (message.number === undefined) setGlosses([]);
+          else setPending((list) => settlePending(list, message.number!));
           setSentences((list) => [message, ...list]);
           if (speakRef.current && "speechSynthesis" in window) {
             window.speechSynthesis.speak(new SpeechSynthesisUtterance(message.sentence));
@@ -96,11 +106,13 @@ export function Translator() {
         if (state === "open") return; // counted as connected at "ready"
         setLink(state);
         setGlosses([]); // the server forgets an unfinished sentence with the connection
+        setPending(losePending);
       },
     });
     socket.current = ws;
     return () => {
       ws.close();
+      setPending(losePending);
       setLink("connecting"); // leaving the page only hides it; it may be shown again
       window.speechSynthesis?.cancel();
     };
@@ -225,18 +237,7 @@ export function Translator() {
                 <SectionHeading id="sentences" variant="eyebrow">
                   Sentences
                 </SectionHeading>
-                {sentences.length === 0 ? (
-                  <p className="text-sm text-muted">Finished sentences appear here and are saved.</p>
-                ) : (
-                  <ul aria-live="polite" className="flex flex-col gap-3">
-                    {sentences.map((s) => (
-                      <Card as="li" key={s.id} padding="sm" className="flex flex-col gap-2 sm:px-4">
-                        <p className="text-lg font-medium text-foreground">{s.sentence}</p>
-                        <GlossTokens glosses={s.glosses} size="sm" />
-                      </Card>
-                    ))}
-                  </ul>
-                )}
+                <SentenceList pending={pending} sentences={sentences} />
               </section>
             </>
           )}

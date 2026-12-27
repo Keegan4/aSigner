@@ -139,7 +139,9 @@ def test_translate_socket_stores_the_sentence(signed_in, user, db_factory, clock
         assert receive(ws) == {"type": "gloss", "gloss": "A", "glosses": ["A"]}
         assert receive(ws) == {"type": "gloss", "gloss": "B", "glosses": ["A", "B"]}
         ws.send_json({"type": "flush"})
+        assert receive(ws) == {"type": "writing", "number": 1, "glosses": ["A", "B"]}
         sentence = receive(ws)
+        assert sentence["number"] == 1
         assert (sentence["type"], sentence["glosses"], sentence["sentence"]) == ("sentence", ["A", "B"], "A B")
         assert sentence["from_model"] is False
 

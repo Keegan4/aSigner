@@ -14,7 +14,8 @@ MAX_WAITING = 512
 class Inbox:
     """Reads `ws` in a task of its own for as long as the `async with` block lasts.
 
-    Timing decides what is recognised, and writing a sentence can take seconds.
+    Timing decides what is recognised, and the server may be busy for a while:
+    with a prediction, or with more sentences to write than it will put off.
     Without this, every frame signed meanwhile would seem to arrive in the
     instant it is done, and those signs would be lost. When more than
     MAX_WAITING messages wait, the oldest frame is dropped.

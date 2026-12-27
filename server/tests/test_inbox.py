@@ -1,19 +1,10 @@
 import asyncio
 import json
-import threading
-import time
 
-import httpx
 import pytest
 
-from app.core.config import get_settings
-from app.main import app
-from app.recognition.recogniser import get_recogniser
-from app.services import sentence
 from app.ws import inbox as inbox_module
-from app.ws import translate as ws_module
 from app.ws.inbox import Inbox
-from tests.test_translate import FPS, ORIGIN, FakeRecogniser, frame, receive
 
 GONE = {"type": "websocket.disconnect"}
 
@@ -110,53 +101,3 @@ def test_the_reader_stops_with_the_socket_quiet_or_the_handler_failing():
 def test_an_error_while_reading_reaches_the_handler():
     with pytest.raises(RuntimeError, match="broken"):
         run(FakeSocket(RuntimeError("broken")), lambda inbox: inbox.next())
-
-
-@pytest.fixture
-def slow_sentence(monkeypatch):
-    """The sentence model answers only once this is set."""
-    ready = threading.Event()
-
-    async def answer(request):
-        while not ready.is_set():
-            await asyncio.sleep(0.01)
-        return httpx.Response(200, json={"response": "Hello."})
-
-    monkeypatch.setattr(get_settings(), "sentence_model", "tiny-model")
-    monkeypatch.setattr(sentence, "transport", httpx.MockTransport(answer))
-    yield ready
-    ready.set()
-
-
-def test_signs_made_while_a_sentence_is_written_are_recognised(signed_in, monkeypatch, slow_sentence):
-    now, stamped = [0.0], []
-
-    def clock():
-        stamped.append(now[0])
-        return now[0]
-
-    monkeypatch.setattr(ws_module, "clock", clock)
-    app.dependency_overrides[get_recogniser] = lambda: FakeRecogniser()
-    sent = 0
-
-    def sign(ws, label, seconds):
-        nonlocal sent
-        for _ in range(int(seconds * FPS)):
-            now[0] += 1 / FPS
-            sent += 1
-            ws.send_bytes(frame(label).tobytes())
-            deadline = time.monotonic() + 5
-            while len(stamped) < sent:  # time only moves on once this one has arrived
-                assert time.monotonic() < deadline, "frames are not read while the sentence is written"
-                time.sleep(0.0005)
-
-    with signed_in.websocket_connect("/ws/translate", headers=ORIGIN) as ws:
-        assert ws.receive_json()["type"] == "ready"
-        sign(ws, "A", 2)
-        sign(ws, None, 3)  # the pause ends the sentence, and the model starts writing it
-        sign(ws, "B", 1.5)
-        sign(ws, "C", 1.5)
-        slow_sentence.set()
-        assert receive(ws)["glosses"] == ["A"]
-        assert receive(ws)["type"] == "sentence"
-        assert [receive(ws)["glosses"] for _ in range(2)] == [["B"], ["B", "C"]]

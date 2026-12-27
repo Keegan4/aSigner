@@ -3,10 +3,12 @@ import json
 import math
 import struct
 import time
+from contextlib import suppress
 
 import numpy as np
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.websockets import WebSocketState
 
 from app.core.db import get_session_factory
 from app.recognition.features import FRAME_SIZE, decode
@@ -19,6 +21,7 @@ from app.services.translations import save_translation
 from app.ws.inbox import Inbox
 from app.ws.practice import BAD_MODEL
 from app.ws.session import socket_user
+from app.ws.writer import SentenceWriter
 
 router = APIRouter()
 
@@ -75,6 +78,12 @@ async def translate(
     a pause ends the sentence, which is then stored. The client may send
     {"type": "flush"} to end the sentence now or {"type": "clear"} to drop it.
 
+    Writing a sentence can take seconds, and signing goes on meanwhile. So
+    {"type": "writing", "number", "glosses"} comes the moment a sentence ends,
+    and the "sentence" that follows carries the same number. Signs of the next
+    sentence may be reported in between; "glosses" is always the whole of the
+    sentence being signed.
+
     For debugging, every model prediction is also reported as {"type":
     "window", "label", "top": [[gloss, probability], ...]}, as on
     /ws/translate-video but without a time.
@@ -84,17 +93,29 @@ async def translate(
 
     segmenter = Segmenter(recogniser)
 
+    async def tell(message: dict):
+        """Send, unless the client has gone: its sentences are stored all the same."""
+        if ws.application_state is WebSocketState.CONNECTED:
+            with suppress(WebSocketDisconnect):
+                await ws.send_json(message)
+
+    async def write(number: int, glosses: list[str]):
+        saved = await save_translation(sessions, user_id, glosses)
+        saved["created_at"] = saved["created_at"].isoformat()
+        await tell({"type": "sentence", "number": number, **saved})
+
     async def finish(glosses: list[str]):
         if glosses:
-            saved = await save_translation(sessions, user_id, glosses)
-            saved["created_at"] = saved["created_at"].isoformat()
-            await ws.send_json({"type": "sentence", **saved})
+            number = writer.next_number()
+            await tell({"type": "writing", "number": number, "glosses": glosses})
+            await writer.add(number, glosses)
 
     await ws.send_json({"type": "ready", "model": describe(recogniser)})
     try:
-        async with Inbox(ws, clock) as inbox:
+        async with SentenceWriter(write) as writer, Inbox(ws, clock) as inbox:
             while True:
                 message, at = await inbox.next()
+                writer.check()
                 if message["type"] == "websocket.disconnect":
                     return
                 payload = message.get("bytes")

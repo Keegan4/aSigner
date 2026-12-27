@@ -1,0 +1,43 @@
+import { Card } from "@/components/ui/Card";
+import { GlossTokens } from "@/components/ui/Gloss";
+import type { Translation } from "@/lib/api";
+import type { PendingSentence } from "@/lib/pendingSentences";
+
+/** Finished sentences, newest first, under those the server is still writing. */
+export function SentenceList({ pending, sentences }: { pending: PendingSentence[]; sentences: Translation[] }) {
+  return (
+    <>
+      {pending.length > 0 && (
+        <ul aria-label="Being written" className="flex flex-col gap-3">
+          {pending.map((p) => (
+            <Card as="li" key={p.key} padding="sm" tone="sunken" className="flex flex-col gap-2 sm:px-4">
+              <p className="flex items-center gap-2 text-sm font-medium text-muted">
+                {p.lost ? (
+                  "The connection dropped before this sentence arrived. Look for it in past translations."
+                ) : (
+                  <>
+                    <span aria-hidden className="spinner size-4" />
+                    Writing…
+                  </>
+                )}
+              </p>
+              <GlossTokens glosses={p.glosses} size="sm" />
+            </Card>
+          ))}
+        </ul>
+      )}
+      {sentences.length === 0 && pending.length === 0 && (
+        <p className="text-sm text-muted">Finished sentences appear here and are saved.</p>
+      )}
+      {/* Always there, so that the first sentence is announced as well. */}
+      <ul aria-live="polite" aria-label="Written" className="flex flex-col gap-3 empty:hidden">
+        {sentences.map((s) => (
+          <Card as="li" key={s.id} padding="sm" className="flex flex-col gap-2 sm:px-4">
+            <p className="text-lg font-medium text-foreground">{s.sentence}</p>
+            <GlossTokens glosses={s.glosses} size="sm" />
+          </Card>
+        ))}
+      </ul>
+    </>
+  );
+}
