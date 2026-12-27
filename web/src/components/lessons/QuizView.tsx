@@ -13,6 +13,7 @@ import { SessionSummary } from "@/components/ui/SessionSummary";
 import { Demo, LessonFallback, Shell } from "@/components/ui/Shell";
 import type { Lesson, Sign } from "@/lib/api";
 import { useLesson } from "@/hooks/useLesson";
+import { useCharacterKeys } from "@/hooks/useCharacterKeys";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useStepFocus } from "@/hooks/useStepFocus";
 
@@ -72,6 +73,7 @@ export function QuizView() {
     setChosen(choice.id);
     answer(choice.id === question?.sign.id);
   };
+  const [characterKeys] = useCharacterKeys();
   const line = useStepFocus<HTMLParagraphElement>(quiz ? quiz.at : "choosing");
   // Making a sign has the practice session's own keys.
   const naming = quiz?.direction === "recognise" && question !== undefined;
@@ -221,7 +223,7 @@ export function QuizView() {
                   key={choice.id}
                   state={state}
                   disabled={answered}
-                  shortcut={String(i + 1)}
+                  shortcut={characterKeys ? String(i + 1) : undefined}
                   onClick={() => choose(choice)}
                 >
                   {choice.gloss}

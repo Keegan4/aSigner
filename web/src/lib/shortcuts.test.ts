@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shortcutFor } from "./shortcuts";
+import { isCharacter, shortcutFor } from "./shortcuts";
 
 const press = (key: string, more: object = {}) =>
   shortcutFor({
@@ -40,5 +40,12 @@ describe("shortcutFor", () => {
 
   it.each(["ctrlKey", "metaKey", "altKey", "shiftKey", "repeat", "defaultPrevented"])("ignores a press with %s", (flag) => {
     expect(press("r", { [flag]: true })).toBeNull();
+  });
+});
+
+describe("isCharacter", () => {
+  it("tells letters and numbers, which can be turned off, from other keys", () => {
+    expect(["n", "1", "?", "\u00e9"].map(isCharacter)).toEqual([true, true, true, true]);
+    expect(["space", "enter", "escape", "arrowleft", "f1"].map(isCharacter)).toEqual(Array(5).fill(false));
   });
 });

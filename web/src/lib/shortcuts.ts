@@ -24,3 +24,6 @@ export function shortcutFor(e: KeyPress): string | null {
   if (e.key === "Enter" && target?.closest?.("a")) return null; // follows the link
   return e.key === " " ? "space" : e.key.toLowerCase();
 }
+
+/** Whether a name from `shortcutFor` is a letter, a number or a sign, and not a key such as Space or Escape. */
+export const isCharacter = (name: string) => [...name].length === 1;

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CameraStage, type StageOverlay } from "@/components/camera/CameraStage";
 import { CameraTracker } from "@/components/camera/Camera";
-import { Button } from "@/components/ui/Button";
+import { Button, TextLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { IconAlert, IconArrowRight, IconCircleCheck, IconClose, IconRecord } from "@/components/ui/Icons";
 import { Kbd } from "@/components/ui/Kbd";
@@ -12,6 +12,7 @@ import { Meter } from "@/components/ui/Meter";
 import { ModelNote } from "@/components/ui/ModelNote";
 import { ServerUnreachable, SignInPrompt } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
+import { SHORTCUT_SETTING, useCharacterKeys } from "@/hooks/useCharacterKeys";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import type { ModelInfo, Sign } from "@/lib/api";
@@ -244,6 +245,7 @@ export function PracticeSession({
 
   const busy = phase.name !== "idle" && phase.name !== "result";
   const canRecord = !busy && status === "open";
+  const [characterKeys] = useCharacterKeys();
   const recordOrStop = running ? stop : canRecord ? record : undefined;
   useShortcuts({
     space: recordOrStop,
@@ -290,7 +292,7 @@ export function PracticeSession({
       iconAfter={<IconArrowRight size={18} />}
     >
       {next.label}
-      <KeyHint onAccent={next.primary}>N</KeyHint>
+      {characterKeys && <KeyHint onAccent={next.primary}>N</KeyHint>}
     </Button>
   );
 
@@ -349,7 +351,30 @@ export function PracticeSession({
                 description="After each result, the next attempt starts by itself"
               />
               <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted pointer-coarse:hidden">
-                <Kbd>Space</Kbd> or <Kbd>R</Kbd> records{next && <> · <Kbd>N</Kbd> next</>}
+                <Kbd>Space</Kbd>
+                {characterKeys && (
+                  <>
+                    or <Kbd>R</Kbd>
+                  </>
+                )}
+                records
+                {characterKeys && next && (
+                  <>
+                    · <Kbd>N</Kbd> next
+                  </>
+                )}
+                ·
+                <TextLink
+                  native
+                  href={`#${SHORTCUT_SETTING}`}
+                  onClick={(e) => {
+                    // Not left in the address: after a reload the switch would take the focus, and Space with it.
+                    e.preventDefault();
+                    document.getElementById(SHORTCUT_SETTING)?.focus();
+                  }}
+                >
+                  Shortcut settings
+                </TextLink>
               </p>
             </div>
           </div>
