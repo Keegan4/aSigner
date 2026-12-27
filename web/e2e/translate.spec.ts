@@ -56,6 +56,11 @@ test("past translations are loaded page by page and can be deleted", async ({ pa
   await page.getByRole("button", { name: "Yes, delete translation: Sentence 59." }).click();
   await expect(rows).toHaveCount(59);
   await expect(page.getByRole("button", { name: "Delete translation: Sentence 58.", exact: true })).toBeFocused();
+  const said = page.getByRole("status").filter({ hasText: "Translation deleted" });
+  await expect(said).toContainText("Sentence 59.");
+  await page.getByRole("button", { name: "Delete translation: Sentence 58.", exact: true }).click();
+  await page.getByRole("button", { name: "Yes, delete translation: Sentence 58." }).click();
+  await expect(said).toContainText("Sentence 58."); // the same words again would not be read out
   await page.reload();
   await expect(rows).toHaveCount(50);
   await expect(page.getByText("Sentence 59.", { exact: true })).toHaveCount(0);
