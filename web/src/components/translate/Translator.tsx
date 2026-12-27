@@ -168,13 +168,13 @@ export function Translator() {
           label="Show debug panels"
           description="Model predictions and landmarks"
         />
-        <p className="inline-flex items-center gap-2 text-sm text-muted">
+        <p className="inline-flex flex-wrap items-center gap-x-2 text-sm text-muted">
           <StatusDot tone={linkState.tone} />
           Server: <span className="font-medium text-foreground">{linkState.text}</span>
         </p>
       </div>
       <div
-        className={`grid gap-6 lg:items-start ${
+        className={`grid grid-cols-1 gap-6 lg:items-start ${
           debug ? "lg:grid-cols-[18rem_minmax(0,1fr)_18rem]" : "lg:grid-cols-[18rem_minmax(0,1fr)]"
         }`}
       >
@@ -269,7 +269,7 @@ export function Translator() {
           </p>
         </div>
         {debug && (
-          <aside aria-label="Landmark output" className="order-3 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
+          <aside aria-label="Landmark output" className="order-3 max-lg:overflow-x-auto lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
             <LandmarksPanel feed={feed} />
           </aside>
         )}

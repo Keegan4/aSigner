@@ -119,44 +119,46 @@ export function ProgressView() {
                 {signs.length} of {lesson.sign_count} practised
               </p>
             </div>
-            <table className="w-full text-left text-sm">
-              <thead className="border-y border-line bg-sunken text-xs text-muted">
-                <tr>
-                  <th scope="col" className="py-2 pr-2 pl-4 font-medium sm:pl-5">
-                    Sign
-                  </th>
-                  <th scope="col" className="px-2 py-2 font-medium">
-                    Mastery
-                  </th>
-                  <th scope="col" className="px-2 py-2 font-medium">
-                    Streak
-                  </th>
-                  <th scope="col" className="py-2 pr-4 pl-2 font-medium sm:pr-5">
-                    Next review
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {signs.map((s) => (
-                  <tr key={s.sign_id} className="border-t border-line first:border-t-0">
-                    <td className="py-2.5 pr-2 pl-4 font-mono font-semibold sm:pl-5">
-                      <TextLink href={practise(s)}>{s.gloss}</TextLink>
-                    </td>
-                    <td className="px-2 py-2.5">
-                      <Mastery level={s.mastery} max={max} />
-                    </td>
-                    <td className="px-2 py-2.5 tabular-nums">{s.streak}</td>
-                    <td className="py-2.5 pr-4 pl-2 whitespace-nowrap sm:pr-5">
-                      {s.due || !s.next_review_at ? (
-                        <Badge tone="warning">Now</Badge>
-                      ) : (
-                        <span className="tabular-nums">{new Date(s.next_review_at).toLocaleDateString()}</span>
-                      )}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-y border-line bg-sunken text-xs text-muted">
+                  <tr>
+                    <th scope="col" className="py-2 pr-2 pl-4 font-medium sm:pl-5">
+                      Sign
+                    </th>
+                    <th scope="col" className="px-2 py-2 font-medium">
+                      Mastery
+                    </th>
+                    <th scope="col" className="px-2 py-2 font-medium">
+                      Streak
+                    </th>
+                    <th scope="col" className="py-2 pr-4 pl-2 font-medium sm:pr-5">
+                      Next review
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {signs.map((s) => (
+                    <tr key={s.sign_id} className="border-t border-line first:border-t-0">
+                      <td className="py-2.5 pr-2 pl-4 font-mono font-semibold sm:pl-5">
+                        <TextLink href={practise(s)}>{s.gloss}</TextLink>
+                      </td>
+                      <td className="px-2 py-2.5">
+                        <Mastery level={s.mastery} max={max} />
+                      </td>
+                      <td className="px-2 py-2.5 tabular-nums">{s.streak}</td>
+                      <td className="py-2.5 pr-4 pl-2 whitespace-nowrap sm:pr-5">
+                        {s.due || !s.next_review_at ? (
+                          <Badge tone="warning">Now</Badge>
+                        ) : (
+                          <span className="tabular-nums">{new Date(s.next_review_at).toLocaleDateString()}</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </Card>
         );
       })}

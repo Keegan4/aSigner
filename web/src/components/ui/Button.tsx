@@ -29,7 +29,7 @@ const SIZE: Record<ButtonSize, string> = {
 };
 
 const BASE =
-  "inline-flex shrink-0 items-center justify-center rounded-control font-medium whitespace-nowrap transition-colors duration-150 ease-standard select-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+  "inline-flex max-w-full shrink-0 items-center justify-center rounded-control py-1 text-center font-medium text-balance transition-colors duration-150 ease-standard select-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 /** The class string of a button, for the rare element that must look like one. */
 export function buttonClasses({

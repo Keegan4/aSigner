@@ -2,11 +2,12 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
 
+// In rem, so that large text gets fewer columns rather than labels cut off. The first is for at most two.
 const COLUMNS = {
-  2: "grid-cols-2",
-  3: "grid-cols-2 sm:grid-cols-3",
-  "3-tight": "grid-cols-3",
-  4: "grid-cols-2 sm:grid-cols-4",
+  2: "grid-cols-[repeat(auto-fit,minmax(max(7rem,calc(50%-0.75rem)),1fr))]",
+  3: "grid-cols-[repeat(auto-fit,minmax(max(7rem,calc(50%-0.75rem)),1fr))] sm:grid-cols-3",
+  "3-tight": "grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]",
+  4: "grid-cols-[repeat(auto-fit,minmax(max(7rem,calc(50%-0.75rem)),1fr))] sm:grid-cols-4",
 } as const;
 
 /** A row of figures: a description list, so each label stays tied to its value. */
@@ -45,7 +46,7 @@ export function Stat({
   hint?: ReactNode;
   tone?: keyof typeof TONE;
   size?: "sm" | "md";
-  /** For example col-span-2 to give a long value the whole row. */
+  /** For example col-span-full to give a long value the whole row. */
   className?: string;
 }) {
   return (

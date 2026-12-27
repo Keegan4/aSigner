@@ -68,3 +68,88 @@ test("nothing jumps when what a page loads arrives", async ({ page }) => {
     expect(await page.evaluate(() => window.e2eShift), path).toBeLessThan(0.05);
   }
 });
+
+/** Text that is off the screen or sticks out of the box it is in, and what makes the page scroll sideways. */
+function cutOff(): string[] {
+  const wide = document.documentElement.clientWidth;
+  const found = document.documentElement.scrollWidth > wide ? [`the page is ${document.documentElement.scrollWidth} wide`] : [];
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const parent = texts.currentNode.parentElement!;
+    // Key names are for whoever has a keyboard; a touch screen does not show them. The landmarks scroll by themselves.
+    if (!parent.checkVisibility({ visibilityProperty: true }) || parent.closest(".sr-only, .max-sm\\:sr-only, kbd, aside[aria-label='Landmark output']")) continue;
+    const range = document.createRange();
+    range.selectNodeContents(texts.currentNode);
+    const text = range.getBoundingClientRect();
+    if (text.width === 0) continue;
+    for (let box: Element | null = parent; box; box = box.parentElement) {
+      const style = getComputedStyle(box);
+      if (/auto|scroll/.test(style.overflowX)) break; // can be scrolled to
+      const edge = box === document.documentElement || style.overflowX !== "visible" || parseFloat(style.borderRightWidth) > 0;
+      const { left, right } = box.getBoundingClientRect();
+      if (style.display === "inline" || !edge || (text.right <= right + 1 && text.left >= left - 1)) continue;
+      found.push(`"${texts.currentNode.textContent}" is ${Math.round(Math.max(text.right - right, left - text.left))} px out of its box`);
+      break;
+    }
+  }
+  return found;
+}
+
+test.describe("large text", () => {
+  test.use({ viewport: { width: 390, height: 844 }, contextOptions: { reducedMotion: "reduce" } });
+
+  test("nothing is cut off on a phone with text at twice its size", async ({ page, api, context, consoleErrors }) => {
+    test.setTimeout(120_000);
+    await api.reset({
+      translations: 1,
+      due: ["A"],
+      tried: ["B"],
+      attempts: [["A", 0, true], ...Array.from({ length: 4 }, () => ["A", 1, false] as [string, number, boolean])],
+      clips: { A: 1 },
+    });
+    const check = async (where: string) => {
+      await expect(page.getByText("Loading…")).toHaveCount(0);
+      await page.addStyleTag({ content: "html { font-size: 32px }" });
+      expect.soft(await page.evaluate(cutOff), where).toEqual([]);
+    };
+    for (const [path, shown] of [
+      ["/", "1 sign due for review"],
+      ["/lessons/alphabet", "Take a quiz"],
+      ["/lessons/alphabet/learn", "Sign 1 of 5"],
+      ["/lessons/alphabet/spell", "Start spelling"],
+      ["/lessons/alphabet/practice", "Press Record"],
+      ["/lessons/alphabet/quiz", "Make the sign"],
+      ["/review", "Sign 1 of 1"],
+      ["/progress", "Due for review"],
+      ["/translate", "Right hand"],
+      ["/translate/video", "Translate a video"],
+      ["/translations", "Sentence 1."],
+      ["/record", "Press Space or Record."],
+      ["/record/clips", "Your recorded clips"],
+      ["/train", "Press Space or Record."],
+      ["/account", "What is stored"],
+      ["/check", "Tracking rate"],
+    ]) {
+      await page.goto(path);
+      await expect(page.getByRole("main").getByText(shown).first()).toBeVisible();
+      await check(path);
+    }
+    await page.goto("/");
+    await page.getByRole("button", { name: "Menu" }).click();
+    await check("the menu");
+    await page.goto("/lessons/alphabet/practice");
+    await show(page, "B");
+    await page.getByRole("button", { name: "Record" }).click();
+    await expect(result(page)).toBeVisible();
+    await check("the outcome of an attempt");
+
+    await context.clearCookies();
+    for (const path of ["/", "/progress"]) {
+      await page.goto(path);
+      await expect(page.getByRole("banner").getByRole("link", { name: "Sign in with Google" })).toBeVisible();
+      await check(`${path}, signed out`);
+    }
+    expect(consoleErrors.filter((e) => !e.includes("401 (Unauthorized)"))).toEqual([]);
+    consoleErrors.length = 0;
+  });
+});

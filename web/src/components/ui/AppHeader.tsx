@@ -42,7 +42,7 @@ export function AppHeader() {
       >
         Skip to content
       </a>
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-3 px-4 sm:px-6">
+      <div className="mx-auto flex min-h-16 w-full max-w-6xl flex-wrap items-center gap-x-2 px-4 max-lg:py-2 sm:px-6 lg:gap-x-3">
         <Link
           href="/"
           className="-ml-1 flex min-h-11 shrink-0 items-center gap-2.5 rounded-control px-1 text-foreground"
@@ -213,7 +213,7 @@ function Nav({ pathname }: { pathname: string | null }) {
         )}
       </nav>
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         <div className="hidden items-center gap-2 lg:flex">
           <Account session={session} pathname={pathname} />
         </div>
@@ -332,7 +332,7 @@ function Account({
     return (
       <>
         <span
-          className={cn("truncate text-sm text-muted", stacked ? "mr-auto" : "max-w-48")}
+          className={cn("text-sm text-muted", stacked ? "mr-auto min-w-0 break-words" : "max-w-48 truncate")}
           title={me.email}
         >
           {stacked ? "Signed in as " : ""}

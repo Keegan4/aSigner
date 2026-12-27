@@ -112,7 +112,7 @@ export function TrackingCheck() {
               <Stat label="Tracking rate" value={`${fps} fps`} size="sm" />
               <Stat label="Frame size" value={`${FRAME_SIZE * 4} bytes`} size="sm" />
               <Stat
-                className="col-span-2"
+                className="col-span-full"
                 label="Server"
                 size="sm"
                 icon={<StatusDot tone={linkTone[link]} />}

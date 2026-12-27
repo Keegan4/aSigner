@@ -135,7 +135,7 @@ export function TrainedSignsPanel({
           />
 
           <div className="max-h-[28rem] overflow-y-auto rounded-control border border-line">
-            <table className="w-full table-fixed border-collapse font-mono text-xs">
+            <table className="w-full min-w-56 table-fixed border-collapse font-mono text-xs">
               <colgroup>
                 <col />
                 <col className="w-12" />

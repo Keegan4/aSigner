@@ -91,7 +91,7 @@ export function Home() {
         {state.status === "error" ? (
           <ServerUnreachable message={state.message} onRetry={retry} />
         ) : lessons === null ? (
-          <ul aria-hidden className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <ul aria-hidden className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[0, 1].map((i) => (
               <li key={i}>
                 <Card className="flex flex-col gap-3">
@@ -107,7 +107,7 @@ export function Home() {
             The server has no lessons to show.
           </EmptyState>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {lessons.map((lesson) => (
               <li key={lesson.slug} className="flex">
                 <LessonCard lesson={lesson} progress={progress} />
@@ -124,7 +124,7 @@ export function Home() {
 
       <section aria-labelledby="tools" className="flex flex-col gap-4">
         <SectionHeading id="tools">More in aSigner</SectionHeading>
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {tools.map((tool) => {
             const Icon = tool.icon;
             return (
@@ -155,7 +155,7 @@ function LessonCard({ lesson, progress }: { lesson: LessonSummary; progress: Pro
   const mastered = progress ? mine.filter((s) => s.mastery === progress.max_mastery).length : 0;
   return (
     <Card interactive className="flex w-full flex-col gap-4">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
         <h3 className="text-lg font-semibold tracking-tight">
           <Link href={`/lessons/${encodeURIComponent(lesson.slug)}`} className={cardLinkCover}>
             {lesson.title}

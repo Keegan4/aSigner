@@ -56,7 +56,7 @@ export function DayBars({ days }: { days: PracticeDay[] }) {
                 )}
                 <div
                   className={cn(
-                    "pointer-events-none invisible absolute bottom-full z-10 mb-1 rounded-control border border-line bg-surface px-2.5 py-1.5 whitespace-nowrap shadow-raised group-hover:visible",
+                    "pointer-events-none absolute hidden bottom-full z-10 mb-1 rounded-control border border-line bg-surface px-2.5 py-1.5 whitespace-nowrap shadow-raised group-hover:block",
                     i < days.length / 2 ? "left-0" : "right-0",
                   )}
                 >
