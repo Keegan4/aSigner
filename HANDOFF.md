@@ -27,6 +27,8 @@ Working and tested (server and training tests, web unit tests (`npm test`, Vites
 - Frame layout (`web/src/lib/tracking/features.ts` and `server/app/recognition/features.py`, which must match) and normaliser.
 - Practice scoring (T3): `/ws/practice`, spaced repetition, `GET /api/progress`. Scoring runs against the `Recogniser` interface in `server/app/recognition/recogniser.py`; no model is installed, so the live socket answers `no_model` until T2 delivers one.
 - Lesson, practice, quiz and progress screens (T4). Driven in headless Chromium with a fake camera and a fake model: an attempt was scored, stored and shown on the progress page.
+- Review: `/review` goes through every due sign in one session. The queue is fixed when it loads, because a missed sign stays due. Practice also has keyboard shortcuts and a "Keep going" switch that starts the next attempt by itself.
+- The practice and translate sockets reconnect by themselves (`web/src/lib/reconnect.ts`): growing, partly random waits for about a minute, then a button. They do not when signed out or when the server closed on purpose, so a server error that is final must close normally (1000).
 - Translator groundwork (T5): `server/app/services/sentence.py` asks Ollama for a sentence and falls back to the glosses; `POST /api/translations` stores one; `/translations` lists them with delete and browser speech. Tested against a fake Ollama only.
 - Live translator (T5): `server/app/services/segmentation.py` segments a frame stream into glosses, `/ws/translate` stores each finished sentence, `/translate` shows it. Tested with a fake model only; the page was loaded in headless Chromium but no sign was ever recognised in a browser.
 - Model honesty: practice and translate show what the loaded model was trained on, with a caution when that is one signer, few held-out clips or untested signs (`server/app/services/model_info.py`). A model file that will not load (for example one exported before the feature layout changed) gives a "needs retraining" message instead of a dead socket.
@@ -57,9 +59,9 @@ Never verified:
 | `deploy/training-vm/` | Docker Compose and Caddy for running the training page on its own Linux VM |
 | `deploy/trainer/` | Docker Compose for training on the GPU machine: pulls takes from that VM's Postgres and trains (`ml/Dockerfile`) |
 | `web/src/app/` | Routes only; each page renders one component |
-| `web/src/components/<feature>/` | `camera` (tracker, check page, the camera frame with its overlays and the parts shared by the two take recorders), `home`, `lessons` (lesson, quiz), `practice`, `progress`, `record`, `train` (training page), `translate` (live, video and history), `styleguide` (the `/styleguide` page), `ui` (page frame, header, footer and the shared components: buttons, cards, callouts, form fields, icons and the rest) |
-| `web/src/lib/` | `api.ts` (types and fetch helper), `practice.ts` (practice socket and its mock), `tracking/` (frame packing, MediaPipe setup) |
-| `web/src/hooks/` | Shared data hooks: `useLesson`, and `useSession` (who is signed in, read once for the header and home page) |
+| `web/src/components/<feature>/` | `camera` (tracker, check page, the camera frame with its overlays and the parts shared by the two take recorders), `home`, `lessons` (lesson, quiz), `practice`, `review`, `progress`, `record`, `train` (training page), `translate` (live, video and history), `styleguide` (the `/styleguide` page), `ui` (page frame, header, footer and the shared components: buttons, cards, callouts, form fields, icons and the rest) |
+| `web/src/lib/` | `api.ts` (types and fetch helper), `practice.ts` (practice socket and its mock), `reconnect.ts` (the socket both screens use), `tracking/` (frame packing, MediaPipe setup) |
+| `web/src/hooks/` | Shared hooks: `useLesson`, `useShortcuts`, `useStoredFlag` (a switch remembered in localStorage), and `useSession` (who is signed in, read once for the header and home page) |
 
 ### Where new code goes
 
@@ -70,6 +72,7 @@ Never verified:
 - Anything the model or training needs goes in `server/app/recognition/` and must not import FastAPI, settings or the database at module level.
 - A new screen: a page in `web/src/app/` and a component in its feature folder under `web/src/components/`. Server imports are absolute (`from app.services.practice import ...`); web imports use the `@/` alias.
 - Web UI: colours, radius, shadows and motion are tokens in `web/src/app/globals.css`, with light and dark values together; use them through Tailwind names such as `bg-surface`, `text-muted`, `border-line` and `text-danger-fg`, not palette classes such as `red-600`. Build screens from the components in `web/src/components/ui` (every page renders inside `Shell`) rather than styling buttons, cards, fields or notes by hand. `/styleguide` shows every token and component; add new ones there too.
+- Import `CameraTracker` from `@/components/camera/Camera`, not from its own file: that loads MediaPipe only when a camera is shown, and a static import puts it on every page through link prefetching.
 
 ## Gotchas
 
