@@ -94,7 +94,7 @@ async def translate(
     segmenter = Segmenter(recogniser)
 
     async def tell(message: dict):
-        """Send, unless the client has gone: its sentences are stored all the same."""
+        """Send, unless the client has gone: what it signed before is read and stored all the same."""
         if ws.application_state is WebSocketState.CONNECTED:
             with suppress(WebSocketDisconnect):
                 await ws.send_json(message)
@@ -126,12 +126,12 @@ async def translate(
                         continue
                     update = await push(segmenter, frame, at)
                     if update.window is not None:
-                        await ws.send_json(
+                        await tell(
                             {"type": "window", "label": update.seen, "top": update.window}
                         )
                     if update.gloss:
                         glosses = update.sentence if update.sentence is not None else segmenter.glosses
-                        await ws.send_json({"type": "gloss", "gloss": update.gloss, "glosses": glosses})
+                        await tell({"type": "gloss", "gloss": update.gloss, "glosses": glosses})
                     if update.sentence is not None:
                         await finish(update.sentence)
                     continue
@@ -143,7 +143,7 @@ async def translate(
                     await finish(segmenter.flush())
                 elif kind == "clear":
                     segmenter.flush()
-                    await ws.send_json({"type": "cleared"})
+                    await tell({"type": "cleared"})
     except WebSocketDisconnect:
         pass
 

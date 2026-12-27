@@ -1,14 +1,17 @@
 """Sentences are written behind the signing, in order, and never forgotten."""
 import asyncio
+import itertools
 import threading
 import time
 
 import httpx
 import pytest
-from starlette.websockets import WebSocketDisconnect
+from sqlalchemy import select
+from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from app.core.config import get_settings
 from app.main import app
+from app.models import Translation
 from app.recognition.recogniser import get_recogniser
 from app.services import sentence
 from app.ws import translate as ws_module
@@ -215,6 +218,32 @@ def test_signs_are_not_lost_when_too_many_sentences_wait(signed_in, sign, slow_s
                 sentences.append(message)
     assert [m["glosses"] for m in sentences] == [[label] for label in labels]
     assert [m["number"] for m in sentences] == [1, 2, 3, 4, 5, 6]
+
+
+def test_what_arrived_before_the_client_went_is_still_read(user, db_factory, monkeypatch):
+    """A server that is behind learns of the end while frames, and the end of a sentence, still wait."""
+    arrived = [{"type": "websocket.connect"}]
+    arrived += [{"type": "websocket.receive", "bytes": frame("A").tobytes()} for _ in range(2 * FPS)]
+    arrived += [{"type": "websocket.receive", "text": '{"type": "flush"}'}, {"type": "websocket.disconnect", "code": 1001}]
+    waiting = iter(arrived)
+    ticks = itertools.count()
+    monkeypatch.setattr(ws_module, "clock", lambda: next(ticks) / FPS)
+
+    async def next_message():
+        return next(waiting)
+
+    async def send(message):
+        if message["type"] == "websocket.send" and '"ready"' not in message["text"]:
+            raise OSError  # what uvicorn does once the client has gone
+
+    async def leave():
+        ws = WebSocket({"type": "websocket", "headers": []}, next_message, send)
+        await ws.accept()
+        await ws_module.translate(ws, db_factory, FakeRecogniser(), user.id)
+
+    asyncio.run(leave())
+    with db_factory() as db:
+        assert db.scalars(select(Translation.glosses)).all() == [["A"]]
 
 
 def test_a_video_is_done_only_after_its_last_sentence(signed_in, slow_sentence):
