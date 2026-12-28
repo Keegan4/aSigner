@@ -23,7 +23,7 @@ LABELS = ["A", "B", "C"]
 
 
 def write_model(folder, labels=LABELS, outputs=None, pass_score=None, input_size=NORMALISED_SIZE,
-                info=None):
+                info=None, frames=CLIP_FRAMES):
     """A tiny stand-in for the trained model: mean over time, then a fixed linear layer.
 
     Class k responds to feature k, so a clip whose feature 1 is large scores as "B".
@@ -38,7 +38,7 @@ def write_model(folder, labels=LABELS, outputs=None, pass_score=None, input_size
             helper.make_node("MatMul", ["mean", "weights"], ["logits"]),
         ],
         "stand_in",
-        [helper.make_tensor_value_info("clip", TensorProto.FLOAT, [1, CLIP_FRAMES, input_size])],
+        [helper.make_tensor_value_info("clip", TensorProto.FLOAT, [1, frames, input_size])],
         [helper.make_tensor_value_info("logits", TensorProto.FLOAT, [1, outputs])],
         [helper.make_tensor("weights", TensorProto.FLOAT, weights.shape, weights.ravel())],
     )
@@ -69,6 +69,12 @@ def test_legacy_model_is_rejected_at_load_with_reexport_guidance(tmp_path):
     path = write_model(tmp_path, input_size=382)
     with pytest.raises(ValueError, match="388 features.*retrain and re-export"):
         OnnxRecogniser(path)
+
+
+def test_model_for_another_clip_length_is_rejected_at_load(tmp_path):
+    with pytest.raises(ValueError, match=f"clips of 16 frames, not {CLIP_FRAMES}"):
+        OnnxRecogniser(write_model(tmp_path, frames=16))
+    assert OnnxRecogniser(write_model(tmp_path, frames=None)).labels == LABELS  # any length will do
 
 
 def test_unusable_model_counts_as_no_model_and_is_logged(tmp_path, caplog):
