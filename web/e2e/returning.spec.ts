@@ -49,6 +49,8 @@ test("when nothing is due it says when to come back", async ({ page, api }) => {
   await expect(main(page).getByText(/^Nothing is due now\./)).toContainText(when);
   await page.goto("/review");
   await expect(main(page)).toContainText(when);
+  await page.goto("/");
+  await expect(main(page).getByRole("paragraph").filter({ hasText: "Nothing is due now." })).toContainText(when);
 
   await api.reset({ due: ["A"] });
   await realPractice(page);

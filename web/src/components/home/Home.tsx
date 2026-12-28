@@ -22,6 +22,7 @@ import { useSession } from "@/hooks/useSession";
 import { useTrackingAhead } from "@/hooks/useTrackingAhead";
 import { getJson, type LessonSummary, type Progress } from "@/lib/api";
 import { nextLesson } from "@/lib/guided";
+import { comeBack } from "@/lib/review";
 
 /** `ahead`: the lessons as they are in the HTML, until the browser has asked for itself. */
 export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
@@ -50,8 +51,9 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
     ...NAV_ITEMS.filter((item) => item.href !== "/" && !item.signedIn),
     ...NAV_ITEMS.filter((item) => item.signedIn && me),
   ];
-  // Two buttons say less on a phone, so that the second fits beside the first and pushes nothing down.
-  const detail = due > 0 ? "max-sm:sr-only" : undefined;
+  const later = progress && due === 0 ? comeBack(progress) : null;
+  // The first button says less on a phone when something is beside it, so that this fits there and pushes nothing down.
+  const detail = due > 0 || later ? "max-sm:sr-only" : undefined;
 
   return (
     <Shell
@@ -108,6 +110,12 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
                 {due} {due === 1 ? "sign" : "signs"} due <span className={detail}>for review</span>
               </span>
             </ButtonLink>
+          )}
+          {later && (
+            <p className="min-w-0 flex-1 basis-32 self-center pl-1 text-xs text-muted sm:text-sm">
+              <span className="max-sm:sr-only">Nothing is due now. </span>
+              {later}
+            </p>
           )}
         </>
       }
