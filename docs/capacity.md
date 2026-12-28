@@ -120,8 +120,22 @@ those of the queries alone, unless the request is named.
 | | With W processes |
 |---|---|
 | Database connections | Up to W x (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`), 15 each by default. Postgres allows 100, so change one of them from 6 processes on. No run was seen to use more than 7 in all. |
-| Sign model and app | About 135 MB more memory for each |
+| Sign model and app | About 135 MB more memory for each; with the pages in memory shared out, 95 MB fresh and 128 MB at most in the runs below |
 | `INFERENCE_THREADS` | Each has its own, two by default |
-| `MAX_SOCKETS_PER_USER`, sentences | Counted by each, so one user may get up to W times as many |
-| A replaced model file | Each loads it at the next connection it gets |
+| `MAX_SOCKETS_PER_USER`, sentences | Counted by each, so one user may get up to W times as many (seen: 12-20 sockets with two processes, 27-33 with four) |
+| Clips of a sign, `MAX_CLIPS_PER_SIGN` | Files are counted, so once for all. Takes sent at the same moment may each find room for the last one: 16 at once went up to 4 over the 200. |
+| A replaced model file | Each loads it once, at the next request or connection it gets that needs it |
 | Migrations and seed | Run once, before the processes start (`server/Dockerfile`). Start one container at a time: two starting together would both run them. |
+
+### Half an hour of mixed use
+
+Run on 28 December 2026 with 2 and with 4 processes, 34 minutes each: 12 people who practise, translate, record, train and
+delete, each request on a connection of its own, and each answer compared with what that person had done before. 22 times in
+each run a worker was stopped (`SIGTERM`), killed, or all were replaced one by one (`SIGHUP` to the main process), and
+15 times the model file was replaced. Of 73,000 and 76,000 requests none was answered with something out of date or
+wrong, also when one take was sent three times at once. After a new model file, 32 requests at once all went by the new one.
+
+- A worker that is gone is replaced in 0.1-6 s; `SIGHUP` replaces all in 3-6 s. Their sockets close and the pages come back.
+- What is lost with a worker that is killed, or runs out of memory, is what it was doing: an attempt not scored yet and the
+  sentences still being written (2 of 734 in another seven minutes with 8 kills). With `SIGTERM` and `SIGHUP` none was.
+- Memory levelled off at 120-128 MB a process, and no process kept more files or connections open than it began with.
