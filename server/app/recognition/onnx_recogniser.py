@@ -48,6 +48,10 @@ class OnnxRecogniser:
         if len(model_input.shape) != 3 or model_input.shape[-1] != NORMALISED_SIZE:
             raise ValueError(f"model must accept {NORMALISED_SIZE} features including presence flags; "
                              "retrain and re-export it with ml/train.py")
+        length = model_input.shape[1]
+        if isinstance(length, int) and length != CLIP_FRAMES:  # it would load, and then fail at every attempt
+            raise ValueError(f"model takes clips of {length} frames, not {CLIP_FRAMES}; "
+                             "retrain and re-export it with ml/train.py")
         self._input = model_input.name
         outputs = self._session.get_outputs()[0].shape[-1]
         if isinstance(outputs, int) and outputs != len(self.labels):
