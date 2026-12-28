@@ -626,7 +626,10 @@ function ResultBanner({
           {result.no_sign && (
             <p className="text-sm text-foreground">No clear sign was seen. Check that your hand is in view.</p>
           )}
-          {!result.passed && attempt && <p className="text-sm text-foreground">{handText(attempt.frames)}</p>}
+          {/* Only where it may be the reason: with a hand in every frame it says nothing. */}
+          {!result.passed && attempt?.frames.some((f) => !hasHand(f)) && (
+            <p className="text-sm text-foreground">{handText(attempt.frames)}</p>
+          )}
         </div>
       </div>
       {children && <div className="flex flex-wrap gap-2 sm:pl-10">{children}</div>}
