@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/Card";
 import { Meter } from "@/components/ui/Meter";
 import { Announced } from "@/components/ui/States";
 import { useShortcuts } from "@/hooks/useShortcuts";
+import { useStepFocus } from "@/hooks/useStepFocus";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type TakeStore, useTakes } from "@/hooks/useTakes";
 import { watchHand } from "@/lib/handWatch";
@@ -88,6 +89,11 @@ export function TakeRecorder({
   const waiting = phase.name === "idle" && !running;
   const canRecord = waiting && cameraRuns;
   const stop = running || phase.name === "countdown" || phase.name === "recording" ? takes.stop : undefined;
+  const line = useStepFocus<HTMLParagraphElement>(takes.settled);
+  const busy = (what: "saving" | "discarding") => ({
+    loading: takes.settling === what,
+    disabled: !waiting || (takes.settling !== null && takes.settling !== what),
+  });
   const undo = takes.canUndo ? takes.undo : undefined;
   useShortcuts({
     space: stop ?? (canRecord ? takes.record : undefined),
@@ -183,7 +189,7 @@ export function TakeRecorder({
         </CameraStage>
 
         <div className="flex flex-col gap-1">
-          <p role="status" className="text-lg font-medium text-foreground">
+          <p ref={line} tabIndex={-1} role="status" className="text-lg font-medium text-foreground outline-none">
             {prompt}
           </p>
           <p role="status" className="text-sm text-muted">
@@ -205,10 +211,10 @@ export function TakeRecorder({
               title={takes.unsaved === 1 ? "A take is waiting" : `${takes.unsaved} takes are waiting`}
               actions={
                 <>
-                  <Button size="sm" variant="primary" onClick={takes.saveAgain} disabled={takes.settling || !waiting}>
+                  <Button size="sm" variant="primary" onClick={takes.saveAgain} {...busy("saving")}>
                     Save again
                   </Button>
-                  <Button size="sm" onClick={takes.discard} disabled={takes.settling || !waiting}>
+                  <Button size="sm" onClick={takes.discard} {...busy("discarding")}>
                     Discard
                   </Button>
                 </>

@@ -234,10 +234,13 @@ for (const { path, url, ofYours, stored } of [
     await button(page, "Record").click();
     await expect(page.getByRole("main").getByRole("alert")).toContainText("The take was not saved.");
     expect(await stored(page)).toBe(1);
-    await button(page, "Save again").click(); // and the answer is lost again
+    await button(page, "Save again").press("Enter"); // and the answer is lost again
     await expect(page.getByRole("main").getByRole("alert")).toContainText("The take was not saved.");
+    await expect(button(page, "Save again")).toBeFocused();
     answers.lost = false;
-    await button(page, "Save again").click();
+    await page.keyboard.press("Enter");
+    await expect(status(page, "The take was saved.")).toBeVisible();
+    await expect(status(page, "Press Space or Record.")).toBeFocused(); // the button is gone
     await expect(target(page)).toContainText(`1 of 25 ${ofYours}`);
     await expect(waiting(page)).toHaveCount(0);
     await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
@@ -256,10 +259,13 @@ for (const { path, url, ofYours, stored } of [
     }
     expect(await stored(page)).toBe(1);
     await expect(waiting(page)).toContainText("2 takes are waiting");
-    await button(page, "Discard").click();
+    await button(page, "Discard").press("Enter");
     await expect(page.getByRole("main").getByRole("alert")).toContainText("could not be discarded");
+    await expect(button(page, "Discard")).toBeFocused();
     answers.lost = false;
-    await button(page, "Discard").click();
+    await page.keyboard.press("Enter");
+    await expect(status(page, "2 takes were discarded.")).toBeVisible();
+    await expect(status(page, "Press Space or Record.")).toBeFocused();
     await expect(waiting(page)).toHaveCount(0);
     await expect(target(page)).toContainText(`0 of 25 ${ofYours}`);
     expect(await stored(page)).toBe(0);

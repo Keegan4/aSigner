@@ -294,7 +294,9 @@ test("what comes up by itself does so in a live region that was there before", a
   await expect(record).toBeEnabled();
   await page.route("**/api/clips?*", (route) => route.abort(), { times: 1 });
   await announced(/^A take is waiting/, () => record.click());
-  await page.getByRole("button", { name: "Save again" }).click();
+  await announced(/^The take was saved\./, () => page.getByRole("button", { name: "Save again" }).click());
+  await record.click(); // which takes that away again
+  await expect(page.getByText("2 of 25 for this sign")).toBeVisible();
   await announced(/^Deleted the last take/, () => page.getByRole("button", { name: /^Delete last take/ }).click());
 
   await page.goto("/translate");

@@ -74,7 +74,9 @@ export function useTakes({
   const [removing, setRemoving] = useState(false);
   /** Good takes that could not be saved, or whose answer was lost. They wait here for a decision. */
   const [unsaved, setUnsaved] = useState<NewTake[]>([]);
-  const [settling, setSettling] = useState(false);
+  const [settling, setSettling] = useState<"saving" | "discarding" | null>(null);
+  /** Counts the times that everything waiting was saved or discarded. */
+  const [settled, setSettled] = useState(0);
 
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const runningRef = useRef(false);
@@ -240,19 +242,22 @@ export function useTakes({
   }
 
   /** Does `one` for each take that waits, oldest first, up to the first that fails. */
-  async function settle(one: (take: NewTake) => Promise<void>, failed: string) {
-    setSettling(true);
+  async function settle(doing: "saving" | "discarding", one: (take: NewTake) => Promise<void>, failed: string) {
+    setSettling(doing);
     setMessage(null);
     try {
       for (const take of unsaved) {
         await one(take);
         setUnsaved((all) => all.filter((t) => t !== take));
       }
+      const what = unsaved.length === 1 ? "The take was" : `${unsaved.length} takes were`;
+      setMessage({ tone: "success", text: `${what} ${doing === "saving" ? "saved" : "discarded"}.` });
+      setSettled((n) => n + 1);
     } catch (error) {
       setMessage({ tone: "danger", text: `${failed} ${problem(error)}` });
     } finally {
       void store.recount(); // some may have been stored, and counted, the first time
-      setSettling(false);
+      setSettling(null);
     }
   }
 
@@ -267,8 +272,9 @@ export function useTakes({
     undo,
     unsaved: unsaved.length,
     settling,
-    saveAgain: () => settle(keep, "The take was not saved."),
-    discard: () => settle(store.discard, "The take could not be discarded, and may have been saved."),
+    settled,
+    saveAgain: () => settle("saving", keep, "The take was not saved."),
+    discard: () => settle("discarding", store.discard, "The take could not be discarded, and may have been saved."),
     canUndo: saved.length > 0 && !removing && phase.name !== "saving",
   };
 }
