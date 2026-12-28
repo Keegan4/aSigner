@@ -41,10 +41,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (openedFor === null) return; // a page opened signed out has nobody's things on it
     let asking = false;
+    let again = false;
     const check = async () => {
-      if (asking || document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible") return;
+      if (asking) {
+        again = true; // the answer on its way may be from before
+        return;
+      }
       asking = true;
-      const now = await getJson<Me>("/api/me").catch(() => undefined);
+      let now: Me | null | undefined;
+      do {
+        again = false;
+        now = await getJson<Me>("/api/me").catch(() => undefined);
+      } while (again);
       asking = false;
       if (now !== undefined) setData(([me, methods]) => [now?.id === me?.id ? me : now, methods]);
     };

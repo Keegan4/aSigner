@@ -196,6 +196,27 @@ test("the header says who is signed in once the page is come back to, and asks n
   await expect(named(page, "Somebody else")).toBeVisible();
 });
 
+test("the header asks again when somebody signed in while it was asking", async ({ page }) => {
+  await page.goto("/");
+  await expect(named(page, "Local developer")).toBeVisible();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let decided = () => {};
+  const early = new Promise<void>((resolve) => (decided = resolve));
+  await page.route("**/api/me", async (route) => {
+    const response = await route.fetch();
+    decided();
+    await held;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await comeBack(page);
+  await early;
+  await signIn(page, "somebody else");
+  await comeBack(page);
+  answer();
+  await expect(named(page, "Somebody else")).toBeVisible();
+});
+
 test("the header hears of it from a page that was refused, and the page is still its first user's", async ({
   page,
   consoleErrors,
