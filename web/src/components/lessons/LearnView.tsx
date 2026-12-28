@@ -10,9 +10,10 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { IconArrowRight, IconCircleCheck, IconInfo } from "@/components/ui/Icons";
 import { loadLesson } from "@/hooks/useLesson";
 import { useLoad } from "@/hooks/useLoad";
+import { usePageUser } from "@/hooks/useSession";
 import { canScore, nextSigns } from "@/lib/guided";
 import { RequestError } from "@/lib/request";
-import type { ReviewSign } from "@/lib/review";
+import { progressOf, type ReviewSign } from "@/lib/review";
 
 /** `onLesson` is told whether any sign of the lesson can be scored. */
 async function load(slug: string, later: ReadonlySet<number>, onLesson?: (scored: boolean) => void) {
@@ -25,6 +26,7 @@ async function load(slug: string, later: ReadonlySet<number>, onLesson?: (scored
 /** The next few signs of a lesson, chosen for the learner, over and over until it is done. */
 export function LearnView() {
   const { slug } = useParams<{ slug: string }>();
+  const user = usePageUser();
   /** Signs skipped on this visit. */
   const later = useRef(new Set<number>());
   const [scored, setScored] = useState(true);
@@ -35,6 +37,7 @@ export function LearnView() {
       back={lesson}
       backLabel="Back to lesson"
       load={() => load(slug, later.current, setScored)}
+      recheck={() => progressOf(user)}
       loadKey={slug}
       signIn="learn step by step and keep your progress"
       empty={

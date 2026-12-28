@@ -77,6 +77,12 @@ describe("a review come back to", () => {
     expect(after(1, [], [1, 3, 4], 1)).toEqual([[1, 2, 3, 4], [2]]);
     expect(after(1, [], [1, 3, 4], 0)).toEqual([[1, 3, 4], [2]]);
   });
+
+  it("keeps signs that have not been practised at all", () => {
+    const now = { max_mastery: 5, signs: [row(1, "alphabet", true, null), row(2, "alphabet", false, null)] };
+    const { queue, elsewhere } = withoutReviewed({ queue: signs, at: 0, passed: new Map() }, now);
+    expect([queue.map((s) => s.id), [...elsewhere!]]).toEqual([[1, 3, 4], [2]]);
+  });
 });
 
 describe("when to come back", () => {

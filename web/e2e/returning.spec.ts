@@ -210,6 +210,46 @@ test("a review come back to does not ask for signs practised elsewhere since", a
   await expect(main(page)).toContainText("Sign 1 of 1");
 });
 
+test("a few signs of a lesson come back to leave out those practised elsewhere since", async ({ page, api }) => {
+  await api.reset({ due: ["A"], tried: [..."FGHIJ"] });
+  await realPractice(page);
+  const elsewhere = async (sign: "A" | "B" | "C") => {
+    await main(page).getByRole("link", { name: "Back to lesson" }).click();
+    await main(page).getByRole("link", { name: `Practise ${sign}`, exact: true }).click();
+    await expect(main(page)).toContainText(`Practise: ${sign}`);
+    await show(page, sign);
+    await record(page).click();
+    await expect(result(page)).toContainText("Recognised");
+    await page.goBack();
+    await expect(page).toHaveURL(/\/alphabet$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/learn$/);
+  };
+  await page.goto("/lessons/alphabet/learn"); // A, which is due, then B, C and E, which are new
+  await expect(main(page)).toContainText("Sign 1 of 4");
+  await elsewhere("C");
+  const once = await schedule(page, "C");
+  await expect(main(page)).toContainText("Sign 1 of 3");
+  await expect(main(page)).toContainText("Learn: A");
+  await elsewhere("A");
+  await expect(main(page)).toContainText("Learn: B"); // a new sign has not been practised anywhere, and stays
+  await expect(main(page)).toContainText("Sign 1 of 2");
+  await page.getByRole("button", { name: "Skip" }).click();
+  await expect(main(page)).toContainText("Learn: E");
+  expect(await schedule(page, "C")).toEqual(once);
+
+  // None of them is left, but the lesson has others.
+  await api.reset({ due: ["A"], tried: [..."BCEFGHIJ"] });
+  await page.goto("/lessons/alphabet/learn");
+  await expect(main(page)).toContainText("Sign 1 of 1");
+  await main(page).getByRole("link", { name: "Back to lesson" }).click();
+  await expect(main(page)).toContainText("Continue");
+  await api.reset({ tried: [..."AFGHIJ"] });
+  await page.goBack();
+  await expect(main(page)).toContainText("Learn: B");
+  await expect(main(page)).toContainText("Sign 1 of 3");
+});
+
 test("an attempt begun before that is known is not lost, and moves nothing again", async ({ page, api }) => {
   await api.reset({ due: ["A", "B"] });
   await realPractice(page);

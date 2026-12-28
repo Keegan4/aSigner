@@ -44,8 +44,8 @@ export function SignSession({
   /** The signs to go through; null when signed out. */
   load: () => Promise<ReviewSign[] | null>;
   /**
-   * For a review: asks what is due when a session under way is come back to, which then leaves out the
-   * signs that have had their review elsewhere. Null when it is to stay as it is.
+   * Asks for the progress when a session under way is come back to, which then leaves out the signs that
+   * were practised elsewhere and are not due. Null when it is to stay as it is.
    */
   recheck?: () => Promise<Progress | null>;
   /** Loads again when it changes. */
@@ -76,7 +76,8 @@ export function SignSession({
     async (shown = null) => {
       if (shown && underWay(shown)) {
         const progress = await recheck?.();
-        return progress ? withoutReviewed(shown, progress, begun.current) : shown;
+        const left = progress ? withoutReviewed(shown, progress, begun.current) : shown;
+        if (left.queue.length > 0) return left; // else there may be others by now
       }
       const queue = await load();
       return queue && start(queue);

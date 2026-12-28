@@ -1,6 +1,6 @@
 import type { Lesson, Progress, Sign } from "@/lib/api";
 import { canScore } from "@/lib/guided";
-import { getJson, RequestError } from "@/lib/request";
+import { actingAs, getJson, isOtherUser, RequestError } from "@/lib/request";
 
 export type ReviewSign = Sign & { lesson: string; lessonTitle: string };
 
@@ -52,21 +52,31 @@ export type Session = {
   at: number;
   /** By place in the queue, for what was scored: whether any attempt was recognised. */
   passed: ReadonlyMap<number, boolean>;
-  /** Signs, by id, that have had their review elsewhere since the session began. */
+  /** Signs, by id, that need no practice any more, because of what was done elsewhere since the session began. */
   elsewhere?: ReadonlySet<number>;
 };
 
+/** The user's progress by now. Null when that is not to be known: nobody is signed in, or somebody else. */
+export async function progressOf(user: number | null | undefined): Promise<Progress | null> {
+  if (!user) return null;
+  return getJson<Progress>("/api/progress", { headers: actingAs(user) }).catch((error) => {
+    if (isOtherUser(error)) return null;
+    throw error;
+  });
+}
+
 /**
- * A review that is come back to, without the signs to come that are not due any more. What has been gone
- * through stays, and so does the sign it is at once there is an attempt; `begun` is the place of one under way.
+ * A session that is come back to, without the signs to come that have been practised and are not due any
+ * more. What has been gone through stays, and so does the sign it is at once there is an attempt; `begun`
+ * is the place of one under way.
  */
 export function withoutReviewed(session: Session, progress: Progress, begun?: number): Session {
   const { queue, at, passed } = session;
-  const due = new Set(progress.signs.filter((s) => s.due).map((s) => s.sign_id));
+  const done = new Set(progress.signs.filter((s) => !s.due).map((s) => s.sign_id));
   return {
     ...session,
-    queue: queue.filter((s, i) => i < at || due.has(s.id) || (i === at && (passed.has(i) || i === begun))),
-    elsewhere: new Set(queue.filter((s, i) => !due.has(s.id) && !passed.get(i)).map((s) => s.id)),
+    queue: queue.filter((s, i) => i < at || !done.has(s.id) || (i === at && (passed.has(i) || i === begun))),
+    elsewhere: new Set(queue.filter((s, i) => done.has(s.id) && !passed.get(i)).map((s) => s.id)),
   };
 }
 
