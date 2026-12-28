@@ -1,3 +1,6 @@
+import logging
+
+import httpx
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -8,6 +11,8 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.models import User
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -33,6 +38,15 @@ def upsert_user(db: Session, info: dict) -> User:
     return user
 
 
+def not_signed_in(why: object) -> RedirectResponse:
+    """Back into the app, which says that it did not work (web/src/components/home/SignInFailed.tsx).
+
+    The browser has left the app by now, and an error page of this server would have no way
+    back to it, on a phone's home screen not even a button of the browser's."""
+    logger.warning("Google sign-in failed: %s", why)
+    return RedirectResponse(f"{get_settings().frontend_url}/?sign-in=failed")
+
+
 @router.get("/login")
 async def login(request: Request):
     settings = get_settings()
@@ -41,18 +55,21 @@ async def login(request: Request):
     # Built from FRONTEND_URL so it matches the URI registered with Google,
     # whatever proxy sits in front of this server.
     redirect_uri = f"{settings.frontend_url}/api/auth/callback"
-    return await oauth.google.authorize_redirect(request, redirect_uri)
+    try:
+        return await oauth.google.authorize_redirect(request, redirect_uri)
+    except httpx.HTTPError as exc:  # asks Google for its addresses first
+        return not_signed_in(repr(exc))
 
 
 @router.get("/callback")
 async def callback(request: Request, db: Session = Depends(get_db)):
     try:
         token = await oauth.google.authorize_access_token(request)
-    except OAuthError as exc:
-        raise HTTPException(400, f"Google sign-in failed: {exc.error}") from exc
+    except (OAuthError, httpx.HTTPError) as exc:
+        return not_signed_in(repr(exc))
     info = token.get("userinfo")
     if not info or not info.get("email_verified", False):
-        raise HTTPException(400, "Google did not return a verified account.")
+        return not_signed_in("no verified account came back")
     user = await run_in_threadpool(upsert_user, db, info)
     request.session.clear()
     request.session["user_id"] = user.id

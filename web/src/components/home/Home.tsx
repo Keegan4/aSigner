@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { Suspense } from "react";
 
+import { SignInFailed } from "@/components/home/SignInFailed";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
@@ -81,6 +83,11 @@ export function Home() {
         </>
       }
     >
+      {/* What the address says is read on the client. */}
+      <Suspense>
+        <SignInFailed />
+      </Suspense>
+
       <Callout tone="warning" title="A student project">
         aSigner is a student project. It is not a substitute for learning from Deaf instructors, and its
         lesson content has not yet been reviewed by an SgSL signer.
