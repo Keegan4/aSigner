@@ -79,6 +79,8 @@ function seek(video: HTMLVideoElement, t: number) {
 }
 
 const LOST = "The connection to the aSigner server was lost.";
+const NO_TRACKER =
+  "The hand tracker could not be started. Check your connection, and that graphics acceleration (WebGL) is on in this browser.";
 const CONNECT_MS = 15_000;
 /** The server is silent for as long as it writes one sentence, 15 s at most. */
 const SILENCE_MS = 30_000;
@@ -253,7 +255,11 @@ export function VideoTranslator() {
       closeTrackers.current = tracking.closeTrackers;
       const [ws, tracker] = await Promise.all([
         connect(),
-        trackers.current ? Promise.resolve(trackers.current) : tracking.loadTrackers(),
+        trackers.current ??
+          tracking.loadTrackers().catch((error) => {
+            console.warn(error); // MediaPipe's own words are a page of C++
+            throw new Error(NO_TRACKER);
+          }),
       ]);
       if (run.current !== mine) {
         if (tracker !== trackers.current) tracking.closeTrackers(tracker);

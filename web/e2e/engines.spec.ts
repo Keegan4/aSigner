@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import type { Page } from "@playwright/test";
 
 import { expect, forgive, result, test } from "./test";
@@ -66,4 +68,17 @@ test("the camera check says what is seen on a device that tracks few frames as w
   await expect(right).toContainText(/Seen$/);
   await page.evaluate(() => void (window.e2eSign = null));
   await expect(right).toContainText("Not seen");
+});
+
+test("a video says in plain words that the browser cannot run the hand tracker", async ({ page }) => {
+  await page.goto("/translate/video");
+  await page.getByLabel("Video file").setInputFiles(path.join(__dirname, "clip.webm"));
+  await page.evaluate(() => {
+    window.e2eTrackers = Promise.reject(new Error('INTERNAL: Service "kGpuService" was not provided'));
+    window.e2eTrackers.catch(() => {}); // looked at later
+  });
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
+  await expect(page.getByText("The hand tracker could not be started.")).toBeVisible();
+  await expect(page.getByText("kGpuService")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Translate", exact: true })).toBeEnabled();
 });
