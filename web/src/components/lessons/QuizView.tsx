@@ -228,7 +228,11 @@ export function QuizView() {
         </div>
       ) : (
         <>
-          <Demo path={question.sign.demo_path} gloss="this sign" />
+          {/* A new one for each question, or the last sign would stay until the next has loaded. No higher than leaves
+              room for the answers. */}
+          <div key={quiz.at} className="mx-auto w-full max-w-[max(17rem,calc((100svh-31rem)*16/9))]">
+            <Demo path={question.sign.demo_path} gloss="this sign" />
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {question.choices.map((choice, i) => {
               const right = choice.id === question.sign.id;

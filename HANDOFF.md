@@ -80,7 +80,7 @@ Pages:
 - Extra practice (`/progress/practice`): one session of the signs recognised least often that the model can score. Its attempts are sent with `extra`, and `record_attempt` then leaves the mastery, streak and review date of a sign that is not due as they are, pass or miss. A due sign gets its review as usual, and all other practice moves the schedule on every attempt.
 - A sign is due to the minute (`at + days`), not from midnight. So a review that comes later today is shown with its time (`reviewDay`, `comeBack` in `web/src/lib/review.ts`). Times the server sends must name their zone (`in_utc`), because SQLite drops it and a browser then takes them for its own time.
 - When the connection drops between an attempt and its result, or the sign is left while it is checked, the attempt may be stored. The next one at that sign is then sent with `extra`, so that the schedule moves once at most; both attempts are kept and show in the chart. An attempt during which the page is hidden, or that would begin while it is, is dropped, since only part of the sign would be scored.
-- A lesson shows its signs as small cards while none of them has a demonstration or description, and as large ones once any does. Until then the way to see a sign is its link to the Sign Bank (`sign_bank_url`; for the letters the page with all of them), which practice shows beside its name.
+- A lesson shows its signs as small cards while none of them has a demonstration or description, and as large ones once any does; what is missing is then said once below them. Until then the way to see a sign is its link to the Sign Bank (`sign_bank_url`; for the letters the page with all of them), which practice shows beside its name.
 - A sign the model has not learnt says so on its practice page in place of the camera, and "Next" passes over it.
 - The home page links to what a learner needs. The pages for training and testing the model are in the header.
 - "Find a sign" on the home page (`web/src/lib/findSigns.ts`) looks through the glosses of all lessons (`GET /api/signs`, asked for when the field is first used) and leads to the sign's practice page. That page keeps its sign in the address alone (`?sign=`), so a link always shows that one.
@@ -102,7 +102,7 @@ Never verified:
 - Whether MediaPipe's "Left"/"Right" labels match the signer's hands (`web/src/lib/tracking/landmarkers.ts` has a TODO).
 - A real Google sign-in round trip.
 - The sentence layer against a real Ollama model, and how good its sentences are.
-- The "Name the sign" quiz with real demo media (no sign has a `demo_path`; it is not offered until one does).
+- The "Name the sign" quiz with real demo media (no sign has a `demo_path`; it is disabled until one does).
 
 ## Where things are
 
@@ -140,7 +140,7 @@ Never verified:
 - Web UI: colours, radius, shadows and motion are tokens in `web/src/app/globals.css`, with light and dark values together; use them through Tailwind names such as `bg-surface`, `text-muted`, `border-line` and `text-danger-fg`, not palette classes such as `red-600`. Build screens from the components in `web/src/components/ui` (every page renders inside `Shell`) rather than styling buttons, cards, fields or notes by hand. `/styleguide` shows every token and component; add new ones there too.
 - Large text: a browser may enlarge the text alone, and `lg:` then still counts the screen as wide. Columns that would not fit go by the room for the text instead: `Shell` and the header are containers, so write `@min-[61rem]:` (what `lg:` is inside `Shell`) or `@5xl:` (the same in the header).
 - Messages and focus: a message that comes up by itself goes into an `Announced`, because a live region that comes together with its text may not be read out; an error of a long list goes into an `InSight`. A button that is busy (`loading`), or that whoever pressed it will want again in a moment, such as Record, is `aria-disabled` and not `disabled`, so that it keeps the focus.
-- Import `CameraTracker` from `@/components/camera/Camera`, not from its own file: that loads MediaPipe only when a camera is shown, and a static import puts it on every page through link prefetching.
+- Import `CameraTracker` from `@/components/camera/Camera`, not from its own file: that loads MediaPipe only when a camera is shown, and a static import puts it on every page through link prefetching. The linter refuses one, but for types.
 
 ## Gotchas
 

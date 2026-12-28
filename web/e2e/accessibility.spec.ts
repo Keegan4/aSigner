@@ -71,7 +71,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Try again" }).click();
       await expect(page.getByText("Not recognised yet")).toBeVisible();
       await page.getByRole("button", { name: "See your attempt" }).click();
-      await expect(page.getByRole("region", { name: "Your attempt" }).getByRole("img")).toBeVisible();
+      await expect(page.getByRole("img", { name: "The recorded points" })).toBeVisible();
       await expectAccessible(page, "not recognised, and looked at");
       await page.getByRole("button", { name: /^Next: / }).click();
       await page.getByRole("button", { name: "Skip" }).click();
@@ -185,7 +185,7 @@ test.describe("by keyboard alone", () => {
   });
 
   test("a quiz can be answered with Tab and with the number keys", async ({ page }) => {
-    // No lesson has demonstrations yet, and only signs that do can be named.
+    // Only signs that have a demonstration can be named.
     await page.route("**/api/lessons/alphabet", async (route) => {
       const response = await route.fetch();
       const lesson = await response.json();

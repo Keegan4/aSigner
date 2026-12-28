@@ -33,8 +33,9 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
   const todo = progress ? nextSigns(lesson, progress) : [];
   const begun = lesson.signs.some((s) => bySign.has(s.id));
   const letters = scoredLetters(lesson);
+  const described = lesson.signs.some((s) => s.description);
   // Until a sign has something to show, a large card for each would only say 26 times that there is nothing.
-  const shown = lesson.signs.some((s) => s.demo_path || s.description);
+  const shown = described || lesson.signs.some((s) => s.demo_path);
   // One page of the Sign Bank for the whole lesson, as for the letters.
   const chart = lesson.signs.every((s) => s.sign_bank_url === lesson.signs[0].sign_bank_url) ? lesson.signs[0]?.sign_bank_url : null;
   const base = `/lessons/${encodeURIComponent(lesson.slug)}`;
@@ -138,18 +139,18 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
                 <h2 className="font-mono text-2xl font-semibold tracking-tight break-all">{sign.gloss}</h2>
                 {mastery}
               </div>
-              <Demo path={sign.demo_path} gloss={sign.gloss} />
-              <p className="text-sm text-muted">
-                {sign.description ?? "Description awaiting review by an SgSL signer."}
-              </p>
+              {sign.demo_path && <Demo path={sign.demo_path} gloss={sign.gloss} />}
+              {(sign.description || !sign.demo_path) && (
+                <p className="text-sm text-muted">{sign.description ?? "No demonstration yet."}</p>
+              )}
               <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                 <ButtonLink href={practise} size="sm" variant="secondary">
                   Practise<span className="sr-only"> {sign.gloss}</span>
                 </ButtonLink>
                 {!canScore(sign) && <span className="text-muted">Not scored yet</span>}
-                {sign.sign_bank_url && (
+                {!chart && sign.sign_bank_url && (
                   <TextLink href={sign.sign_bank_url} external>
-                    SgSL Sign Bank entry
+                    Sign Bank<span className="sr-only"> entry for {sign.gloss}</span>
                   </TextLink>
                 )}
               </div>
@@ -157,7 +158,11 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
           );
         })}
       </ul>
-      {!shown && <p className="text-sm text-muted">There are no demonstrations or descriptions here yet.</p>}
+      {!described && (
+        <p className="text-sm text-muted">
+          {shown ? "Descriptions await review by an SgSL signer." : "There are no demonstrations or descriptions here yet."}
+        </p>
+      )}
     </Shell>
   );
 }

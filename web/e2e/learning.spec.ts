@@ -1,4 +1,16 @@
-import { expect, forgive, result, show, test } from "./test";
+import type { Page } from "@playwright/test";
+
+import { expect, forgive, realPractice, result, show, test } from "./test";
+
+/** Has exactly these signs of a lesson come with a demonstration, whatever the lessons themselves say. */
+async function demonstrate(page: Page, lesson: string, glosses: string[]) {
+  await page.route(`**/api/lessons/${lesson}`, async (route) => {
+    const answer = await (await route.fetch()).json();
+    for (const sign of answer.signs) sign.demo_path = glosses.includes(sign.gloss) ? "/demo.mp4" : null;
+    await route.fulfill({ json: answer });
+  });
+  await page.route("**/demo.mp4", (route) => route.fulfill({ contentType: "video/mp4", body: "" }));
+}
 
 test("home shows the lessons, what is due, and leads to practice", async ({ page, api }) => {
   await api.reset({ due: ["A", "B"] });
@@ -115,8 +127,72 @@ test("a quiz that the model cannot score says why it cannot be started", async (
   await page.goto("/lessons/alphabet/quiz");
   await expect(card("Make the sign").getByRole("button", { name: "Start" })).toBeEnabled();
   await expect(card("Make the sign")).not.toContainText("The installed sign model");
-  // No lesson has demonstrations yet, so nothing is said of the quiz that needs them.
+  // Nothing is said of the quiz that needs demonstrations where there are none.
+  await demonstrate(page, "alphabet", []);
+  await page.reload();
+  await expect(card("Make the sign").getByRole("button", { name: "Start" })).toBeEnabled();
   await expect(page.getByRole("heading", { name: "Name the sign" })).toHaveCount(0);
+});
+
+test("with demonstrations a lesson shows each once, and says once what there is not", async ({ page }) => {
+  await demonstrate(page, "alphabet", ["A", "B"]);
+  await page.goto("/lessons/alphabet");
+  await expect(page.getByLabel("Demonstration of B")).toBeVisible();
+  await expect(page.getByLabel(/^Demonstration of/)).toHaveCount(2);
+  await expect(page.getByText("No demonstration yet.")).toHaveCount(24);
+  await expect(page.getByText(/^Descriptions await review/)).toHaveCount(1);
+  await expect(page.getByRole("main").getByRole("link", { name: /Sign Bank/ })).toHaveCount(1); // the letters share a page of it
+  await demonstrate(page, "basic-words", ["GOOD"]);
+  await page.goto("/lessons/basic-words");
+  await expect(page.getByLabel("Demonstration of GOOD")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign Bank entry for GOOD" })).toBeVisible();
+});
+
+test("the quiz shows a new demonstration for each question, with the answers in view", async ({ page }) => {
+  await demonstrate(page, "alphabet", [..."ABCEFG"]);
+  await page.goto("/lessons/alphabet/quiz");
+  await page.getByRole("button", { name: "Start" }).last().click();
+  const shown = await page.getByLabel("Demonstration of this sign").elementHandle();
+  await expect(page.locator("main:visible").getByRole("button", { name: /^[A-Z]$/ }).last()).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("1");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Question 2 of 5")).toBeVisible();
+  expect(await shown!.evaluate((e) => e.isConnected)).toBe(false); // or the last sign would stay until this one has loaded
+});
+
+test("a missing sign model is said before anyone makes a sign", async ({ page }) => {
+  await realPractice(page);
+  const missing = page.getByText("No working sign model was found");
+  await page.goto("/lessons/alphabet/practice");
+  await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
+  await expect(missing).toHaveCount(0);
+  await page.route("**/api/lessons/alphabet", async (route) => {
+    const lesson = await (await route.fetch()).json();
+    for (const sign of lesson.signs) sign.can_score = null;
+    await route.fulfill({ json: lesson });
+  });
+  await page.reload();
+  await expect(missing).toBeVisible();
+});
+
+test("on a phone nothing is left empty under Try again", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/lessons/alphabet/practice");
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(result(page)).toContainText("Recognised");
+  const again = (await page.getByRole("button", { name: "Try again" }).boundingBox())!;
+  const below = (await page.getByText("Keep going", { exact: true }).boundingBox())!;
+  expect(below.y - again.y - again.height).toBeLessThan(32);
+});
+
+test("the end of a few signs names their lesson", async ({ page }) => {
+  await page.goto("/lessons/alphabet/learn");
+  for (let i = 1; i <= 5; i++) {
+    await expect(page.getByText(`Sign ${i} of 5`)).toBeVisible();
+    await page.getByRole("button", { name: "Skip" }).click();
+  }
+  await expect(page.getByText("0 of 5 signs were recognised.")).toBeAttached();
+  await expect(page.getByRole("main").getByText("Fingerspelling A-Z")).toBeVisible();
 });
 
 test("a sign that cannot be scored says so before the camera is asked for, and leads on to one that can", async ({ page }) => {

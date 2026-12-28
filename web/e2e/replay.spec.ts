@@ -8,7 +8,11 @@ import { drawnOn, expect, result, show, test } from "./test";
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const see = (page: Page) => button(page, "See your attempt");
 const replay = (page: Page) => page.getByRole("region", { name: "Your attempt" });
-const drawing = (page: Page) => replay(page).getByRole("img");
+const drawing = (page: Page) => replay(page).getByRole("img", { name: "The recorded points" }); // not the demonstration beside it
+
+/** The button under the drawing: a demonstration may have one of the same name. */
+const playback = (page: Page, name: string) =>
+  drawing(page).locator("xpath=..").getByRole("button", { name, exact: true });
 
 /** No hand from now on, until 0.6 s into the next recording. Timed in the page, where the recording is timed too. */
 const handComesLate = (page: Page) =>
@@ -148,8 +152,8 @@ test.describe("with reduced motion", () => {
     const still = await drawn();
     await page.waitForTimeout(500);
     expect(await drawn()).toBe(still);
-    await button(page, "Play").click();
+    await playback(page, "Play").click();
     await expect.poll(drawn).toBeGreaterThan(still + 5);
-    await expect(button(page, "Play again")).toBeVisible();
+    await expect(playback(page, "Play again")).toBeVisible();
   });
 });
