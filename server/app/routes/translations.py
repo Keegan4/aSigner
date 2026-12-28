@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.db import get_db, get_session_factory
 from app.models import Sign, Translation, User
 from app.routes.deps import current_user
-from app.services.translations import save_translation
+from app.services.translations import MAX_ID, of_user, save_translation
 
 router = APIRouter(prefix="/api/translations", tags=["translations"])
 
@@ -28,10 +28,12 @@ def list_translations(
     than `limit` is the last. Ids only ever grow, so they are the order: they
     never tie, and paging still works if that last row has been deleted since.
     """
-    query = select(Translation).where(Translation.user_id == user.id)
-    if before is not None:
-        query = query.where(Translation.id < before)
-    rows = db.scalars(query.order_by(Translation.id.desc()).limit(limit)).all()
+    query = (
+        select(Translation)
+        .where(of_user(user.id, before=before or MAX_ID))
+        .order_by(Translation.user_id.desc(), Translation.id.desc())
+    )
+    rows = db.scalars(query.limit(limit)).all()
     return [
         {"id": t.id, "glosses": t.glosses, "sentence": t.sentence, "created_at": t.created_at}
         for t in rows

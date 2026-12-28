@@ -3,10 +3,24 @@ import asyncio
 import threading
 
 from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import ColumnElement, and_, tuple_
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import Translation
 from app.services.sentence import make_sentence, plain
+
+# What an id column holds at most.
+MAX_ID = 2**31 - 1
+
+
+def of_user(user_id: int, after: int = 0, before: int = MAX_ID) -> ColumnElement[bool]:
+    """The user's translations with ids between the two. Read them in the order of user_id and id.
+
+    With `user_id = ...` in the order of id alone, Postgres may go through everybody's
+    translations by id instead, until it has met enough of a user who has many.
+    """
+    place = tuple_(Translation.user_id, Translation.id)
+    return and_(place > (user_id, after), place < (user_id, min(before, MAX_ID)))
 
 
 async def save_translation(
