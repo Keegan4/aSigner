@@ -166,7 +166,7 @@ export function Translator() {
   const linkState = connection[link];
 
   return (
-    <Shell back="/" backLabel="Lessons" title="Translate" wide>
+    <Shell back="/" backLabel="Lessons" title="Translate" width="wide">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-card border border-line bg-surface px-4 py-2 shadow-card">
         <Switch
           checked={debug}

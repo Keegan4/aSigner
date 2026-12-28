@@ -22,12 +22,6 @@ async function load(onNext: (when: string | null) => void) {
   return reviewQueue(progress, await loadLessons(dueLessons(progress)));
 }
 
-async function recheck(user: number | null | undefined, onNext: (when: string | null) => void) {
-  const progress = await progressOf(user);
-  if (progress) onNext(comeBack(progress));
-  return progress;
-}
-
 /** One session over every sign that is due, whichever lesson it is in. */
 export function ReviewView() {
   const user = usePageUser();
@@ -38,7 +32,7 @@ export function ReviewView() {
       back="/progress"
       backLabel="Your progress"
       load={() => load(setNext)}
-      recheck={() => recheck(user, setNext)}
+      recheck={() => progressOf(user)}
       signIn="review the signs you have practised"
       header={({ queue }) =>
         queue.length >= LONG && <p className="text-sm text-muted">Stop at any time. Each result is saved.</p>

@@ -28,8 +28,7 @@ export function Shell({
   description,
   actions,
   eyebrow,
-  wide = false,
-  width,
+  width = "narrow",
   hero = false,
   children,
 }: {
@@ -43,8 +42,6 @@ export function Shell({
   actions?: ReactNode;
   /** A short label above the title. */
   eyebrow?: ReactNode;
-  /** Room for side panels next to the main column on large screens. Same as width="wide". */
-  wide?: boolean;
   width?: ShellWidth;
   /** A larger title, for the home page. */
   hero?: boolean;
@@ -58,7 +55,7 @@ export function Shell({
         "@container mx-auto flex w-full flex-1 flex-col gap-6 px-4 pt-6 pb-16 outline-none sm:gap-8 sm:px-6 sm:pt-8",
         // With the header (4rem) this fills the screen, so that the footer is not seen to jump when what is loading arrives.
         "min-h-[calc(100svh-4rem)]",
-        WIDTH[width ?? (wide ? "wide" : "narrow")],
+        WIDTH[width],
       )}
     >
       <div className="flex flex-col gap-3">

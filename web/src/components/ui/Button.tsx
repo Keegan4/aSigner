@@ -31,15 +31,8 @@ const SIZE: Record<ButtonSize, string> = {
 const BASE =
   "inline-flex max-w-full shrink-0 items-center justify-center rounded-control py-1 text-center font-medium text-balance transition-colors duration-150 ease-standard select-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
-/** The class string of a button, for the rare element that must look like one. */
-export function buttonClasses({
-  variant = "secondary",
-  size = "md",
-  block = false,
-  className,
-}: { variant?: ButtonVariant; size?: ButtonSize; block?: boolean; className?: string } = {}) {
-  return cn(BASE, VARIANT[variant], SIZE[size], block && "w-full", className);
-}
+const buttonClasses = (variant: ButtonVariant, size: ButtonSize, className?: string) =>
+  cn(BASE, VARIANT[variant], SIZE[size], className);
 
 type Common = {
   variant?: ButtonVariant;
@@ -48,8 +41,6 @@ type Common = {
   icon?: ReactNode;
   /** An icon shown after the label. */
   iconAfter?: ReactNode;
-  /** Full width. */
-  block?: boolean;
 };
 
 export function Button({
@@ -57,7 +48,6 @@ export function Button({
   size = "md",
   icon,
   iconAfter,
-  block,
   loading = false,
   type = "button",
   className,
@@ -78,7 +68,7 @@ export function Button({
       aria-disabled={loading || undefined}
       aria-busy={loading || undefined}
       onClick={loading ? (e) => e.preventDefault() : onClick}
-      className={buttonClasses({ variant, size, block, className })}
+      className={buttonClasses(variant, size, className)}
       {...rest}
     >
       {loading ? <span className="spinner size-4" aria-hidden /> : icon}
@@ -111,12 +101,11 @@ export function ButtonLink({
   size = "md",
   icon,
   iconAfter,
-  block,
   className,
   children,
   ...rest
 }: LinkProps) {
-  const classes = buttonClasses({ variant, size, block, className });
+  const classes = buttonClasses(variant, size, className);
   const inner = (
     <>
       {icon}
