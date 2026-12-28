@@ -67,13 +67,12 @@ def score_clip(recogniser: Recogniser, frames: list[np.ndarray], target: str) ->
     return Score(score=score, passed=passed, closest=closest)
 
 
-def is_due(progress: Progress, at: datetime) -> bool:
-    review = progress.next_review_at
-    if review is None:
+def is_due(next_review_at: datetime | None, at: datetime) -> bool:
+    if next_review_at is None:
         return True
-    if review.tzinfo is None:  # SQLite drops the timezone
-        review = review.replace(tzinfo=timezone.utc)
-    return review <= at
+    if next_review_at.tzinfo is None:  # SQLite drops the timezone
+        next_review_at = next_review_at.replace(tzinfo=timezone.utc)
+    return next_review_at <= at
 
 
 def record_attempt(
@@ -101,7 +100,7 @@ def record_attempt(
     if progress is None:
         progress = Progress(user_id=user_id, sign_id=sign_id, mastery=0, streak=0)
         db.add(progress)
-    if extra and not is_due(progress, at):
+    if extra and not is_due(progress.next_review_at, at):
         db.commit()
         return progress
     if passed:
