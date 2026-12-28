@@ -2,7 +2,7 @@
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import case, func, select
+from sqlalchemy import Select, bindparam, case, func, select
 from sqlalchemy.orm import Session
 
 from app.models import Attempt, Sign
@@ -25,24 +25,16 @@ def zone_for(name: str) -> ZoneInfo:
         return ZoneInfo("UTC")
 
 
-def recent_practice(db: Session, user_id: int, zone: ZoneInfo, at: datetime) -> dict:
-    """Attempts and passes per day and the signs that passed least, over the DAYS days up to `at`.
-
-    Days are the learner's own. Where each begins is worked out here and not by
-    the database, because SQLite knows no time zones, and because a day is not
-    24 hours long when the clocks change.
-    """
-    today = at.astimezone(zone).date()
-    dates = [today - timedelta(days=DAYS - 1 - i) for i in range(DAYS)]
-    begins = [datetime.combine(date, time(), zone).astimezone(timezone.utc) for date in dates]
+def _counts() -> Select:
+    """Attempts and passes by sign and day (0 to DAYS - 1, each from its `begin`), with the sign."""
     day = case(
-        *((Attempt.created_at >= begin, i) for i, begin in reversed(list(enumerate(begins)))),
+        *((Attempt.created_at >= bindparam(f"begin{i}"), i) for i in reversed(range(DAYS))),
     ).label("day")
     # Grouped in here by the column's name: the CASE holds parameters, and
     # Postgres does not see that two with equal ones are the same.
     attempts = (
         select(Attempt.sign_id, Attempt.passed, day)
-        .where(Attempt.user_id == user_id, Attempt.created_at >= begins[0])
+        .where(Attempt.user_id == bindparam("user_id"), Attempt.created_at >= bindparam("begin0"))
         .subquery()
     )
     counts = (
@@ -55,10 +47,26 @@ def recent_practice(db: Session, user_id: int, zone: ZoneInfo, at: datetime) -> 
         .group_by(attempts.c.sign_id, attempts.c.day)
         .subquery()
     )
-    rows = db.execute(
-        select(Sign.id, Sign.gloss, Sign.category, counts.c.day, counts.c.attempts, counts.c.passed)
-        .join(counts, counts.c.sign_id == Sign.id)
-    ).all()
+    return select(Sign.id, Sign.gloss, Sign.category, counts.c.day, counts.c.attempts, counts.c.passed).join(
+        counts, counts.c.sign_id == Sign.id
+    )
+
+
+# Put together once: doing so for each request took a quarter of its time.
+_COUNTS = _counts()
+
+
+def recent_practice(db: Session, user_id: int, zone: ZoneInfo, at: datetime) -> dict:
+    """Attempts and passes per day and the signs that passed least, over the DAYS days up to `at`.
+
+    Days are the learner's own. Where each begins is worked out here and not by
+    the database, because SQLite knows no time zones, and because a day is not
+    24 hours long when the clocks change.
+    """
+    today = at.astimezone(zone).date()
+    dates = [today - timedelta(days=DAYS - 1 - i) for i in range(DAYS)]
+    begins = [datetime.combine(date, time(), zone).astimezone(timezone.utc) for date in dates]
+    rows = db.execute(_COUNTS, {"user_id": user_id, **{f"begin{i}": begin for i, begin in enumerate(begins)}}).all()
 
     days = [{"date": date, "attempts": 0, "passed": 0} for date in dates]
     signs: dict[int, dict] = {}
