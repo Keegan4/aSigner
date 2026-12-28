@@ -80,6 +80,9 @@ Pages:
 - Extra practice (`/progress/practice`): one session of the signs recognised least often that the model can score. Its attempts are sent with `extra`, and `record_attempt` then leaves the mastery, streak and review date of a sign that is not due as they are, pass or miss. A due sign gets its review as usual, and all other practice moves the schedule on every attempt.
 - A sign is due to the minute (`at + days`), not from midnight. So a review that comes later today is shown with its time (`reviewDay`, `comeBack` in `web/src/lib/review.ts`). Times the server sends must name their zone (`in_utc`), because SQLite drops it and a browser then takes them for its own time.
 - When the connection drops between an attempt and its result, or the sign is left while it is checked, the attempt may be stored. The next one at that sign is then sent with `extra`, so that the schedule moves once at most; both attempts are kept and show in the chart. An attempt during which the page is hidden, or that would begin while it is, is dropped, since only part of the sign would be scored.
+- A lesson shows its signs as small cards while none of them has a demonstration or description, and as large ones once any does. Until then the way to see a sign is its link to the Sign Bank (`sign_bank_url`; for the letters the page with all of them), which practice shows beside its name.
+- A sign the model has not learnt says so on its practice page in place of the camera, and "Next" passes over it.
+- The home page links to what a learner needs. The pages for training and testing the model are in the header.
 - "Find a sign" on the home page (`web/src/lib/findSigns.ts`) looks through the glosses of all lessons (`GET /api/signs`, asked for when the field is first used) and leads to the sign's practice page. That page keeps its sign in the address alone (`?sign=`), so a link always shows that one.
 - Recorded clips (`/record/clips`) are listed newest first by the file's time, because a clip does not say when it was made: copy the folder with times kept. A page of the list opens only its own files and reads only their lengths.
 - On a home screen (`web/src/app/manifest.ts`) the app opens without the browser's bars, so there may be no back button and no reload: every page needs the header, and the server must not leave the browser on a page of its own. A sign-in that failed goes to `/?sign-in=failed`, which the home page explains. There is no service worker, on purpose: nothing works offline. The icons were drawn from `web/src/app/icon.svg`, the header's mark; change them together.
@@ -99,7 +102,7 @@ Never verified:
 - Whether MediaPipe's "Left"/"Right" labels match the signer's hands (`web/src/lib/tracking/landmarkers.ts` has a TODO).
 - A real Google sign-in round trip.
 - The sentence layer against a real Ollama model, and how good its sentences are.
-- The "Name the sign" quiz with real demo media (no sign has a `demo_path`; it is disabled until one does).
+- The "Name the sign" quiz with real demo media (no sign has a `demo_path`; it is not offered until one does).
 
 ## Where things are
 
