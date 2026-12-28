@@ -18,7 +18,7 @@ from app.ws.session import socket_user
 
 router = APIRouter()
 
-BAD_MODEL = "The installed sign model cannot be used. It needs retraining with ml/train.py."
+BAD_MODEL = "The installed sign model cannot be used. The server's log says why."
 
 # When a frame arrived. A name of its own so tests can replace it.
 clock = time.monotonic
