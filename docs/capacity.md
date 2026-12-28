@@ -139,3 +139,9 @@ wrong, also when one take was sent three times at once. After a new model file, 
 - What is lost with a worker that is killed, or runs out of memory, is what it was doing: an attempt not scored yet and the
   sentences still being written (2 of 734 in another seven minutes with 8 kills). With `SIGTERM` and `SIGHUP` none was.
 - Memory levelled off at 120-128 MB a process, and no process kept more files or connections open than it began with.
+
+### Two processes near their limit
+
+With 128 people signing, two processes on three cores have more to do than they manage, and runs of the same code differ widely:
+the median API request took 26-564 ms in one run or another. Compare versions below that, with about 96 people, where it took
+9-37 ms, and alternate them for a dozen runs each.
