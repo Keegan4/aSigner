@@ -68,8 +68,9 @@ test("names that could not be loaded are said to be missing, not that nothing ma
   await expect(page.getByRole("link", { name: "Basic words", exact: true })).toBeVisible();
   const alert = page.getByRole("main").getByRole("alert");
   await page.route("**/api/signs", (route) => route.fulfill({ status: 500, body: "Internal Server Error" }));
+  const failed = page.waitForResponse("**/api/signs"); // the answer may be there before a wait begun after the focus
   await field(page).focus();
-  await page.waitForResponse("**/api/signs");
+  await failed;
   await expect(alert).toHaveCount(0); // nothing is looked for yet
   await field(page).fill("yes");
   await expect(alert).toContainText("The aSigner server has a problem right now.");
