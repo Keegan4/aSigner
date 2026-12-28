@@ -13,7 +13,21 @@ type Tracker = typeof import("@/components/camera/CameraTracker").CameraTracker;
 /** The code alone; the tracking models come later. */
 const TIMEOUT_MS = 30_000;
 
+const NO_WEBGL =
+  "Hand tracking needs WebGL, which this browser does not offer. Turn on graphics or hardware acceleration in its settings, or use another browser.";
+
+let webgl = false;
+
+/** MediaPipe cannot do without it, on the processor either, and says so in a page of C++ after 20 MB and the camera. */
+function hasWebGL(): boolean {
+  if (webgl) return true; // a browser allows only so many contexts at once
+  const canvas = document.createElement("canvas");
+  webgl = Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
+  return webgl;
+}
+
 function loadTracker(): Promise<Tracker> {
+  if (!hasWebGL()) return Promise.reject(new RequestError(NO_WEBGL));
   trackingAsked();
   return new Promise((resolve, reject) => {
     const failed = () => reject(new RequestError("The camera view could not be loaded. Check your connection."));

@@ -82,3 +82,18 @@ test("a video says in plain words that the browser cannot run the hand tracker",
   await expect(page.getByText("kGpuService")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Translate", exact: true })).toBeEnabled();
 });
+
+test("a browser without WebGL is told what is missing, and not asked for its camera", async ({ page }) => {
+  await page.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, ...args: unknown[]) => unknown;
+    Object.assign(HTMLCanvasElement.prototype, {
+      getContext(this: HTMLCanvasElement, ...args: unknown[]) {
+        return String(args[0]).startsWith("webgl") ? null : get.apply(this, args);
+      },
+    });
+  });
+  await page.goto("/lessons/alphabet/practice");
+  await expect(page.getByText("Hand tracking needs WebGL")).toBeVisible();
+  await expect(page.getByTestId("fake-camera")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Record" })).toBeDisabled();
+});
