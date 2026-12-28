@@ -18,7 +18,8 @@ from app.core.config import get_settings
 
 # Reading a folder gives Python's interpreter lock away at every file. Threads that do so at once
 # spend their time passing it round: with 5,000 clips, 20 took 170 times as long as one, not 20.
-_counting = threading.Lock()
+# The page of one sign's clips is the same, with half as many a second when eight are asked for at once.
+_reading = threading.Lock()
 
 
 def get_clips_dir() -> Path:
@@ -34,7 +35,7 @@ def count_clips(clips_dir: Path, signer: str) -> dict[str, int]:
     """How many clips the signer has for each label, without the labels that have none."""
     if not clips_dir.is_dir():
         return {}
-    with _counting:
+    with _reading:
         counts = {
             folder.name: sum(1 for _ in folder.glob(f"{signer}_*.npz"))
             for folder in clips_dir.iterdir()
@@ -44,7 +45,7 @@ def count_clips(clips_dir: Path, signer: str) -> dict[str, int]:
 
 
 def count_clips_of(clips_dir: Path, signer: str, label: str) -> int:
-    with _counting:
+    with _reading:
         return sum(1 for _ in (clips_dir / label).glob(f"{signer}_*.npz"))
 
 
@@ -56,27 +57,21 @@ def list_clips(
     The time is the file's own: nothing inside a clip says when it was made. Only
     the clips of this page are opened, and of those only the lengths are read.
     """
+    folder = clips_dir / label
     found = []  # (time, id)
-    try:
-        with os.scandir(clips_dir / label) as files:
-            for file in files:
-                if file.name.startswith(f"{signer}_") and file.name.endswith(".npz"):
-                    try:
-                        found.append((file.stat().st_mtime_ns, file.name.removesuffix(".npz")))
-                    except FileNotFoundError:
-                        continue  # deleted since
-    except (FileNotFoundError, NotADirectoryError):
-        return [], None
-    if before is not None:
-        found = [clip for clip in found if clip < before]
-    page = heapq.nlargest(limit, found)
+    with _reading:
+        for path in folder.glob(f"{signer}_*.npz"):
+            try:
+                found.append((path.stat().st_mtime_ns, path.stem))
+            except FileNotFoundError:
+                continue  # deleted since
+        if before is not None:
+            found = [clip for clip in found if clip < before]
+        page = heapq.nlargest(limit, found)
+        lengths = [_length(folder / f"{clip_id}.npz") for _, clip_id in page]
     clips = [
-        {
-            "id": clip_id,
-            "saved_at": datetime.fromtimestamp(at / 1e9, timezone.utc),
-            **_length(clips_dir / label / f"{clip_id}.npz"),
-        }
-        for at, clip_id in page
+        {"id": clip_id, "saved_at": datetime.fromtimestamp(at / 1e9, timezone.utc), **length}
+        for (at, clip_id), length in zip(page, lengths)
     ]
     return clips, page[-1] if len(found) > limit else None
 

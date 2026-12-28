@@ -1,5 +1,7 @@
 import json
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import onnx
@@ -117,6 +119,23 @@ def test_a_bad_file_is_tried_and_logged_once_until_it_is_replaced(tmp_path, capl
     assert get_recogniser().labels == LABELS
     assert get_recogniser() is get_recogniser()
     assert len(tries) == 3
+
+
+def test_many_who_ask_at_once_load_the_file_once(tmp_path, monkeypatch):
+    loads = []
+
+    class Slow(OnnxRecogniser):
+        def __init__(self, model_path):
+            loads.append(model_path)
+            time.sleep(0.05)
+            super().__init__(model_path)
+
+    monkeypatch.setattr(onnx_recogniser, "OnnxRecogniser", Slow)
+    path = str(write_model(tmp_path))
+    with ThreadPoolExecutor(8) as pool:
+        models = list(pool.map(load_recogniser, [path] * 8))
+    assert len(loads) == 1
+    assert all(model is models[0] for model in models)
 
 
 def test_predicts_probabilities_for_any_clip_length(tmp_path):
