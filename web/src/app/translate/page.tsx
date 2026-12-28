@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 
-import { Translator } from "@/components/translate/Translator";
+import { LiveTranslator } from "@/components/translate/LiveTranslator";
 
 export const metadata: Metadata = { title: "Translate" };
 
 export default function Page() {
-  return <Translator />;
+  return <LiveTranslator />;
 }

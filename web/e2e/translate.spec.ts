@@ -173,3 +173,30 @@ test("a device that is fast enough is never told that it is slow", async ({ page
   await page.waitForTimeout(6000);
   await expect(page.locator("html")).not.toHaveAttribute("data-slow");
 });
+
+test("translate asks somebody signed out to sign in, and leaves the camera alone", async ({ page, consoleErrors }) => {
+  await page.context().clearCookies();
+  await page.goto("/translate");
+  await expect(page.getByRole("main")).toContainText("Sign in with Google to translate.");
+  await expect(page.getByTestId("fake-camera")).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("fake-camera")).toHaveCount(0);
+  expect(consoleErrors.filter((e) => !/401 \(Unauthorized/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+test("the translator keeps its sentences while the header finds out who is signed in", async ({ page, consoleErrors }) => {
+  await page.route("**/api/me", (route) => route.abort());
+  await page.goto("/translate");
+  await expect(page.getByRole("button", { name: "End sentence" })).toBeEnabled();
+  await page.getByRole("button", { name: "End sentence" }).click();
+  await expect(page.getByRole("main")).toContainText("A sentence.");
+  await page.unroute("**/api/me");
+  await page.getByRole("banner").getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("banner").getByText("Local developer").first()).toBeVisible();
+  await expect(page.getByRole("main")).toContainText("A sentence.");
+  await expect(page.getByText("Connected", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("main")).toContainText("A sentence.");
+  expect(consoleErrors.filter((e) => !/ERR_FAILED/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
