@@ -41,7 +41,7 @@ export const NAV_ITEMS: NavItem[] = [
   {
     href: "/translate",
     label: "Translate",
-    description: "Sign to the camera and see what the sign model reads, as glosses and sentences.",
+    description: "Sign to the camera and see what the sign model reads, sign by sign and as sentences.",
     icon: IconChat,
     signedIn: true,
     primary: true,
