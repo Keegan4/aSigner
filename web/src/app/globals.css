@@ -214,6 +214,8 @@
     background: var(--background);
     color: var(--foreground);
     font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+    /* A word wider than its line, as with large text on a phone, would make the page scroll sideways. */
+    overflow-wrap: break-word;
   }
 
   :focus-visible {

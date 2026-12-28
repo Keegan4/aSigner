@@ -187,6 +187,7 @@ test("the home page fits a small phone with text at twice its size", async ({ pa
 });
 
 for (const [where, viewport, fontSize] of [
+  ["on a small phone with text at twice its size", { width: 320, height: 568 }, 32],
   ["on a phone with text at twice its size", { width: 390, height: 844 }, 32],
   ["on a laptop with text at twice its size", { width: 1280, height: 720 }, 32],
   ["on a laptop zoomed in to 400%", { width: 320, height: 180 }, 16],

@@ -330,7 +330,7 @@ export function VideoTranslator() {
         </>
       }
     >
-      <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)] lg:items-start">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[22rem_minmax(0,1fr)] lg:items-start">
         <Card as="section" aria-label="Video and options" className="flex flex-col gap-5 text-sm">
           <Step number={1} title="Choose a video">
             <Field label="Video file" hint={name ? `Loaded: ${name}` : "Any video your browser can play."}>

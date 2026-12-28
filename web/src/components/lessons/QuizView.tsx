@@ -111,7 +111,7 @@ export function QuizView() {
     return shell(
       <>
         {!canSign && <SignInPrompt to="have your signing scored" />}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Choice
             icon={<IconHand size={22} />}
             title="Make the sign"
@@ -296,7 +296,7 @@ function Choice({
       {note && (
         <p className="flex items-start gap-2 text-sm text-muted">
           <IconInfo size={16} className="mt-0.5" />
-          {note}
+          <span className="min-w-0">{note}</span>
         </p>
       )}
       <Button variant="primary" onClick={onStart} disabled={disabled} className="mt-auto self-start">

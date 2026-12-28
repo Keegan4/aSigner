@@ -130,7 +130,7 @@ export function ProgressView() {
         return (
           <Card as="section" padding="none" key={lesson.slug} aria-labelledby={id} className="overflow-hidden">
             <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-4 pb-3 sm:px-5">
-              <h2 id={id} className="text-lg font-semibold tracking-tight">
+              <h2 id={id} className="min-w-0 text-lg font-semibold tracking-tight">
                 {lesson.title}
               </h2>
               <p className="text-sm text-muted tabular-nums">
