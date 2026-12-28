@@ -69,14 +69,6 @@ export function ProgressView() {
           {unscored === 1 ? "Its review waits" : "Their reviews wait"} until it can.
         </p>
       )}
-      {progress.signs.length > 0 && (
-        // As in server/app/services/practice.py.
-        <p className="text-sm text-muted">
-          Each time a sign is recognised it gains a dot of mastery, up to {max}, and its next review moves further off. A
-          miss clears its dots and its streak (recognised in a row), and it is due again at once.
-        </p>
-      )}
-
       {progress.signs.length === 0 && (
         <EmptyState
           icon={<IconChart size={24} />}
@@ -123,6 +115,14 @@ export function ProgressView() {
           recent.data && <RecentPractice recent={recent.data} />
         ))}
 
+      {progress.signs.length > 0 && (
+        // As in server/app/services/practice.py.
+        <p className="text-sm text-muted">
+          A sign gets a dot each time it is recognised, and then comes back later than before. With {max} dots it is
+          mastered. A miss takes all its dots away, and it is due again at once.
+        </p>
+      )}
+
       {lessons.map((lesson) => {
         const signs = progress.signs.filter((s) => s.category === lesson.slug);
         if (signs.length === 0) return null;
@@ -147,9 +147,6 @@ export function ProgressView() {
                     <th scope="col" className="px-2 py-2 font-medium">
                       Mastery
                     </th>
-                    <th scope="col" className="px-2 py-2 font-medium">
-                      Streak
-                    </th>
                     <th scope="col" className="py-2 pr-4 pl-2 font-medium sm:pr-5">
                       Next review
                     </th>
@@ -164,7 +161,6 @@ export function ProgressView() {
                       <td className="px-2 py-2.5">
                         <Mastery level={s.mastery} max={max} />
                       </td>
-                      <td className="px-2 py-2.5 tabular-nums">{s.streak}</td>
                       <td className="py-2.5 pr-4 pl-2 whitespace-nowrap sm:pr-5">
                         {!canScore(s) ? (
                           <span className="text-muted">Not scored yet</span>

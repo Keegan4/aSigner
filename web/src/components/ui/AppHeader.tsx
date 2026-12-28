@@ -20,6 +20,7 @@ function match(href: string, pathname: string | null): "page" | "section" | null
   if (!pathname) return null;
   if (pathname === href) return "page";
   if (href === "/" && pathname.startsWith("/lessons/")) return "section";
+  if (href === "/progress" && (pathname === "/review" || pathname.startsWith("/progress/"))) return "section";
   return null;
 }
 
