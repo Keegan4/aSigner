@@ -142,7 +142,7 @@ for (const [who, seed, last] of [
   });
 }
 
-/** Text that is off the screen or sticks out of the box it is in, and what makes the page scroll sideways. */
+/** Text that is off the screen or sticks out of the box it is in, what makes the page scroll sideways, and what overlaps in the header. */
 function cutOff(): string[] {
   const wide = document.documentElement.clientWidth;
   const found = document.documentElement.scrollWidth > wide ? [`the page is ${document.documentElement.scrollWidth} wide`] : [];
@@ -165,13 +165,25 @@ function cutOff(): string[] {
       break;
     }
   }
+  const controls = [...document.querySelectorAll("header a:not(.sr-only), header button")].filter((c) => c.checkVisibility());
+  const boxes = controls.map((c) => ({ name: c.textContent, box: c.getBoundingClientRect() }));
+  boxes.forEach((a, i) => {
+    for (const b of boxes.slice(i + 1)) {
+      const beside = a.box.right <= b.box.left + 1 || b.box.right <= a.box.left + 1;
+      if (!beside && a.box.bottom > b.box.top + 1 && b.box.bottom > a.box.top + 1) found.push(`"${a.name}" overlaps "${b.name}"`);
+    }
+  });
   return found;
 }
 
-test.describe("large text", () => {
-  test.use({ viewport: { width: 390, height: 844 }, contextOptions: { reducedMotion: "reduce" } });
+for (const [where, viewport, fontSize] of [
+  ["on a phone with text at twice its size", { width: 390, height: 844 }, 32],
+  ["on a laptop with text at twice its size", { width: 1280, height: 720 }, 32],
+  ["on a laptop zoomed in to 400%", { width: 320, height: 180 }, 16],
+] as const) test.describe("large text", () => {
+  test.use({ viewport, contextOptions: { reducedMotion: "reduce" } });
 
-  test("nothing is cut off on a phone with text at twice its size", async ({ page, api, context, consoleErrors }) => {
+  test(`nothing is cut off ${where}`, async ({ page, api, context, consoleErrors }) => {
     test.setTimeout(120_000);
     await api.reset({
       translations: 1,
@@ -182,7 +194,7 @@ test.describe("large text", () => {
     });
     const check = async (where: string) => {
       await expect(page.getByText("Loading…")).toHaveCount(0);
-      await page.addStyleTag({ content: "html { font-size: 32px }" });
+      await page.addStyleTag({ content: `html { font-size: ${fontSize}px }` });
       expect.soft(await page.evaluate(cutOff), where).toEqual([]);
     };
     for (const [path, shown] of [

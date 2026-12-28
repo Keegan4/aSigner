@@ -393,7 +393,7 @@ export function StyleGuide() {
                 <Icon size={20} />
                 <Icon size={24} />
               </span>
-              <code className="font-mono text-xs text-muted">{name.replace(/^Icon/, "")}</code>
+              <code className="font-mono text-xs break-all text-muted">{name.replace(/^Icon/, "")}</code>
             </li>
           ))}
         </ul>

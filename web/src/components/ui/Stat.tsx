@@ -7,7 +7,7 @@ const COLUMNS = {
   2: "grid-cols-[repeat(auto-fit,minmax(max(7rem,calc(50%-0.75rem)),1fr))]",
   3: "grid-cols-[repeat(auto-fit,minmax(max(7rem,calc(50%-0.75rem)),1fr))] sm:grid-cols-3",
   "3-tight": "grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]",
-  4: "grid-cols-[repeat(auto-fit,minmax(max(7rem,calc(50%-0.75rem)),1fr))] sm:grid-cols-4",
+  4: "grid-cols-[repeat(auto-fit,minmax(max(7rem,calc(50%-0.75rem)),1fr))] sm:grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))]",
 } as const;
 
 /** A row of figures: a description list, so each label stays tied to its value. */

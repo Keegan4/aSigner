@@ -50,8 +50,8 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
       }
       actions={
         // Two beside each other until there is room for all, so that the second lines take no height from the signs below.
-        <div className="grid grow grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2 sm:grid-cols-2 lg:flex">
-          {state.status === "ahead" && signedIn && <Skeleton className="min-h-11 lg:w-40" />}
+        <div className="grid grow grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2 @min-[37rem]:grid-cols-2 @min-[61rem]:flex">
+          {state.status === "ahead" && signedIn && <Skeleton className="min-h-11 @min-[61rem]:w-40" />}
           {todo.length > 0 && (
             <Way
               href={`${base}/learn`}

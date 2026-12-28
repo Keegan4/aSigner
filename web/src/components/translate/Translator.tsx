@@ -180,19 +180,19 @@ export function Translator() {
         </p>
       </div>
       <div
-        className={`grid grid-cols-1 gap-6 lg:items-start ${
-          debug ? "lg:grid-cols-[18rem_minmax(0,1fr)_18rem]" : "lg:grid-cols-[18rem_minmax(0,1fr)]"
+        className={`grid grid-cols-1 gap-6 @min-[61rem]:items-start ${
+          debug ? "@min-[61rem]:grid-cols-[18rem_minmax(0,1fr)_18rem]" : "@min-[61rem]:grid-cols-[18rem_minmax(0,1fr)]"
         }`}
       >
         <aside
           aria-label="Model predictions and trained words"
-          className={`order-2 flex flex-col gap-6 lg:order-1 lg:sticky lg:top-4 ${
-            debug ? "md:grid md:grid-cols-2 md:items-start lg:flex" : ""
+          className={`order-2 flex flex-col gap-6 @min-[61rem]:order-1 @min-[61rem]:sticky @min-[61rem]:top-4 ${
+            debug ? "md:grid md:grid-cols-2 md:items-start @min-[61rem]:flex" : ""
           }`}>
           {debug && <PredictionsPanel prediction={prediction} />}
           <TrainedSignsPanel model={model} live={live} current={prediction?.top[0]?.[0] ?? null} />
         </aside>
-        <div className="order-1 flex min-w-0 flex-col gap-6 lg:order-2">
+        <div className="order-1 flex min-w-0 flex-col gap-6 @min-[61rem]:order-2">
           <CameraStage
             corner={
               <StagePill>
@@ -280,7 +280,7 @@ export function Translator() {
           </p>
         </div>
         {debug && (
-          <aside aria-label="Landmark output" className="order-3 max-lg:overflow-x-auto lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
+          <aside aria-label="Landmark output" className="order-3 @max-[61rem]:overflow-x-auto @min-[61rem]:sticky @min-[61rem]:top-4 @min-[61rem]:max-h-[calc(100dvh-2rem)] @min-[61rem]:overflow-y-auto">
             <LandmarksPanel feed={feed} />
           </aside>
         )}

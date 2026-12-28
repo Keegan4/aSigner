@@ -109,6 +109,7 @@ export function CaptureControls({
         <Button
           variant={onStop ? "secondary" : "primary"}
           size="lg"
+          className="flex-wrap"
           onClick={onStop ?? (saving ? undefined : onRecord)}
           disabled={!onStop && !saving && !canRecord}
           {...(!onStop && saving && { "aria-disabled": true })}

@@ -34,7 +34,8 @@ function skipToMain(e: React.MouseEvent<HTMLAnchorElement>) {
 
 export function AppHeader() {
   return (
-    <header className="relative z-30 border-b border-line bg-surface">
+    // By the room there is for the text, which a screen's width does not say: text alone may be enlarged.
+    <header className="@container relative z-30 border-b border-line bg-surface">
       <a
         href="#main"
         onClick={skipToMain}
@@ -42,7 +43,7 @@ export function AppHeader() {
       >
         Skip to content
       </a>
-      <div className="mx-auto flex min-h-16 w-full max-w-6xl flex-wrap items-center gap-x-2 px-4 max-lg:py-2 sm:px-6 lg:gap-x-3">
+      <div className="mx-auto flex min-h-16 w-full max-w-6xl flex-wrap items-center gap-x-2 px-4 @max-5xl:py-2 sm:px-6 @5xl:gap-x-3">
         <Link
           href="/"
           className="-ml-1 flex min-h-11 shrink-0 items-center gap-2.5 rounded-control px-1 text-foreground"
@@ -174,7 +175,7 @@ function Nav({ pathname }: { pathname: string | null }) {
 
   return (
     <>
-      <nav aria-label="Main" className="hidden min-w-0 flex-1 items-center gap-1 lg:flex">
+      <nav aria-label="Main" className="hidden min-w-0 flex-1 items-center gap-1 @5xl:flex">
         <ul className="flex items-center gap-1">
           {primary.map((item) => (
             <li key={item.href}>
@@ -218,11 +219,11 @@ function Nav({ pathname }: { pathname: string | null }) {
       </nav>
 
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-        <div className="hidden items-center gap-2 lg:flex">
+        <div className="hidden items-center gap-2 @5xl:flex">
           <Account session={session} pathname={pathname} />
         </div>
         {me === null && !session.failed && (
-          <ButtonLink native href="/api/auth/login" variant="primary" size="sm" className="lg:hidden">
+          <ButtonLink native href="/api/auth/login" variant="primary" size="sm" className="@5xl:hidden">
             Sign in<span className="sr-only"> with Google</span>
           </ButtonLink>
         )}
@@ -232,7 +233,7 @@ function Nav({ pathname }: { pathname: string | null }) {
           aria-expanded={open === "mobile"}
           aria-controls="nav-mobile"
           onClick={() => toggle("mobile")}
-          className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-control border border-line px-3 text-sm font-medium text-foreground hover:bg-sunken lg:hidden"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-control border border-line px-3 text-sm font-medium text-foreground hover:bg-sunken @5xl:hidden"
         >
           {open === "mobile" ? <IconClose size={20} /> : <IconMenu size={20} />}
           <span>Menu</span>
@@ -243,7 +244,7 @@ function Nav({ pathname }: { pathname: string | null }) {
         ref={mobileMenu}
         id="nav-mobile"
         hidden={open !== "mobile"}
-        className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-line bg-surface shadow-raised lg:hidden"
+        className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-line bg-surface shadow-raised @5xl:hidden"
       >
         <nav aria-label="Main" className="mx-auto max-w-7xl px-4 py-3 sm:px-6">
           <ul className="grid gap-0.5 sm:grid-cols-2">

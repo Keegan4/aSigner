@@ -18,6 +18,8 @@ const WIDTH: Record<ShellWidth, string> = {
 /**
  * The page frame every screen renders in: the page's one <main>, a back link,
  * the h1 with an optional description and actions, then the page itself.
+ * It is a container: columns that large text would not fit into go by `@min-[…rem]:`, the
+ * room there is for the text, and not by `lg:`, which only knows how wide the screen is.
  */
 export function Shell({
   back,
@@ -53,7 +55,7 @@ export function Shell({
       id="main"
       tabIndex={-1}
       className={cn(
-        "mx-auto flex w-full flex-1 flex-col gap-6 px-4 pt-6 pb-16 outline-none sm:gap-8 sm:px-6 sm:pt-8",
+        "@container mx-auto flex w-full flex-1 flex-col gap-6 px-4 pt-6 pb-16 outline-none sm:gap-8 sm:px-6 sm:pt-8",
         // With the header (4rem) this fills the screen, so that the footer is not seen to jump when what is loading arrives.
         "min-h-[calc(100svh-4rem)]",
         WIDTH[width ?? (wide ? "wide" : "narrow")],
@@ -70,7 +72,7 @@ export function Shell({
           </Link>
         )}
         {/* The home page's buttons depend on who is signed in, which is known late: beside the title they would make it wrap. */}
-        <div className={cn("flex flex-col gap-4", !hero && "sm:flex-row sm:items-end sm:justify-between")}>
+        <div className={cn("flex flex-col gap-4", !hero && "@min-[37rem]:flex-row @min-[37rem]:items-end @min-[37rem]:justify-between")}>
           <div className="flex min-w-0 flex-col gap-2">
             {eyebrow && <p className="text-sm font-medium text-accent-fg">{eyebrow}</p>}
             <h1
