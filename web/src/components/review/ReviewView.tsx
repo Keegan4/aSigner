@@ -10,6 +10,9 @@ import { IconCircleCheck } from "@/components/ui/Icons";
 import { getJson, type Progress } from "@/lib/api";
 import { comeBack, dueLessons, loadLessons, reviewQueue } from "@/lib/review";
 
+/** From this many signs on it is said that one may stop partway. */
+const LONG = 10;
+
 /** `onNext` is told when signs come back that are not due yet. */
 async function load(onNext: (when: string | null) => void) {
   const progress = await getJson<Progress>("/api/progress");
@@ -28,6 +31,9 @@ export function ReviewView() {
       backLabel="Your progress"
       load={() => load(setNext)}
       signIn="review the signs you have practised"
+      header={({ queue }) =>
+        queue.length >= LONG && <p className="text-sm text-muted">Stop at any time. Each result is saved.</p>
+      }
       after={<ComeBack />}
       empty={
         <EmptyState

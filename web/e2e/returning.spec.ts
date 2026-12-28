@@ -58,6 +58,20 @@ test("when nothing is due it says when to come back", async ({ page, api }) => {
   await expect(main(page)).toContainText(/1 sign comes back on \w+ \w+\./);
 });
 
+test("a long review says that one may stop, and goes on with the rest", async ({ page, api }) => {
+  await api.reset({ due: [..."ABCEFGHIJK"] });
+  await realPractice(page);
+  await page.goto("/review");
+  await expect(main(page)).toContainText("Stop at any time. Each result is saved.");
+  await record(page).click();
+  await expect(result(page)).toContainText("Recognised");
+  await page.getByRole("main").getByRole("link", { name: "Your progress" }).click();
+  await expect(main(page)).toContainText("9 signs are due.");
+  await page.goto("/review");
+  await expect(main(page)).toContainText("Sign 1 of 9");
+  await expect(main(page)).not.toContainText("Stop at any time.");
+});
+
 test("an attempt whose result is lost and that is made again moves the review once", async ({ page, api }) => {
   await api.reset({ due: ["A"] });
   await realPractice(page);
