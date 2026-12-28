@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentProps } from "react";
+import { type ComponentProps, useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { useLoad } from "@/hooks/useLoad";
@@ -28,8 +28,34 @@ function loadTracker(): Promise<Tracker> {
  * import puts MediaPipe in the page's own code, which Next.js prefetches for
  * every link in view, so pages with no camera downloaded it too. It is not
  * `next/dynamic`, because that never asks again for code that failed to load.
+ *
+ * Until the first frame it also says where the video goes, since that is when
+ * the browser asks for the camera.
  */
-export function CameraTracker(props: ComponentProps<Tracker>) {
+export function CameraTracker({ onFrame, ...props }: ComponentProps<Tracker>) {
+  const [runs, setRuns] = useState(false);
+  useEffect(() => () => setRuns(false), []); // leaving the page only hides it, and stops the camera
+  const seen = useCallback(
+    (frame: Float32Array) => {
+      setRuns(true);
+      onFrame?.(frame);
+    },
+    [onFrame],
+  );
+  return (
+    <div className="@container relative">
+      <LoadedTracker {...props} onFrame={seen} />
+      {!runs && (
+        // On the picture, so that nothing moves when it goes; below it where the text is too large for that.
+        <p className="mt-2 text-xs text-muted @min-[17rem]:absolute @min-[17rem]:inset-x-2 @min-[17rem]:bottom-2 @min-[17rem]:mt-0 @min-[17rem]:text-center @min-[17rem]:text-balance @min-[17rem]:text-on-stage">
+          Your video stays in this browser. The server gets only the points tracked in it.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function LoadedTracker(props: ComponentProps<Tracker>) {
   const { state, retry } = useLoad(loadTracker);
   if (state.status === "ready") {
     const Tracker = state.data;

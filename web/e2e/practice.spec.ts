@@ -111,6 +111,24 @@ test("signed out, practice asks to sign in and leaves the camera alone", async (
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 664 } });
 
+  test("until the camera runs, the picture says where the video goes", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.e2ePaused = true; // as while the browser asks for the camera
+    });
+    const said = page.getByText("Your video stays in this browser. The server gets only the points tracked in it.");
+    for (const path of ["/lessons/alphabet/practice", "/record", "/train", "/translate", "/check"]) {
+      await page.goto(path);
+      await said.scrollIntoViewIfNeeded();
+      await expect(said).toBeInViewport({ ratio: 0.99 });
+      const camera = page.getByTestId("fake-camera");
+      const height = () => camera.evaluate((c) => c.parentElement!.offsetHeight);
+      const before = await height();
+      await page.evaluate(() => (window.e2ePaused = false));
+      await expect(said).toHaveCount(0);
+      expect(await height(), path).toBe(before); // nothing below has moved
+    }
+  });
+
   test("a device too slow for an attempt is told its rate and what may help", async ({ page }) => {
     await page.addInitScript(() => {
       window.e2eFps = 3.8;
