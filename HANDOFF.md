@@ -120,6 +120,7 @@ Never verified:
 | `ml/` | Training: `data.py` (loading, augmentation), `train.py` (model, evaluation, export), `pull_samples.py` (takes from the training page's database into clip files) |
 | `deploy/training-vm/` | Docker Compose and Caddy for running the training page on its own Linux VM |
 | `docs/capacity.md` | How many people one server process holds, what gives out first, and when to set `WEB_CONCURRENCY` |
+| `docs/merging.md` | In which order to merge the open pull requests, and how to resolve what conflicts |
 | `deploy/trainer/` | Docker Compose for training on the GPU machine: pulls takes from that VM's Postgres and trains (`ml/Dockerfile`) |
 | `web/src/app/` | Routes only; each page renders one component |
 | `web/src/components/<feature>/` | `camera` (tracker, check page, the camera frame with its overlays and the parts shared by the two take recorders), `home`, `lessons` (lesson, quiz), `practice`, `review`, `progress`, `record`, `train` (training page), `translate` (live, video and history), `styleguide` (the `/styleguide` page), `ui` (page frame, header, footer and the shared components: buttons, cards, callouts, form fields, icons and the rest) |

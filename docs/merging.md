@@ -1,0 +1,64 @@
+# Bringing the open pull requests together
+
+Tried on 28 December 2026 with PR 37, this branch (`feat/clip-management`), PR 33 (demonstrations,
+drawn from recorded takes) and PR 27 (hand tracking in workers). Delete this file once all are in.
+
+**Order: 37, this branch, 33, 27.** This branch holds all of 37. The other orders end in the same
+code, but 27 conflicts with `main` as it is, and merging it before 37 means resolving
+`Translator.tsx` twice. For 33 and 27, merge `main` into the pull request, make the changes below
+there, and let CI run before merging it. There is no second Alembic head: neither has a migration.
+
+## PR 33: no conflicts, two changes
+
+Both in `web/src/components/demo/Mannequin.tsx`. Without them the browser tests fail.
+
+- Lessons are in the HTML now, where nobody knows about reduced motion, so React finds another
+  button than it expects (error 418). In place of the `playing` state:
+
+  ```tsx
+  const still = useSyncExternalStore(() => () => {}, prefersStillness, () => false);
+  const [asked, setPlaying] = useState<boolean | null>(null);
+  const playing = asked ?? !still;
+  ```
+
+- The row of buttons makes a small phone with large text scroll sideways: give it `flex-wrap`.
+
+Then run `python -m app.seed` (the Docker image does it at every start).
+
+## PR 27: three conflicts, one list
+
+- `server/app/services/segmentation.py`: keep our lines, with its `STRIDE_SECONDS = 0.1` and the
+  comment above it. **Not** its `WINDOW_SECONDS = 2.0` and `MIN_WINDOW_SECONDS = 1.0`: the window
+  is the one second the model is trained on.
+- `web/src/components/translate/DebugPanels.tsx`: keep both sets of imports. In its three new `<dt>`,
+  `text-muted` for `opacity-70`.
+- `web/src/components/translate/Translator.tsx`: `CameraTracker` stays imported from
+  `@/components/camera/Camera`; add `import type { TrackingStats } from
+  "@/components/camera/CameraTracker"`. Keep our `<CameraStage>` and add `onStats={onStats}` to the
+  `<CameraTracker>` in it. The linter refuses the other import.
+- `web/src/lib/trackingAhead.ts`: the workers load `vision_wasm_module_internal.js` and `.wasm`.
+  Put those names in the list, or 4 MB are fetched for nothing. In `trackingAhead.test.ts` the first
+  test then has to load as a worker does:
+
+  ```ts
+  vi.mock("http://localhost/mediapipe/wasm/vision_wasm_module_internal.js", () => ({}));
+  // in the test, for `await loadTrackers()`:
+  vi.stubGlobal("self", { location: { origin: "http://localhost" } });
+  await loadTrackers({ useModule: true });
+  runtime.delete(""); // it loads the script itself, from the address above
+  runtime.add("/mediapipe/wasm/vision_wasm_module_internal.js");
+  ```
+
+- `HANDOFF.md` says "every 0.2 s" under T5. Twice the guesses cost about 45% more CPU
+  (`docs/capacity.md`).
+
+## Afterwards
+
+Run everything under "Running and testing" in `HANDOFF.md`, and `python -m pytest
+test_export_demos.py` in `ml/`. Then look at, on a real computer and a phone with a real camera:
+
+- `/translate` with the debug panels, against `/translate?tracking=main`: frame rate, delay, and
+  whether signs are read as well as before.
+- A lesson, "Name the sign" and practice, with the demonstrations moving beside the running camera.
+- The first attempt right after the camera starts: the body comes from a worker of its own, so the
+  first frames can have hands and no body.
