@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { GlossTokens } from "@/components/ui/Gloss";
 import { IconChat, IconCheck, IconClock, IconCopy, IconSpeaker } from "@/components/ui/Icons";
 import { Shell } from "@/components/ui/Shell";
-import { LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
+import { InSight, LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
 import { getJson, type Me, type Translation } from "@/lib/api";
 import { visibleMain } from "@/lib/focusMain";
@@ -183,11 +183,15 @@ export function TranslationHistory() {
             {notice}
           </p>
           {replaced === history.user ? (
-            <SomebodyElse />
+            <InSight>
+              <SomebodyElse />
+            </InSight>
           ) : failed && (
-            <Callout tone="danger" role="alert">
-              {failed}
-            </Callout>
+            <InSight>
+              <Callout tone="danger" role="alert">
+                {failed}
+              </Callout>
+            </InSight>
           )}
           {history.rows.length === 0 && history.before === null ? (
             <EmptyState

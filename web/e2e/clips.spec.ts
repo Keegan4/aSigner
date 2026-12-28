@@ -119,15 +119,17 @@ test("reading goes on from the first clip that was not there, also when one is d
 
 test("a failed deletion says so, and a clip that is gone already is no failure", async ({ page, api, consoleErrors }) => {
   await api.reset({ clips: { A: 2 } });
+  await page.setViewportSize({ width: 390, height: 420 }); // the last clip and the top do not both fit
   await page.goto("/record/clips");
   await button(page, "Show clips of A").click();
   const ask = async () => {
-    await button(page, /^Delete clip of A/).first().click();
+    await button(page, /^Delete clip of A/).last().click();
     await button(page, /^Yes, delete clip of A/).click();
   };
   await page.route("**/api/clips/A/*", (route) => route.abort(), { times: 1 });
   await ask();
   await expect(alert(page)).toContainText("That clip could not be deleted. Try again.");
+  await expect(alert(page)).toBeInViewport({ ratio: 1 });
   await expect(clips(page)).toHaveCount(2);
   await page.route("**/api/clips/A/*", async (route) => {
     await route.fetch(); // it is gone, but the answer is lost

@@ -66,6 +66,27 @@ test("past translations are loaded page by page and can be deleted", async ({ pa
   await expect(page.getByText("Sentence 59.", { exact: true })).toHaveCount(0);
 });
 
+test("what goes wrong far down the list is seen there", async ({ page, api, consoleErrors }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await api.reset({ translations: 60 });
+  await page.goto("/translations");
+  const alert = page.getByRole("main").getByRole("alert");
+  await page.route("**/api/translations?*before=*", (route) => route.abort());
+  await page.getByRole("button", { name: "Load more" }).press("Enter");
+  await expect(alert).toContainText("Older translations could not be loaded. Try again.");
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Load more" })).toBeFocused();
+
+  await page.route("**/api/translations/*", (route) => route.abort());
+  await page.getByRole("button", { name: "Delete translation: Sentence 30.", exact: true }).click();
+  await page.getByRole("button", { name: "Yes, delete translation: Sentence 30." }).click();
+  await expect(alert).toContainText("That translation could not be deleted. Try again.");
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Delete translation: Sentence 30.", exact: true })).toBeFocused();
+  expect(consoleErrors.filter((e) => !e.includes("ERR_FAILED"))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
 // Safari and Chrome keep a page silent until it has spoken because of a click or key.
 for (const remembered of [true, false])
   test(`sentences are spoken when that is turned on ${remembered ? "in an earlier visit" : "now"}`, async ({ page }) => {

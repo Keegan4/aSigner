@@ -91,3 +91,8 @@ export function LoadingBlock({ label = "Loading…", lines = 3 }: { label?: stri
     </div>
   );
 }
+
+/** For what went wrong with something in a long list: said above it, and in sight wherever in it the reader is. */
+export function InSight({ children }: { children: ReactNode }) {
+  return <div className="sticky top-4 z-10 rounded-control shadow-raised">{children}</div>;
+}

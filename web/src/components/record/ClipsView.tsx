@@ -10,7 +10,7 @@ import { Deletable } from "@/components/ui/Deletable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconRecord } from "@/components/ui/Icons";
 import { Shell } from "@/components/ui/Shell";
-import { LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
+import { InSight, LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
 import { getJson, type Me } from "@/lib/api";
 import { type Clip, type ClipPage, fetchClips, lengthText } from "@/lib/clips";
@@ -132,12 +132,16 @@ export function ClipsView() {
             {notice}
           </p>
           {replaced === user ? (
-            <SomebodyElse />
+            <InSight>
+              <SomebodyElse />
+            </InSight>
           ) : (
             failed && (
-              <Callout tone="danger" role="alert">
-                {failed}
-              </Callout>
+              <InSight>
+                <Callout tone="danger" role="alert">
+                  {failed}
+                </Callout>
+              </InSight>
             )
           )}
           {overview.signs.length === 0 ? (
