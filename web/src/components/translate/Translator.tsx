@@ -273,7 +273,7 @@ export function Translator() {
           )}
 
           <p className="text-sm text-muted">
-            Only landmark coordinates are sent, and only the text of each sentence is kept.{" "}
+            Your video stays in this browser. Only the text of each sentence is kept.{" "}
             <TextLink href="/translations">Past translations</TextLink>
             {" · "}
             <TextLink href="/translate/video">Translate a video instead</TextLink>

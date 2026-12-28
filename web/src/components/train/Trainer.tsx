@@ -198,8 +198,8 @@ export function Trainer() {
         )}
         privacy={
           <>
-            Only landmark coordinates and the sign&apos;s name are saved, with a random id for this browser so your own
-            takes can be counted and undone. No video leaves this tab, and no name or account is attached.
+            Your video stays in this browser. Only the points tracked on you and the sign&apos;s name are saved, with a
+            random number for this browser so that you can count and undo your takes. Your name is not saved.
           </>
         }
         chip={(sign) => ({

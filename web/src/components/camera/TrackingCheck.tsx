@@ -136,7 +136,7 @@ export function TrackingCheck() {
           </section>
           <p className="flex gap-2 text-sm text-muted">
             <IconShield size={18} className="mt-0.5" />
-            Only landmark coordinates are sent. Your video stays in this browser tab.
+            Only the points tracked on your hands, body and face are sent. Your video stays in this browser.
           </p>
         </div>
       </div>

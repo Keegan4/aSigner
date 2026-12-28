@@ -89,7 +89,7 @@ export function Recorder() {
           onSelect={setSelected}
           store={store}
           countText={(sign) => `${sign.takes} of ${TARGET_PER_SIGN} for this sign`}
-          privacy="Only landmark coordinates are saved; no video leaves this tab."
+          privacy="Only the points tracked on you are saved. Your video stays in this browser."
         />
       )}
     </Shell>

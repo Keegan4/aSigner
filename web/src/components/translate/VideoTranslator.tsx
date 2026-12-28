@@ -332,7 +332,7 @@ export function VideoTranslator() {
       description={
         <>
           Choose a recording of someone signing to see what the sign model reads, window by window. The video
-          stays in your browser: it is tracked here and only landmark coordinates are sent.
+          stays in your browser: the server gets only the points tracked in it.
         </>
       }
     >
