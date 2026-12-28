@@ -199,9 +199,10 @@ test("a page left open gives nobody the data of whoever signs in since", async (
     await signIn(page, "somebody else");
     await route.fulfill({ response });
   }, { times: 1 });
-  const refused = page.waitForResponse("**/api/me/export");
   await download.click();
-  expect((await refused).status()).toBe(409);
+  // Read off the page: now and then Playwright misses the response of a form that leaves the page.
+  await expect(page).toHaveURL("/api/me/export");
+  await expect(page.getByText('{"detail":"Somebody else has signed in"}')).toBeVisible();
   expect(files).toEqual([]);
   expect(consoleErrors.filter((e) => !/401 \(Unauthorized\)|409 \(Conflict\)/.test(e))).toEqual([]);
   consoleErrors.length = 0;
