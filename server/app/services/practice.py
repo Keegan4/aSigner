@@ -67,12 +67,13 @@ def score_clip(recogniser: Recogniser, frames: list[np.ndarray], target: str) ->
     return Score(score=score, passed=passed, closest=closest)
 
 
+def in_utc(at: datetime) -> datetime:
+    """The same moment with its zone, which SQLite drops. A browser takes a time without one for its own."""
+    return at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at
+
+
 def is_due(next_review_at: datetime | None, at: datetime) -> bool:
-    if next_review_at is None:
-        return True
-    if next_review_at.tzinfo is None:  # SQLite drops the timezone
-        next_review_at = next_review_at.replace(tzinfo=timezone.utc)
-    return next_review_at <= at
+    return next_review_at is None or in_utc(next_review_at) <= at
 
 
 def record_attempt(

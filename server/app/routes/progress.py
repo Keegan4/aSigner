@@ -7,7 +7,7 @@ from app.core.db import get_db
 from app.models import Progress, Sign, User, now
 from app.routes.deps import current_user, learnt_signs
 from app.services.insights import recent_practice, zone_for
-from app.services.practice import MAX_MASTERY, is_due
+from app.services.practice import MAX_MASTERY, in_utc, is_due
 
 router = APIRouter(prefix="/api/progress", tags=["progress"])
 
@@ -35,7 +35,7 @@ def list_progress(user: User = Depends(current_user), db: Session = Depends(get_
                     "category": row.category,
                     "mastery": row.mastery,
                     "streak": row.streak,
-                    "next_review_at": row.next_review_at and row.next_review_at.isoformat(),
+                    "next_review_at": row.next_review_at and in_utc(row.next_review_at).isoformat(),
                     "due": is_due(row.next_review_at, at),
                 }
                 for row in rows

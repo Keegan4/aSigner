@@ -35,6 +35,7 @@ export function SignSession({
   signIn,
   empty,
   more,
+  after,
   unit = "sign",
   header,
   moveOn,
@@ -55,6 +56,8 @@ export function SignSession({
   empty: ReactNode;
   /** Shown first at the end, to go on with other signs. */
   more?: (go: (queue: ReviewSign[]) => void, skipped: ReviewSign[]) => ReactNode;
+  /** Shown below the summary at the end. */
+  after?: ReactNode;
   /** What one thing in the queue is called. */
   unit?: string;
   /** Shown above each sign, for example the word it is part of. */
@@ -71,7 +74,11 @@ export function SignSession({
       const queue = await load();
       return queue && start(queue);
     },
-    { key: loadKey, keep: keepDone ? (session) => session !== null : underWay, stay: true },
+    {
+      key: loadKey,
+      keep: keepDone ? (session) => session !== null : underWay,
+      stay: true,
+    },
   );
   const session = state.status === "ready" ? state.data : null;
   const Unit = unit[0].toUpperCase() + unit.slice(1);
@@ -110,31 +117,34 @@ export function SignSession({
     const recognised = which("recognised");
     const again = [...which("missed"), ...which("skipped")];
     return shell(
-      <SessionSummary
-        scoreRef={line}
-        label={`${Unit}s recognised`}
-        done={recognised.length}
-        total={queue.length}
-        spoken={`${recognised.length} of ${queue.length} ${unit}s were recognised.`}
-        groups={[
-          { title: "Recognised", signs: recognised },
-          { title: "Try again", signs: which("missed") },
-          { title: "Skipped", signs: which("skipped") },
-        ]}
-        actions={
-          <>
-            {more?.((next) => setData(start(next)), which("skipped"))}
-            {again.length > 0 && (
-              <Button variant={more ? "secondary" : "primary"} onClick={() => setData(start(again))}>
-                Go over {again.length === 1 ? "it" : `these ${again.length}`} again
-              </Button>
-            )}
-            <ButtonLink href={back} variant={more || again.length > 0 ? "secondary" : "primary"}>
-              {backLabel}
-            </ButtonLink>
-          </>
-        }
-      />,
+      <>
+        <SessionSummary
+          scoreRef={line}
+          label={`${Unit}s recognised`}
+          done={recognised.length}
+          total={queue.length}
+          spoken={`${recognised.length} of ${queue.length} ${unit}s were recognised.`}
+          groups={[
+            { title: "Recognised", signs: recognised },
+            { title: "Try again", signs: which("missed") },
+            { title: "Skipped", signs: which("skipped") },
+          ]}
+          actions={
+            <>
+              {more?.((next) => setData(start(next)), which("skipped"))}
+              {again.length > 0 && (
+                <Button variant={more ? "secondary" : "primary"} onClick={() => setData(start(again))}>
+                  Go over {again.length === 1 ? "it" : `these ${again.length}`} again
+                </Button>
+              )}
+              <ButtonLink href={back} variant={more || again.length > 0 ? "secondary" : "primary"}>
+                {backLabel}
+              </ButtonLink>
+            </>
+          }
+        />
+        {after}
+      </>,
     );
   }
 

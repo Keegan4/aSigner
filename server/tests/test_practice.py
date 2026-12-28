@@ -124,6 +124,9 @@ def test_replayed_frames_are_scored_and_stored(signed_in, user, db_factory, reco
     listed = signed_in.get("/api/progress").json()
     assert listed["max_mastery"] == MAX_MASTERY
     assert [(s["gloss"], s["mastery"], s["due"]) for s in listed["signs"]] == [("B", 0, True)]
+    # Both name their zone, or a browser would take them for its own time.
+    for at in (result["next_review_at"], listed["signs"][0]["next_review_at"]):
+        assert datetime.fromisoformat(at).tzinfo is not None
 
 
 def test_practice_reports_problems_without_closing(signed_in, db_factory, recogniser):

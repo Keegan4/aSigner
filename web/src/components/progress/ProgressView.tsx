@@ -15,6 +15,7 @@ import { useLoad } from "@/hooks/useLoad";
 import { getJson, type LessonSummary, type Progress, type SignProgress } from "@/lib/api";
 import { practiceHref } from "@/lib/links";
 import { loadRecent } from "@/lib/recent";
+import { comeBack, reviewDay } from "@/lib/review";
 
 async function load() {
   const [progress, lessons] = await Promise.all([
@@ -57,6 +58,9 @@ export function ProgressView() {
         <Stat label="Due for review" value={String(due.length)} tone={due.length ? "warning" : "neutral"} />
         <Stat label="Mastered" value={String(mastered)} tone={mastered ? "success" : "neutral"} />
       </StatGrid>
+      {due.length === 0 && progress.signs.length > 0 && (
+        <p className="font-medium">Nothing is due now. {comeBack(progress)}</p>
+      )}
       {progress.signs.length > 0 && (
         // As in server/app/services/practice.py.
         <p className="text-sm text-muted">
@@ -157,7 +161,7 @@ export function ProgressView() {
                         {s.due || !s.next_review_at ? (
                           <Badge tone="warning">Now</Badge>
                         ) : (
-                          <span className="tabular-nums">{new Date(s.next_review_at).toLocaleDateString()}</span>
+                          <span className="tabular-nums">{reviewDay(s.next_review_at)}</span>
                         )}
                       </td>
                     </tr>

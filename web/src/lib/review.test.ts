@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Lesson, Progress } from "./api";
-import { dueLessons, outcomeOf, reviewQueue } from "./review";
+import { comeBack, dueLessons, outcomeOf, reviewDay, reviewQueue } from "./review";
 
 const row = (sign_id: number, category: string, due: boolean, next_review_at: string | null) => ({
   sign_id,
@@ -52,5 +52,43 @@ describe("review", () => {
       [2, false],
     ]);
     expect([1, 2, 3].map((at) => outcomeOf(at, passed))).toEqual(["recognised", "missed", "skipped"]);
+  });
+});
+
+describe("when to come back", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  // 11 in the evening in Singapore and 7 in the morning in Los Angeles.
+  const now = new Date("2026-12-28T15:00:00Z");
+  const next = (...times: string[]) =>
+    comeBack({ max_mastery: 5, signs: times.map((t, i) => row(i, "alphabet", new Date(t) <= now, t)) }, now, "en-GB");
+  const day = (at: string) => reviewDay(at, now, "en-GB");
+
+  it("goes by the days of the learner's own time zone", () => {
+    const times = ["2026-12-28T17:00:00Z", "2026-12-29T09:30:00Z", "2026-12-29T17:00:00Z"] as const;
+    vi.stubEnv("TZ", "Asia/Singapore");
+    expect(next(...times)).toBe("2 signs come back tomorrow, the first at 1:00.");
+    expect(day(times[0])).toBe("29/12/2026");
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    expect(next(...times)).toBe("1 sign comes back today at 9:00.");
+    expect(day(times[0])).toBe("Today 9:00");
+  });
+
+  it("names a time at which the sign is due, not one just before", () => {
+    vi.stubEnv("TZ", "UTC");
+    expect(day("2026-12-28T17:00:01Z")).toBe("Today 17:01");
+  });
+
+  it("gives a date further off, and across a new year", () => {
+    vi.stubEnv("TZ", "Asia/Singapore");
+    expect(next("2027-01-04T02:00:00Z", "2027-01-20T02:00:00Z")).toBe("1 sign comes back on 4 January.");
+    const newYear = new Date("2026-12-31T04:00:00Z");
+    expect(reviewDay("2027-01-01T04:00:00Z", newYear, "en-GB")).toBe("01/01/2027");
+  });
+
+  it("counts from the first sign that is not due, and says nothing without one", () => {
+    vi.stubEnv("TZ", "UTC");
+    expect(next("2026-12-01T00:00:00Z", "2026-12-29T09:30:00Z")).toBe("1 sign comes back tomorrow at 9:30.");
+    expect(next("2026-12-01T00:00:00Z")).toBeNull();
+    expect(next()).toBeNull();
   });
 });

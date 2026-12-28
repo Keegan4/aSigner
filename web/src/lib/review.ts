@@ -50,3 +50,28 @@ export function outcomeOf(at: number, passed: ReadonlyMap<number, boolean>): Out
   const result = passed.get(at);
   return result === undefined ? "skipped" : result ? "recognised" : "missed";
 }
+
+const isDay = (at: Date, day: Date, later = 0) =>
+  at.toDateString() === new Date(day.getFullYear(), day.getMonth(), day.getDate() + later).toDateString();
+
+/** To the minute after, since a sign is not due before its time. */
+const timeOf = (at: Date, locale?: string) =>
+  new Date(Math.ceil(at.getTime() / 60_000) * 60_000).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+
+/** The day of a review to come, in the reader's own time zone; for today the time, before which it is not due. */
+export function reviewDay(next: string, now = new Date(), locale?: string): string {
+  const at = new Date(next);
+  return isDay(at, now) ? `Today ${timeOf(at, locale)}` : at.toLocaleDateString(locale);
+}
+
+/** When the next signs that are not due yet come back, and how many that day. Null when there are none. */
+export function comeBack(progress: Progress, now = new Date(), locale?: string): string | null {
+  const times = progress.signs.filter((s) => !s.due && s.next_review_at).map((s) => Date.parse(s.next_review_at!));
+  if (times.length === 0) return null;
+  const first = new Date(Math.min(...times));
+  const many = times.filter((t) => isDay(new Date(t), first)).length;
+  const signs = many === 1 ? "1 sign comes back" : `${many} signs come back`;
+  const day = isDay(first, now) ? "today" : isDay(first, now, 1) ? "tomorrow" : null;
+  if (!day) return `${signs} on ${first.toLocaleDateString(locale, { day: "numeric", month: "long" })}.`;
+  return `${signs} ${day}${many === 1 ? "" : ", the first"} at ${timeOf(first, locale)}.`;
+}

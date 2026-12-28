@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { type RefObject, useRef, useState } from "react";
 
 import { SignSession } from "@/components/practice/SignSession";
+import { ComeBack } from "@/components/review/ComeBack";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconArrowRight, IconCircleCheck, IconInfo } from "@/components/ui/Icons";
@@ -51,6 +52,7 @@ export function LearnView() {
             : "The installed sign model has not learnt any sign in this lesson."}
         </EmptyState>
       }
+      after={<ComeBack />}
       more={(go, skipped) => <Next slug={slug} later={later} skipped={skipped} go={go} />}
     />
   );

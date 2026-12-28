@@ -13,7 +13,7 @@ from app.recognition.features import decode
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services.inference import run_inference
 from app.services.model_info import describe
-from app.services.practice import MAX_FRAMES, MIN_FRAMES, last_window, score_clip, store_attempt
+from app.services.practice import MAX_FRAMES, MIN_FRAMES, in_utc, last_window, score_clip, store_attempt
 from app.ws.session import socket_user
 
 router = APIRouter()
@@ -126,7 +126,7 @@ async def practice(
                             "no_sign": result.no_sign,
                             "mastery": progress.mastery,
                             "streak": progress.streak,
-                            "next_review_at": progress.next_review_at.isoformat(),
+                            "next_review_at": in_utc(progress.next_review_at).isoformat(),
                         }
                     )
                     sign, frames = None, []

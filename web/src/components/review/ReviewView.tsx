@@ -1,27 +1,34 @@
 "use client";
 
+import { useState } from "react";
+
 import { SignSession } from "@/components/practice/SignSession";
+import { ComeBack } from "@/components/review/ComeBack";
 import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconCircleCheck } from "@/components/ui/Icons";
 import { getJson, type Progress } from "@/lib/api";
-import { dueLessons, loadLessons, reviewQueue } from "@/lib/review";
+import { comeBack, dueLessons, loadLessons, reviewQueue } from "@/lib/review";
 
-async function load() {
+/** `onNext` is told when signs come back that are not due yet. */
+async function load(onNext: (when: string | null) => void) {
   const progress = await getJson<Progress>("/api/progress");
   if (!progress) return null;
+  onNext(comeBack(progress));
   return reviewQueue(progress, await loadLessons(dueLessons(progress)));
 }
 
 /** One session over every sign that is due, whichever lesson it is in. */
 export function ReviewView() {
+  const [next, setNext] = useState<string | null>(null);
   return (
     <SignSession
       name="Review"
       back="/progress"
       backLabel="Your progress"
-      load={load}
+      load={() => load(setNext)}
       signIn="review the signs you have practised"
+      after={<ComeBack />}
       empty={
         <EmptyState
           icon={<IconCircleCheck size={24} />}
@@ -32,7 +39,7 @@ export function ReviewView() {
             </ButtonLink>
           }
         >
-          Signs you have practised come back here when it is time to repeat them.
+          {next ?? "Signs you have practised come back here when it is time to repeat them."}
         </EmptyState>
       }
     />
