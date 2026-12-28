@@ -137,14 +137,14 @@ test("a quiz that the model cannot score says why it cannot be started", async (
 test("with demonstrations a lesson shows each once, and says once what there is not", async ({ page }) => {
   await demonstrate(page, "alphabet", ["A", "B"]);
   await page.goto("/lessons/alphabet");
-  await expect(page.getByLabel("Demonstration of B")).toBeVisible();
-  await expect(page.getByLabel(/^Demonstration of/)).toHaveCount(2);
+  await expect(page.locator("main:visible").getByLabel("Demonstration of B")).toBeVisible();
+  await expect(page.locator("main:visible").getByLabel(/^Demonstration of/)).toHaveCount(2);
   await expect(page.getByText("No demonstration yet.")).toHaveCount(24);
   await expect(page.getByText(/^Descriptions await review/)).toHaveCount(1);
   await expect(page.getByRole("main").getByRole("link", { name: /Sign Bank/ })).toHaveCount(1); // the letters share a page of it
   await demonstrate(page, "basic-words", ["GOOD"]);
   await page.goto("/lessons/basic-words");
-  await expect(page.getByLabel("Demonstration of GOOD")).toBeVisible();
+  await expect(page.locator("main:visible").getByLabel("Demonstration of GOOD")).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign Bank entry for GOOD" })).toBeVisible();
 });
 
