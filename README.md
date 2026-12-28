@@ -17,7 +17,14 @@ Built so far:
 
 - Training page (`/train`): anyone with an access code records labelled takes, and can add signs of their own, into Postgres. No account needed; only landmarks and the label are stored. Meant to run on its own VM ([deploy/training-vm](deploy/training-vm/README.md)); `ml/pull_samples.py` pulls the takes for training.
 
-Not there yet: a trained sign recognition model. Until clips are recorded and a model is trained, practice cannot score real attempts and the translator cannot recognise signs.
+- A trained sign model (`server/models/signs.onnx`): the letters A–Z and 8 words (BAD, FRIEND, GOOD, HELP, NAME, NO, PLEASE, YES). Its own report, stored in the file, gives 94% top-1 on 4,553 held-out clips.
+
+Its limits:
+
+- 16 of the 24 basic words are not learnt, so they can be opened but not scored.
+- Nearly all of that 94% is letters, by people the model never saw, from Google's ASL fingerspelling data ([below](#letters-from-many-signers-optional)). No SgSL signer has tested them. P (71%) and Q (78%) are the weakest.
+- The 8 words come from one signer, with 9 to 21 training clips each. They were tested on 2 to 5 clips each by that same signer, so their score says little about anyone else.
+- "No sign" has 12 training clips, and 1 of its 3 held-out clips was read correctly. The translator depends on it most.
 
 ## How it works
 
