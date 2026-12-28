@@ -35,6 +35,7 @@ export async function lessonsAhead(): Promise<LessonSummary[] | null> {
 }
 
 const KEEP_MS = 5000;
+/** `until` goes by the time since the start, which a clock put right does not change. */
 const kept = new Map<string, { until: number; answer: Promise<unknown> }>();
 
 /**
@@ -44,9 +45,9 @@ const kept = new Map<string, { until: number; answer: Promise<unknown> }>();
  */
 function askNowAndThen<T>(path: string): Promise<T | null> {
   const known = kept.get(path);
-  if (known && Date.now() < known.until) return known.answer as Promise<T | null>;
+  if (known && performance.now() < known.until) return known.answer as Promise<T | null>;
   const answer = ask<T>(path);
-  kept.set(path, { until: Date.now() + KEEP_MS, answer });
+  kept.set(path, { until: performance.now() + KEEP_MS, answer });
   return answer;
 }
 

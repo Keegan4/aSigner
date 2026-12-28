@@ -7,7 +7,7 @@ vi.mock("next/headers", () => ({ cookies: async () => new Map() }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 
 it("asks for a lesson only where there is one", async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: ["Date", "performance"] });
   const asked: string[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
     const { pathname } = new URL(url);
@@ -25,6 +25,7 @@ it("asks for a lesson only where there is one", async () => {
   await ahead("alphabet");
   expect(asked).toEqual([]); // one question for all who come at about the same time
 
+  vi.setSystemTime(Date.now() - 3_600_000); // a clock put right must not keep the old answer for an hour
   vi.advanceTimersByTime(10_000);
   vi.stubGlobal("fetch", async (url: string) => {
     asked.push(new URL(url).pathname);
