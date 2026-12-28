@@ -92,6 +92,7 @@ Never verified:
 - **Limits are per process.** `MAX_SOCKETS_PER_USER`, `INFERENCE_THREADS` and the database pool are counted by each server process on its own, so two processes allow twice as much.
 - **Hand model and private windows.** Chromium keeps no file above about 6 MB in the memory cache of a private window (or a Playwright context), so the 7.6 MB hand model is fetched again on every visit there. A normal profile keeps it; this is not a bug.
 - **WebSocket message size.** The Dockerfile caps messages at 4096 bytes (`--ws-max-size`); a frame is at most 1032. Raise it there if a message ever grows.
+- **uvicorn keeps idle connections for 30 s** (`--timeout-keep-alive` in the Dockerfile). Next keeps its own for 5 s, which is also uvicorn's default, and a request sent just as uvicorn hung up was answered 500.
 - **WebSocket compression stays on.** uvicorn's default. With 64 sockets at 30 fps and recorded frames it takes 40% off the traffic (1147 to 687 bytes a frame on the wire) for 3 to 4% of a core and about 50 KB per socket. `--ws-per-message-deflate=false` turns it off if memory ever matters more.
 - **Days on the progress page** begin at midnight in the browser's time zone (`server/app/services/insights.py`). Signs are compared from `MIN_ATTEMPTS` attempts on. Demo mode stores no attempts, so nothing shows up there.
 - **Tests on Postgres.** Set `TEST_DATABASE_URL` to an empty database; every table in it is dropped for each test.
