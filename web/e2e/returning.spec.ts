@@ -72,9 +72,8 @@ test("a long review says that one may stop, and goes on with the rest", async ({
   await expect(main(page)).not.toContainText("Stop at any time.");
 });
 
-test("an attempt whose result is lost and that is made again moves the review once", async ({ page, api }) => {
-  await api.reset({ due: ["A"] });
-  await realPractice(page);
+/** The connection drops in the place of the first result. */
+async function loseResult(page: Page) {
   let lose = true;
   await page.routeWebSocket(/\/ws\/practice/, (ws) => {
     const server = ws.connectToServer();
@@ -85,6 +84,12 @@ test("an attempt whose result is lost and that is made again moves the review on
       } else ws.send(message);
     });
   });
+}
+
+test("an attempt whose result is lost and that is made again moves the review once", async ({ page, api }) => {
+  await api.reset({ due: ["A"] });
+  await realPractice(page);
+  await loseResult(page);
   await page.goto("/review");
   await record(page).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("The connection dropped before the result came.");
@@ -101,16 +106,37 @@ test("an attempt whose result is lost and that is made again moves the review on
   expect((await schedule(page, "A")).mastery).toBe(3);
 });
 
-test("an attempt cut short by leaving the page is not scored", async ({ page, api }) => {
+test("the review moves once as well when the sign is made again only after another", async ({ page, api }) => {
+  await api.reset({ due: ["A", "B"] });
+  await realPractice(page);
+  await loseResult(page);
+  await page.goto("/review");
+  await record(page).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("The connection dropped before the result came.");
+  const once = await schedule(page, "A");
+  expect(once.mastery).toBe(2);
+  await page.getByRole("button", { name: "Skip" }).click();
+  await show(page, "B");
+  await record(page).click();
+  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Go over it again" }).click();
+  await show(page, "A");
+  await record(page).click();
+  await expect(result(page)).toContainText("Recognised");
+  expect(await schedule(page, "A")).toEqual(once);
+});
+
+for (const [when, sign] of [["while it is recorded", "Recording: keep signing."], ["in its countdown", "Get the sign ready"]])
+test(`an attempt cut short by leaving the page ${when} is not scored`, async ({ page, api }) => {
   await api.reset({ tried: ["A"] });
   await realPractice(page);
   await page.goto("/lessons/alphabet/practice");
   const before = await schedule(page, "A");
   await show(page, "B"); // on the way to the sign
-  await page.evaluate(() => {
+  await page.evaluate((sign) => {
     // Timed in the page: its second of recording does not wait for the test.
     new MutationObserver((_, watching) => {
-      if (!document.body.innerText.includes("Recording: keep signing.")) return;
+      if (!document.body.innerText.includes(sign)) return;
       watching.disconnect();
       setTimeout(() => {
         window.e2ePaused = true;
@@ -118,7 +144,7 @@ test("an attempt cut short by leaving the page is not scored", async ({ page, ap
         document.dispatchEvent(new Event("visibilitychange"));
       }, 400);
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
-  });
+  }, sign);
   await record(page).click();
   const cut = page.getByRole("main").getByRole("alert");
   await expect(cut.or(result(page))).toBeVisible();

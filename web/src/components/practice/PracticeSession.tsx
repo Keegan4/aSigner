@@ -40,6 +40,11 @@ import { COUNTDOWN_SECONDS } from "@/lib/takes";
 // (hooks/useTakes.ts), so that an attempt looks like them.
 const RECORD_MS = CLIP_SECONDS * 1000;
 
+/** The signs whose last result was lost on the way, or left before it came: that attempt may be stored. */
+const unsure = new Set<number>();
+
+const LEFT = "That attempt was cut short when you left the page. Try it again.";
+
 type Link_ = "connecting" | ConnectionState;
 type Phase =
   | { name: "idle"; error?: string }
@@ -111,9 +116,8 @@ export function PracticeSession({
   const frames = useRef<Float32Array[]>([]);
   const seconds = useRef(0);
   const awaitingReady = useRef(false);
-  const awaitingResult = useRef(false);
-  /** The sign whose last result was lost on the way: that attempt may be stored. */
-  const unsure = useRef<number>(undefined);
+  /** The sign being scored. */
+  const awaitingResult = useRef<number>(undefined);
   const sawHand = useRef(false);
   const misses = useRef(0);
   const onResultRef = useRef(onResult);
@@ -141,19 +145,23 @@ export function PracticeSession({
   }, []);
   const signId = sign.id;
   const setPhase = useCallback((next: Phase) => setTagged({ tag, phase: next }), [tag]);
+  const forget = useCallback(() => {
+    clearTimeout(timer.current);
+    if (awaitingResult.current !== undefined) unsure.add(awaitingResult.current);
+    recording.current = awaitingReady.current = false;
+    awaitingResult.current = undefined;
+  }, []);
   /** Ends a run and drops an attempt under way, back to where Record can be pressed; a result stays on screen. */
   const abandon = useCallback((error?: string) => {
-    clearTimeout(timer.current);
-    recording.current = awaitingReady.current = awaitingResult.current = false;
+    forget();
     setRun(false);
     setTagged(({ tag, phase }) => ({ tag, phase: dropped(phase, error) }));
-  }, [setRun]);
+  }, [forget, setRun]);
 
   // The camera stops with the page, and what is left of the attempt would be scored as if it were the whole sign.
   useEffect(() => {
     const check = () => {
-      if (document.visibilityState === "hidden" && recording.current)
-        abandon("That attempt was cut short when you left the page. Try it again.");
+      if (document.visibilityState === "hidden" && recording.current) abandon(LEFT);
     };
     document.addEventListener("visibilitychange", check);
     return () => document.removeEventListener("visibilitychange", check);
@@ -167,8 +175,8 @@ export function PracticeSession({
       if (left === 0) {
         setPhase({ name: "starting" });
         awaitingReady.current = true;
-        // If the lost one is stored, this one must not move the review a second time. A sign that is still due counts.
-        link.current?.start(signId, extra || unsure.current === signId);
+        // If that one is stored, this one must not move the review a second time. A sign that is still due counts.
+        link.current?.start(signId, extra || unsure.has(signId));
         return;
       }
       setPhase({ name: "countdown", left });
@@ -193,16 +201,21 @@ export function PracticeSession({
         case "reconnecting":
         case "closed":
           setStatus(event.type === "reconnecting" ? "reconnecting" : (event.why ?? "closed"));
-          if (awaitingResult.current) {
-            unsure.current = signId;
-            abandon("The connection dropped before the result came. Try it again: it moves the sign's next review only once.");
-          } else abandon("The connection dropped during that attempt. Try it again.");
+          abandon(
+            awaitingResult.current !== undefined
+              ? "The connection dropped before the result came. Try it again: it moves the sign's next review only once."
+              : "The connection dropped during that attempt. Try it again.",
+          );
           break;
         case "ready":
           // Not the answer to a sign that has been left, or an attempt that was stopped, since.
           if (event.sign_id !== signId || !awaitingReady.current) break;
           awaitingReady.current = false;
           setModel(event.model);
+          if (document.visibilityState === "hidden") {
+            abandon(LEFT); // during the countdown
+            break;
+          }
           sawHand.current = false;
           frames.current = [];
           const startedAt = performance.now();
@@ -211,15 +224,15 @@ export function PracticeSession({
           timer.current = setTimeout(() => {
             recording.current = false;
             seconds.current = (performance.now() - startedAt) / 1000;
-            awaitingResult.current = true;
+            awaitingResult.current = signId;
             link.current?.score();
             setPhase({ name: "scoring" });
           }, RECORD_MS);
           break;
         case "result": {
-          if (event.sign_id !== signId || !awaitingResult.current) break;
-          awaitingResult.current = false;
-          unsure.current = undefined;
+          if (event.sign_id !== signId || awaitingResult.current === undefined) break;
+          awaitingResult.current = undefined;
+          unsure.delete(signId);
           const attempt = {
             frames: frames.current,
             fps: frames.current.length / seconds.current,
@@ -244,8 +257,8 @@ export function PracticeSession({
         }
         case "error":
           if (event.code === "bad_frame") break; // the server leaves that frame out and goes on
-          recording.current = awaitingReady.current = awaitingResult.current = false;
-          clearTimeout(timer.current);
+          awaitingResult.current = undefined; // nothing was stored
+          forget();
           setRun(false);
           if (["no_model", "bad_model", "unsupported_sign"].includes(event.code)) {
             setUnavailable(event.message);
@@ -280,12 +293,11 @@ export function PracticeSession({
       timer.current = setTimeout(begin);
     }
     return () => {
-      clearTimeout(timer.current);
-      recording.current = awaitingReady.current = awaitingResult.current = false;
+      forget();
       frames.current = [];
       setTagged(({ tag, phase }) => ({ tag, phase: left(phase) })); // for coming back to this sign
     };
-  }, [begin]);
+  }, [begin, forget]);
 
   // On most screens the camera and what comes of an attempt do not both fit, so each is shown in its turn.
   // So is Record, for whoever opens the page: it is below the camera, and nothing above says that it is there.
