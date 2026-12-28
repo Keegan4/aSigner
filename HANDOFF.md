@@ -141,6 +141,7 @@ Never verified:
 - **Python.** The server was developed on 3.14. PyTorch and MediaPipe's Python package may not support 3.14; check before starting `ml/` and use 3.12 or 3.13 there if needed.
 - **Route types are generated.** `npx tsc --noEmit` fails on `LayoutProps` in a fresh checkout until `npx next typegen` (or a build) has run.
 - **A page that is left has no params.** It is only hidden, and rendered once more with `useParams()` empty. Do not drop state then because it no longer fits the param (`SpellView.tsx`).
+- **`/lessons/%E0%A4%A` answers 500.** Next 16.4 does that itself for a malformed address under any dynamic route, also in an empty app.
 - **Dynamic routes need Suspense.** `cacheComponents` is on, so a page that reads `useParams`/`useSearchParams` must sit inside `<Suspense>` or the build fails.
 - **Limits are per process.** `MAX_SOCKETS_PER_USER`, `INFERENCE_THREADS`, the database pool and the one sentence a user gets written at a time (`services/sentence.py`) are counted by each server process on its own, so two processes allow twice as much. `MAX_CLIPS_PER_SIGN` (200) counts files, so it holds for all of them. docs/capacity.md has what one user can do to the others.
 - **Hand model and private windows.** Chromium keeps no file above about 6 MB in the memory cache of a private window (or a Playwright context), so the 7.6 MB hand model is fetched again on every visit there. A normal profile keeps it; this is not a bug. Fetching it ahead makes that twice.
