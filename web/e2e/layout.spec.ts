@@ -45,6 +45,18 @@ for (const [name, viewport] of [
   });
 }
 
+test("a session ends with its score and what to do next in view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/learn");
+  for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Skip" }).click();
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(result(page)).toContainText("Not recognised yet");
+  await page.getByRole("button", { name: "Finish" }).click();
+  await whole(page.getByText("0 of 5", { exact: true }));
+  await whole(page.getByRole("button", { name: "Next 5 signs" }));
+});
+
 test("a page that is come back to begins at its top, not at the outcome that was seen before", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 664 });
   await page.goto("/lessons/alphabet/practice");

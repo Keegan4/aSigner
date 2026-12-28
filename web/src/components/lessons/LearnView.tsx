@@ -88,7 +88,7 @@ function Next({
       iconAfter={<IconArrowRight size={18} />}
       onClick={() => queue && go(queue)}
     >
-      Next {queue?.length ?? ""}
+      {queue ? `Next ${queue.length} ${queue.length === 1 ? "sign" : "signs"}` : "Next"}
     </Button>
   );
 }

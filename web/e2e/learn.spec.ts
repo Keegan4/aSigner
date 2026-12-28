@@ -33,7 +33,7 @@ test("a learner is led through a lesson, five signs at a time", async ({ page })
   await skip(page, "C", "E", "F");
 
   await expect(page.getByText("1 of 5 signs were recognised.")).toBeAttached();
-  await page.getByRole("button", { name: "Next 5" }).click();
+  await page.getByRole("button", { name: "Next 5 signs" }).click();
   // What was missed comes back, then signs not seen yet; those skipped wait.
   await skip(page, "B", "G", "H", "I", "J");
   await page.getByRole("button", { name: /^Next \d/ }).click();
