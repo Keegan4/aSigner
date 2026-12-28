@@ -128,7 +128,7 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
         {state.status === "error" ? (
           <ServerUnreachable message={state.message} onRetry={retry} />
         ) : lessons === null ? (
-          <ul aria-hidden className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <ul aria-hidden className="grid grid-cols-1 gap-4 @min-[37rem]:grid-cols-2 @min-[61rem]:grid-cols-3">
             {[0, 1].map((i) => (
               <li key={i}>
                 {/* As high as a lesson's. */}
@@ -145,7 +145,7 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
             The server has no lessons to show.
           </EmptyState>
         ) : (
-          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-4 @min-[37rem]:grid-cols-2 @min-[61rem]:grid-cols-3">
             {lessons.map((lesson) => (
               <li key={lesson.slug} className="flex">
                 <LessonCard lesson={lesson} progress={progress} />
@@ -162,7 +162,7 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
 
       <section aria-labelledby="tools" className="flex flex-col gap-4">
         <SectionHeading id="tools">More in aSigner</SectionHeading>
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-3 @min-[37rem]:grid-cols-2 @min-[61rem]:grid-cols-3">
           {tools.map((tool) => {
             const Icon = tool.icon;
             return (
@@ -194,7 +194,7 @@ function LessonCard({ lesson, progress }: { lesson: LessonSummary; progress: Pro
   return (
     <Card interactive className="flex w-full flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-        <h3 className="text-lg font-semibold tracking-tight">
+        <h3 className="min-w-0 text-lg font-semibold tracking-tight break-words">
           <Link href={`/lessons/${encodeURIComponent(lesson.slug)}`} className={cardLinkCover}>
             {lesson.title}
           </Link>
