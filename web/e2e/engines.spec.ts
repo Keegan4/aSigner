@@ -58,3 +58,12 @@ test("practice does not wait for which ways there are to sign in", async ({ page
   await page.goto("/lessons/alphabet/practice");
   await expect(record(page)).toBeEnabled({ timeout: 10_000 }); // the request itself gives up after 15 s
 });
+
+test("the camera check says what is seen on a device that tracks few frames as well", async ({ page }) => {
+  await page.addInitScript(() => (window.e2eFps = 3));
+  await page.goto("/check");
+  const right = page.locator("dl > div").filter({ hasText: "Right hand" });
+  await expect(right).toContainText(/Seen$/);
+  await page.evaluate(() => void (window.e2eSign = null));
+  await expect(right).toContainText("Not seen");
+});

@@ -14,12 +14,16 @@ import { WS_URL } from "@/lib/api";
 import { type ConnectionState, openReconnecting, type ReconnectingSocket, TOO_MANY_TEXT } from "@/lib/reconnect";
 import { FACE, FRAME_SIZE, LEFT_HAND, POSE, RIGHT_HAND } from "@/lib/tracking/features";
 
+/** The page renders for these; the time is the tracker's. */
+const SEEN_EVERY_MS = 150;
+
 const present = (frame: Float32Array, start: number, length: number) =>
   frame.subarray(start, start + length).some((v) => v !== 0);
 
 export function TrackingCheck() {
   const socket = useRef<ReconnectingSocket | null>(null);
   const sent = useRef(0);
+  const lookedAt = useRef(0);
   const [link, setLink] = useState<ConnectionState | "connecting">("connecting");
   const [acked, setAcked] = useState(0);
   const [fps, setFps] = useState(0);
@@ -44,7 +48,10 @@ export function TrackingCheck() {
 
   const onFrame = useCallback((frame: Float32Array) => {
     sent.current += 1;
-    if (sent.current % 5 === 0) {
+    // Now and then, by the clock: a slow device may not track five frames a second.
+    const now = performance.now();
+    if (now - lookedAt.current > SEEN_EVERY_MS) {
+      lookedAt.current = now;
       setSeen({
         left: present(frame, LEFT_HAND, 63),
         right: present(frame, RIGHT_HAND, 63),
