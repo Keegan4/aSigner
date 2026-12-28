@@ -72,6 +72,50 @@ test("a take without a hand is not saved, except of no sign", async ({ page }) =
   expect(sent).toBe(1);
 });
 
+
+test("counts that take longer to come than a take does are not asked for again after every take", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/record");
+  await expect(target(page)).toContainText("0 of 25 for this sign");
+  await page.getByRole("link", { name: "Camera check" }).first().click();
+  await expect(page).toHaveURL(/check/);
+
+  // From now on each question is answered only once another take is saved.
+  let asked = 0;
+  let answer = () => {};
+  await page.route("**/api/clips/counts", async (route) => {
+    asked++;
+    await new Promise<void>((resolve) => (answer = resolve));
+    await route.continue();
+  });
+  await page.goBack();
+  await expect.poll(() => asked).toBe(1);
+  await keepGoing(page).press("Space");
+  await button(page, "Record").click();
+  const passes = async (seconds: number) => {
+    for (let i = 0; i < seconds * 5; i++) await page.clock.runFor(200);
+  };
+  for (const n of [1, 2, 3, 4]) {
+    await expect(async () => {
+      await page.clock.runFor(200);
+      await expect(target(page)).toContainText(`${n} of 25 for this sign`, { timeout: 100 });
+    }).toPass({ intervals: [50] });
+    const known = page.waitForResponse("**/api/clips/counts", { timeout: 1000 }).catch(() => null);
+    answer();
+    await known;
+    await page.clock.runFor(200);
+  }
+  expect(asked).toBe(2); // the one that was out of date, and one more
+
+  // Once no more takes come, the page asks what there is now.
+  await page.keyboard.press("Escape");
+  await passes(15);
+  await expect.poll(() => asked).toBe(3);
+  answer();
+  await passes(15);
+  await expect(target(page)).toContainText("4 of 25 for this sign");
+  expect(asked).toBe(3);
+});
 test("a sign left during its countdown can be recorded on coming back", async ({ page }) => {
   await page.goto("/record");
   await button(page, "Record").click();
