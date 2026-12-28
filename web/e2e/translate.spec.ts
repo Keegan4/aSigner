@@ -39,6 +39,27 @@ test("the page reconnects after the server restarts, and keeps what it had", asy
   forgive(consoleErrors, /WebSocket connection to .* failed/);
 });
 
+test("a page open for long shows the last sentences alone, and says so", async ({ page }) => {
+  let say: (message: object) => void = () => {};
+  await page.routeWebSocket("**/ws/translate", (ws) => {
+    say = (message) => ws.send(JSON.stringify(message));
+    say({ type: "ready", model: null });
+  });
+  await page.goto("/translate");
+  await expect(page.getByText("Connected", { exact: true }).first()).toBeVisible();
+  const written = page.getByRole("list", { name: "Written" }).getByRole("listitem");
+  const note = page.getByText("Only the last 50 sentences are shown here.");
+  const write = (id: number) => say({ type: "sentence", id, glosses: ["A"], sentence: `Sentence ${id}.` });
+  for (let id = 1; id < 50; id++) write(id);
+  await expect(written.first()).toContainText("Sentence 49.");
+  await expect(note).toHaveCount(0);
+  for (let id = 50; id <= 60; id++) write(id);
+  await expect(written.first()).toContainText("Sentence 60.");
+  await expect(note).toBeVisible();
+  await expect(page.getByText("Sentence 11.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sentence 10.", { exact: true })).toHaveCount(0);
+});
+
 test("past translations are loaded page by page and can be deleted", async ({ page, api }) => {
   await api.reset({ translations: 60 });
   await page.goto("/translations");

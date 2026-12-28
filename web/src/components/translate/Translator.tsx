@@ -28,7 +28,7 @@ import { usePageUser } from "@/hooks/useSession";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type ModelInfo, type Translation, WS_URL } from "@/lib/api";
 import { tooSlowToRead, watchRate } from "@/lib/frameRate";
-import { addPending, losePending, type PendingSentence, settlePending } from "@/lib/pendingSentences";
+import { addFinished, addPending, losePending, type PendingSentence, settlePending } from "@/lib/pendingSentences";
 import { hush, speak as say, unlockSpeech, unlockSpeechLater } from "@/lib/speech";
 import { type ConnectionState, openReconnecting, type ReconnectingSocket, TOO_MANY_TEXT } from "@/lib/reconnect";
 
@@ -106,7 +106,7 @@ export function Translator() {
         case "sentence":
           if (message.number === undefined) setGlosses([]);
           else setPending((list) => settlePending(list, message.number!));
-          setSentences((list) => [message, ...list]);
+          setSentences((list) => addFinished(list, message));
           if (speakRef.current) say(message.sentence);
           break;
         case "cleared":

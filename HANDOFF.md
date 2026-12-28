@@ -75,6 +75,7 @@ Camera:
 
 Pages:
 
+- `/translate` shows the last 50 sentences (`MOST_SHOWN`). With 1,000 on the page every prediction took over three times as long to draw, time that the tracking needs.
 - "See your attempt" after a miss draws that attempt's frames (`FrameReplay.tsx`, also used for recorded clips). They stay in the page's memory and go with the next attempt, sign or page. It says only what the frames prove, never why an attempt was missed.
 - Extra practice (`/progress/practice`): one session of the signs recognised least often that the model can score. Its attempts are sent with `extra`, and `record_attempt` then leaves the mastery, streak and review date of a sign that is not due as they are, pass or miss. A due sign gets its review as usual, and all other practice moves the schedule on every attempt.
 - "Find a sign" on the home page (`web/src/lib/findSigns.ts`) looks through the glosses of all lessons (`GET /api/signs`, asked for when the field is first used) and leads to the sign's practice page. That page keeps its sign in the address alone (`?sign=`), so a link always shows that one.

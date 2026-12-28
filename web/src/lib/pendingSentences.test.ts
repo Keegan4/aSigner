@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPending, losePending, type PendingSentence, settlePending } from "./pendingSentences";
+import { addFinished, addPending, losePending, MOST_SHOWN, type PendingSentence, settlePending } from "./pendingSentences";
 
 const show = (list: PendingSentence[]) => list.map((p) => `${p.glosses.join(" ")}${p.lost ? " (lost)" : ""}`);
 
@@ -24,4 +24,11 @@ describe("pending sentences", () => {
     const list: PendingSentence[] = [];
     expect(losePending(list)).toBe(list);
   });
+});
+
+it("keeps the newest finished sentences and no more, however long the page is open", () => {
+  let list: number[] = [];
+  for (let n = 1; n <= 3 * MOST_SHOWN; n++) list = addFinished(list, n);
+  expect(list).toHaveLength(MOST_SHOWN);
+  expect(list[0]).toBe(3 * MOST_SHOWN);
 });

@@ -8,6 +8,15 @@ export type PendingSentence = {
   lost: boolean;
 };
 
+/**
+ * How many finished sentences the page shows. With hours of them on it, drawing a prediction takes
+ * the time the tracking needs. All of them are in past translations.
+ */
+export const MOST_SHOWN = 50;
+
+/** Newest first. */
+export const addFinished = <T>(list: T[], sentence: T): T[] => [sentence, ...list].slice(0, MOST_SHOWN);
+
 let added = 0;
 
 /** Newest first, like the finished sentences below them. */
