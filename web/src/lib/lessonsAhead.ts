@@ -1,5 +1,6 @@
 import { cacheLife } from "next/cache";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 
 import type { Lesson, LessonSummary } from "@/lib/api";
 
@@ -33,11 +34,20 @@ export async function lessonsAhead(): Promise<LessonSummary[] | null> {
   return lessons;
 }
 
-/** At most ten seconds old, so that many who open a lesson at once are one question to the API. */
-async function lessonOf(slug: string): Promise<Lesson | null> {
-  "use cache";
-  cacheLife({ stale: 30, revalidate: 5, expire: 10 });
-  return ask<Lesson>(`/api/lessons/${encodeURIComponent(slug)}`);
+const KEEP_MS = 5000;
+const kept = new Map<string, { until: number; answer: Promise<unknown> }>();
+
+/**
+ * At most five seconds old, so that many who open a lesson at once are one question to the API. Not
+ * "use cache": in a page put together for each visit, Next 16.4 then keeps what it made of visits that
+ * overlapped, 180 KB for each. Nothing is dropped here, so ask only for what there are few of.
+ */
+function askNowAndThen<T>(path: string): Promise<T | null> {
+  const known = kept.get(path);
+  if (known && Date.now() < known.until) return known.answer as Promise<T | null>;
+  const answer = ask<T>(path);
+  kept.set(path, { until: Date.now() + KEEP_MS, answer });
+  return answer;
 }
 
 export type LessonAhead = {
@@ -50,6 +60,12 @@ export type LessonAhead = {
 export async function lessonAhead(params: Promise<{ slug: string }>): Promise<LessonAhead | null> {
   const { slug } = await params;
   const session = (await cookies()).has("asigner_session"); // server/app/main.py
-  const lesson = await lessonOf(slug);
+  // Next goes through the page once before it answers a visit, and would break off what is asked for then.
+  await connection();
+  // Anyone can make up an address, so only a lesson that is in the list is asked for.
+  const lessons = await askNowAndThen<LessonSummary[]>("/api/lessons");
+  const lesson = lessons?.some((l) => l.slug === slug)
+    ? await askNowAndThen<Lesson>(`/api/lessons/${encodeURIComponent(slug)}`)
+    : null;
   return lesson && { lesson, session };
 }

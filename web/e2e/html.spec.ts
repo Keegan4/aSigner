@@ -114,14 +114,16 @@ test("a lesson's HTML is seconds old, is asked for with no cookie, and gives way
   api,
 }) => {
   const known = await (await page.request.get(`${API}/api/lessons/alphabet`)).json();
+  const all = await (await page.request.get(`${API}/api/lessons`)).json();
   const cookies: (string | undefined)[] = [];
   let learnt = false;
   // As from a server whose model is changed while the page is open.
   const answer: RequestListener = (request, response) => {
-    if (request.url !== "/api/lessons/alphabet") return void response.writeHead(500).end();
+    if (!request.url?.startsWith("/api/lessons")) return void response.writeHead(500).end();
     cookies.push(request.headers.cookie);
     const signs = known.signs.map((sign: object) => ({ ...sign, can_score: learnt }));
     response.setHeader("Content-Type", "application/json");
+    if (request.url === "/api/lessons") return void response.end(JSON.stringify(all));
     response.end(JSON.stringify({ ...known, signs }));
   };
   await inPlaceOf(api, answer, async () => {
