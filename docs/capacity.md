@@ -47,20 +47,19 @@ else. At N = 112, three runs each:
 ## Restarting
 
 Measured on 28 December 2026 on the same machine: 75 people translating and 25 practising, a slow
-fake sentence model, `SIGTERM`, then a new server as soon as the old one had gone. One run each.
+fake sentence model, `SIGTERM`, then a new server as soon as the old one had gone.
 
-| Processes | Sentence model takes | Old server gone after | New one ready in | Served again after that, median / last |
-|---|---|---|---|---|
-| 1 | 5 s | 5.6 s | 2.5 s | 3.5 / 7.6 s |
-| 2 | 5 s | 5.7 s | 2.6 s | 1.9 / 4.3 s |
-| 1 | 14 s | 5.7 s | 2.5 s | 3.4 / 7.6 s |
+| Processes | Sentence model takes | Runs | Old server gone after | New one ready in | Served again after that, median / last |
+|---|---|---|---|---|---|
+| 1 | 5 s | 4 | 5.6 s | 2.4-2.5 s | 3.5-4.0 / 7.6-8.9 s |
+| 2 | 5 s | 6 | 5.5-5.7 s | 2.5-2.6 s | 1.9-2.4 / 4.3-5.1 s |
+| 1 | 14 s | 2 | 5.7 s | 2.4-2.5 s | 3.4 / 7.6 s |
 
 With nothing left to write, the old server is gone in under half a second. Every finished sentence
 and scored attempt was stored; sentences the model had not got to are stored as their glosses.
 An attempt being scored at that moment is stored too, but its result may not be shown.
 
-The pages come back at random moments, at most 29 connections in one second with one process and
-59 with two. They try for about a minute, so a restart that takes longer leaves them with "Try again".
+The pages come back at random moments, at most about 60 connections in one second. They try for about a minute, so a restart that takes longer leaves them with "Try again".
 
 ## One user against the others
 

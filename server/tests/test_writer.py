@@ -18,7 +18,7 @@ from app.core.config import get_settings
 from app.main import app
 from app.models import Translation
 from app.recognition.recogniser import get_recogniser
-from app.services import sentence
+from app.services import sentence, translations
 from app.ws import translate as ws_module
 from app.ws.writer import MAX_PENDING, SentenceWriter
 from tests.test_translate import FPS, ORIGIN, FakeRecogniser, frame, receive, video_frame
@@ -297,6 +297,33 @@ def test_sentences_not_written_when_the_server_stops_are_stored_as_glosses(
     assert asyncio.run(asyncio.wait_for(main(), 20)) == 1012  # the page comes back after that
     with db_factory() as db:
         assert db.execute(select(Translation.glosses, Translation.sentence)).all() == [(["A"], "A"), (["B"], "B")]
+
+
+def test_a_sentence_being_stored_when_the_server_stops_is_stored_once(user, db_factory, monkeypatch):
+    """The process ends without waiting for its threads, so it must be there by the time the task has ended."""
+    begun, store = threading.Event(), translations._store
+
+    def slowly(*args):
+        begun.set()
+        time.sleep(0.1)
+        return store(*args)
+
+    async def stopped():
+        saving = asyncio.create_task(translations.save_translation(db_factory, user.id, ["A", "B"]))
+        while not begun.is_set():
+            await asyncio.sleep(0.001)
+        saving.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await saving
+        return stored()
+
+    def stored():
+        with db_factory() as db:
+            return db.scalars(select(Translation.sentence)).all()
+
+    monkeypatch.setattr(translations, "_store", slowly)
+    assert asyncio.run(stopped()) == ["AB"]
+    assert stored() == ["AB"]
 
 
 def test_the_server_stops_before_docker_kills_it():
