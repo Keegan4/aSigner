@@ -48,6 +48,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       for (const [path, ready] of PAGES) {
         await page.goto(path);
         await ready(page);
+        // Opened from a home screen there is no browser around it, and this is the way out.
+        await expect(page.getByRole("banner").getByRole("link", { name: "aSigner" })).toBeVisible();
         await expectAccessible(page, path);
       }
     });

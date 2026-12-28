@@ -8,7 +8,7 @@ Built so far:
 
 - FastAPI server: Google sign-in, session cookie, lessons API, translation history API, a copy of your data and account deletion, authenticated WebSocket.
 - Database schema and migrations (users, signs, lessons, attempts, progress, translations).
-- Next.js app: home page with lessons, camera check page with hand, body and face tracking.
+- Next.js app: home page with lessons, camera check page with hand, body and face tracking. It can be put on a phone's home screen; it needs a connection there as well.
 - Landmark frame format (256 floats per frame) and the shared normaliser.
 - Practice scoring over a WebSocket, spaced repetition and a progress API.
 - Lesson, practice, quiz, review and progress screens. Progress includes the last two weeks of attempts and the signs recognised least often, which can be practised in one go.
