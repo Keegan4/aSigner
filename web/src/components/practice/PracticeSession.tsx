@@ -145,6 +145,7 @@ export function PracticeSession({
   }, []);
   const signId = sign.id;
   const setPhase = useCallback((next: Phase) => setTagged({ tag, phase: next }), [tag]);
+  /** Drops what is under way. A result that has not come may have been stored all the same. */
   const forget = useCallback(() => {
     clearTimeout(timer.current);
     if (awaitingResult.current !== undefined) unsure.add(awaitingResult.current);
@@ -271,7 +272,7 @@ export function PracticeSession({
           break;
       }
     };
-  }, [abandon, begin, moveOn, retryMisses, setPhase, setRun, signId, tracking]);
+  }, [abandon, begin, forget, moveOn, retryMisses, setPhase, setRun, signId, tracking]);
 
   useEffect(() => {
     if (user === undefined) return; // not known yet
