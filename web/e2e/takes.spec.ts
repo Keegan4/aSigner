@@ -363,7 +363,7 @@ for (const { path, url, ofYours, stored } of [
     forgive(consoleErrors, /ERR_FAILED/);
   });
 
-for (const [path, list] of [["/record", "**/api/lessons"], ["/train", "**/api/training/signs"]] as const)
+for (const [path, list] of [["/record", "**/api/signs"], ["/train", "**/api/training/signs"]] as const)
   test(`${path}: a take that waits is still there when the page could not be loaded again on coming back`, async ({ page, consoleErrors }) => {
     await page.goto(path);
     await page.route(/\/api\/(clips|training\/samples)\?/, (route) => route.abort(), { times: 1 });
@@ -371,7 +371,7 @@ for (const [path, list] of [["/record", "**/api/lessons"], ["/train", "**/api/tr
     await expect(waiting(page)).toBeVisible();
     await leave(page);
     await page.route(list, (route) => route.abort());
-    const failed = page.waitForEvent("requestfailed", (r) => /api\/(lessons|training\/signs)$/.test(r.url()));
+    const failed = page.waitForEvent("requestfailed", (r) => /api\/(training\/)?signs$/.test(r.url()));
     await page.goBack();
     await failed;
     await page.waitForTimeout(500);

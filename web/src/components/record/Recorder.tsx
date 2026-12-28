@@ -8,34 +8,23 @@ import { Shell } from "@/components/ui/Shell";
 import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
 import type { TakeStore } from "@/hooks/useTakes";
-import { getJson, type Lesson, type LessonSummary, type Me } from "@/lib/api";
+import { getJson, type Me } from "@/lib/api";
+import type { SignIndex } from "@/lib/findSigns";
 import { actingAs, request, RequestError, UPLOAD_TIMEOUT_MS } from "@/lib/request";
 import { IDLE_LABEL, type SavedTake, type TakeSign, TARGET_PER_SIGN, TOO_MANY_TAKES } from "@/lib/takes";
 
 /** The signed-in user, every sign there is and how many takes they have of each; null when signed out. */
 async function load(): Promise<{ user: number; signs: TakeSign[] } | null> {
-  const everySign = async () => {
-    const lessons = (await getJson<LessonSummary[]>("/api/lessons")) ?? [];
-    const loaded = await Promise.all(
-      lessons.map((l) => getJson<Lesson>(`/api/lessons/${encodeURIComponent(l.slug)}`)),
-    );
-    return loaded.flatMap((lesson) => lesson?.signs ?? []);
-  };
-  const [me, signs, counts] = await Promise.all([
+  const [me, lessons, counts] = await Promise.all([
     getJson<Me>("/api/me"),
-    everySign(),
+    getJson<SignIndex>("/api/signs"),
     getJson<Record<string, number>>("/api/clips/counts"),
   ]);
-  // A sign may be in more than one lesson. Nothing says whether the model knows
-  // "No sign", but it cannot be trained without it.
-  const learnt = new Map(signs.map((s) => [s.gloss, s.can_score]));
-  learnt.set(IDLE_LABEL, null);
-  return (
-    me && {
-      user: me.id,
-      signs: [...learnt].map(([label, learnt]) => ({ label, learnt, takes: counts?.[label] ?? 0 })),
-    }
-  );
+  if (!me) return null;
+  const signs = (lessons ?? []).flatMap((lesson) => lesson.signs.map((s) => ({ label: s.gloss, learnt: s.can_score })));
+  // Nothing says whether the model knows "No sign", but it cannot be trained without it.
+  const all = [...signs, { label: IDLE_LABEL, learnt: null }];
+  return { user: me.id, signs: all.map((s) => ({ ...s, takes: counts?.[s.label] ?? 0 })) };
 }
 
 const TOO_MANY_TEXT = "You have as many takes of this sign as can be kept. Record another sign, or delete some first.";
