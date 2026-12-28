@@ -12,7 +12,7 @@ import { Kbd } from "@/components/ui/Kbd";
 import { Meter } from "@/components/ui/Meter";
 import { ModelNote } from "@/components/ui/ModelNote";
 import { Demo } from "@/components/ui/Shell";
-import { ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
+import { Announced, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 import { SHORTCUT_SETTING, useCharacterKeys } from "@/hooks/useCharacterKeys";
 import { usePageUser } from "@/hooks/useSession";
@@ -474,11 +474,13 @@ export function PracticeSession({
           </>
         )}
 
-        {phase.name === "result" && (
-          <ResultBanner ref={banner} result={phase.result} attempt={phase.attempt} gloss={sign.gloss}>
-            {nextButton}
-          </ResultBanner>
-        )}
+        <Announced>
+          {phase.name === "result" && (
+            <ResultBanner ref={banner} result={phase.result} attempt={phase.attempt} gloss={sign.gloss}>
+              {nextButton}
+            </ResultBanner>
+          )}
+        </Announced>
         {/* After a miss alone: after a pass what matters is the next sign, and it would only be one more button.
             Not while the next attempt or sign is about to take its place. */}
         {phase.name === "result" && !phase.result.passed && !phase.then && Boolean(phase.attempt?.frames.length) && (
@@ -558,7 +560,6 @@ function ResultBanner({
   return (
     <div
       ref={ref}
-      role="status"
       className={cn(
         "flex scroll-my-4 flex-col gap-3 rounded-card border p-4 sm:p-5",
         result.passed ? "border-success-line bg-success-soft" : "border-warning-line bg-warning-soft",

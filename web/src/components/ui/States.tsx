@@ -92,6 +92,18 @@ export function LoadingBlock({ label = "Loading…", lines = 3 }: { label?: stri
   );
 }
 
+/**
+ * For what comes up by itself and is to be read out. It is always there, because a region that
+ * comes with its text is not sure to be. Empty, its margin takes back the gap of a parent with `gap-4`.
+ */
+export function Announced({ children }: { children: ReactNode }) {
+  return (
+    <div role="status" className="empty:-mt-4">
+      {children}
+    </div>
+  );
+}
+
 /** For what went wrong with something in a long list: said above it, and in sight wherever in it the reader is. */
 export function InSight({ children }: { children: ReactNode }) {
   return <div className="sticky top-4 z-10 rounded-control shadow-raised">{children}</div>;

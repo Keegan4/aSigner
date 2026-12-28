@@ -276,17 +276,27 @@ async function liveRegions(page: Page) {
 
 // Only a change to a region that was there before is sure to be read out, not one that comes with its text.
 test("what comes up by itself does so in a live region that was there before", async ({ page, context, consoleErrors }) => {
-  await page.goto("/translate");
-  await expect(page.getByRole("region", { name: "Signs so far" }).getByText("A", { exact: true })).toBeVisible();
-
   const announced = async (words: RegExp, cause: () => Promise<unknown>) => {
     const before = await liveRegions(page);
     await cause();
-    await expect(page.getByText(words)).toBeVisible();
+    await expect(page.getByText(words).first()).toBeVisible();
     const regions = [...(await liveRegions(page))].filter(([, text]) => words.test(text)).map(([element]) => element);
     expect(regions, String(words)).toHaveLength(1);
     expect.soft(before.get(regions[0]), String(words)).toBe("");
   };
+  const record = page.getByRole("button", { name: "Record", exact: true });
+  await page.goto("/lessons/alphabet/practice");
+  await expect(record).toBeEnabled();
+  await announced(/% match for A/, () => record.click());
+  await page.goto("/record");
+  await expect(record).toBeEnabled();
+  await page.route("**/api/clips?*", (route) => route.abort(), { times: 1 });
+  await announced(/^A take is waiting/, () => record.click());
+  await page.getByRole("button", { name: "Save again" }).click();
+  await announced(/^Deleted the last take/, () => page.getByRole("button", { name: /^Delete last take/ }).click());
+
+  await page.goto("/translate");
+  await expect(page.getByRole("region", { name: "Signs so far" }).getByText("A", { exact: true })).toBeVisible();
   await announced(/^A sentence\./, () => page.getByRole("button", { name: "End sentence" }).click());
   await announced(/^You are offline\./, () => context.setOffline(true));
   await context.setOffline(false);
