@@ -78,6 +78,8 @@ export function SignSession({
       key: loadKey,
       keep: keepDone ? (session) => session !== null : underWay,
       stay: true,
+      // Nothing to go through: there may be by now.
+      fresh: (session) => session?.queue.length === 0,
     },
   );
   const session = state.status === "ready" ? state.data : null;

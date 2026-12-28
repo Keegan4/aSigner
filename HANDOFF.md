@@ -49,7 +49,7 @@ Somebody else signs in (another tab shares the cookie):
 
 Loading (`useLoad`):
 
-- A page loads again whenever it is come back to. After a failure there is "Try again", and being back online does the same.
+- A page loads again whenever it is come back to inside the app. Coming back to the tab, or to the app on a phone, does it only for what says `fresh`: what is due, on home, progress and an empty review. After a failure there is "Try again", and being back online does the same.
 - Change what is shown only through `setData`. An answer from before a change is dropped and asked for again: at once, and if that is overtaken too, when nothing has changed for 10 s, or a run on `/record` would ask after every take.
 - A page that holds more than it loaded (a session, a quiz, takes, a list with more loaded) says `stay`, and then keeps it when a later load fails. Not after a 409: it is somebody else's then.
 - Lists of one's own things to delete from (`/translations`, `/record/clips`) share `useOwnList`.

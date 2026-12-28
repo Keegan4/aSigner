@@ -26,9 +26,9 @@ async function load() {
 }
 
 export function ProgressView() {
-  const { state, retry } = useLoad(load);
+  const { state, retry } = useLoad(load, { fresh: () => true });
   // On its own, so that the page does without it if it alone cannot be had.
-  const { state: recent } = useLoad(loadRecent);
+  const { state: recent } = useLoad(loadRecent, { fresh: () => true });
 
   if (state.status !== "ready" || !state.data || recent.status === "loading") {
     return (

@@ -28,6 +28,11 @@ type Options<T> = {
    * fails, unless that is because somebody else has signed in (`isOtherUser`): it is not theirs.
    */
   stay?: boolean;
+  /**
+   * Whether to ask again when the tab or app is come back to, for what changes by itself: signs fall due
+   * overnight. What is there stays if that fails.
+   */
+  fresh?: (data: T) => boolean;
 };
 
 /**
@@ -39,20 +44,26 @@ type Options<T> = {
  */
 export function useLoad<T>(
   load: (shown?: T) => Promise<T>,
-  { key = "", keep, stay = false }: Options<T> = {},
+  { key = "", keep, stay = false, fresh }: Options<T> = {},
 ): { state: Loaded<T>; setData: Dispatch<SetStateAction<T>>; retry: () => void } {
   const [state, setState] = useState<Loaded<T>>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const latest = useRef({ load, keep, stay, state });
+  const latest = useRef({ load, keep, stay, fresh, state });
   /** Counts what `setData` was called for. */
   const changes = useRef(0);
   /** Answers in a row that a change overtook. */
   const overtaken = useRef(0);
+  /** The next load is one of `fresh`. */
+  const freshening = useRef(false);
   useEffect(() => {
-    latest.current = { load, keep, stay, state };
+    latest.current = { load, keep, stay, fresh, state };
   });
 
   const askAgain = useCallback(() => setAttempt((n) => n + 1), []);
+  const freshen = useCallback(() => {
+    freshening.current = true;
+    askAgain();
+  }, [askAgain]);
   const startOver = useCallback(() => {
     setState({ status: "loading" });
     askAgain();
@@ -60,6 +71,8 @@ export function useLoad<T>(
 
   useEffect(() => {
     const { load, keep, state } = latest.current;
+    const fresh = freshening.current;
+    freshening.current = false;
     if (state.status === "ready" && keep?.(state.data)) return;
     let left = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -90,9 +103,9 @@ export function useLoad<T>(
       if (left) return;
       overtaken.current = 0;
       const { stay, state } = latest.current;
-      const stays = stay && !isOtherUser(error) && state.status === "ready";
+      const stays = (stay || fresh) && !isOtherUser(error) && state.status === "ready";
       if (!stays) setState({ status: "error", message: problem(error) });
-      onceBack = stays ? askAgain : startOver;
+      onceBack = !stays ? startOver : fresh ? freshen : askAgain;
       if (cameBack) onceBack();
     };
     load(state.status === "ready" ? state.data : undefined).then(answered, refused);
@@ -101,7 +114,16 @@ export function useLoad<T>(
       clearTimeout(timer);
       window.removeEventListener("online", online);
     };
-  }, [key, attempt, askAgain, startOver]);
+  }, [key, attempt, askAgain, freshen, startOver]);
+
+  useEffect(() => {
+    const check = () => {
+      const { fresh, state } = latest.current;
+      if (document.visibilityState === "visible" && state.status === "ready" && fresh?.(state.data)) freshen();
+    };
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [freshen]);
 
   const wrong = state.status === "error";
   useEffect(() => {

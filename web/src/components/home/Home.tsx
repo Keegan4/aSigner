@@ -29,7 +29,10 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
   const { state, retry } = useLoad(() => getJson<LessonSummary[]>("/api/lessons"));
   const lessons = state.status === "ready" ? (state.data ?? []) : state.status === "loading" ? ahead : null;
   // Read-only, for the per-lesson bars; without it the cards simply show no progress.
-  const mine = useLoad(async () => (me ? getJson<Progress>("/api/progress") : null), { key: String(me?.id) });
+  const mine = useLoad(async () => (me ? getJson<Progress>("/api/progress") : null), {
+    key: String(me?.id),
+    fresh: () => true,
+  });
   const progress = me && mine.state.status === "ready" ? mine.state.data : null;
 
   const first = lessons?.[0];
