@@ -1,5 +1,6 @@
 """Storing a finished translation. Used by the REST route and the live socket."""
 import asyncio
+import threading
 
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session, sessionmaker
@@ -15,13 +16,25 @@ async def save_translation(
 
     Takes the session factory, not a session: the sentence model can take many
     seconds, and no connection should be held while it is thinking.
+
+    Cancelled, because the server is stopping, it stores what there is before it
+    ends: the process does not wait for a thread that is still storing it.
     """
+    sentence, from_model = plain(glosses), False
+    row: Translation | None = None
+    storing = threading.Lock()
+
+    def store_once() -> None:
+        nonlocal row
+        with storing:
+            row = row or _store(sessions, user_id, glosses, sentence)
+
     try:
         sentence, from_model = await make_sentence(glosses, user_id)
+        await run_in_threadpool(store_once)
     except asyncio.CancelledError:
-        store_unwritten(sessions, user_id, glosses)
+        store_once()
         raise
-    row = await run_in_threadpool(_store, sessions, user_id, glosses, sentence)
     return {
         "id": row.id,
         "glosses": row.glosses,
@@ -32,9 +45,9 @@ async def save_translation(
 
 
 def store_unwritten(sessions: sessionmaker[Session], user_id: int, glosses: list[str]) -> None:
-    """Store the glosses as the sentence, because the server is stopping before the model has written one.
+    """Store the glosses as the sentence, because the server is stopping and the model was not asked yet.
 
-    Not in a thread, unlike all other database work: nothing waits for threads any more."""
+    Not in a thread, unlike other database work, because the process does not wait for those."""
     _store(sessions, user_id, glosses, plain(glosses))
 
 
