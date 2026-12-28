@@ -57,6 +57,20 @@ test("a session ends with its score and what to do next in view", async ({ page 
   await whole(page.getByRole("button", { name: "Next 5 signs" }));
 });
 
+test("what sets the ways through a lesson apart is said without pushing its signs down", async ({ page }) => {
+  for (const [width, height] of [[390, 664], [640, 400]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/lessons/alphabet");
+    await whole(page.getByRole("link", { name: "Start The next 5 signs" }));
+    await whole(page.getByRole("link", { name: "Practise this lesson Any sign you pick" }));
+    await whole(page.getByRole("link", { name: "Take a quiz A few signs at random" }));
+    await whole(page.getByRole("link", { name: "Spell a word One letter after another" }));
+    const first = await page.getByRole("main").getByRole("listitem").first().boundingBox();
+    expect(first!.y).toBeLessThan(365);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+});
+
 test("a page that is come back to begins at its top, not at the outcome that was seen before", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 664 });
   await page.goto("/lessons/alphabet/practice");

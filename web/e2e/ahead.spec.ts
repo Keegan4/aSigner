@@ -7,7 +7,7 @@ import { expect, test } from "./test";
 // camera is made up, and Playwright turns the cache off for what it answers itself.
 test.use({ saveData: false });
 
-const START = "Start"; // the link to the guided lesson, on both pages
+const START = /^Start/; // the link to the guided lesson, on both pages
 
 /** Notes what is asked for, answers with next to nothing, and can keep one file on its way. */
 async function trackingFiles(page: Page, held?: string) {
@@ -54,14 +54,14 @@ test("leaving stops it after the file on its way, and a camera shown for good", 
   const { asked, release } = await trackingFiles(page, TRACKING_FILES[0]);
   await page.goto("/lessons/alphabet");
   await expect.poll(() => asked).toHaveLength(1);
-  await page.getByRole("link", { name: START, exact: true }).click();
+  await page.getByRole("link", { name: START }).click();
   await expect(page.getByRole("button", { name: /Record/ })).toBeEnabled();
   release();
   await wait(page);
   expect(asked).toHaveLength(1);
 
   await page.getByRole("link", { name: "Back to lesson" }).click();
-  await expect(page.getByRole("link", { name: START, exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: START })).toBeVisible();
   await wait(page);
   expect(asked).toHaveLength(1);
 });
@@ -116,7 +116,7 @@ test.describe("with data saver on", () => {
   test("nothing is fetched ahead", async ({ page }) => {
     const { asked } = await trackingFiles(page);
     await page.goto("/lessons/alphabet");
-    await expect(page.getByRole("link", { name: START, exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: START })).toBeVisible();
     await wait(page);
     expect(asked).toEqual([]);
   });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
+import type { ComponentProps } from "react";
 
 import { ButtonLink, TextLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
@@ -43,25 +44,33 @@ export function LessonView() {
         </>
       }
       actions={
-        <>
+        // Two beside each other until there is room for all, so that the second lines take no height from the signs below.
+        <div className="grid grow grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2 sm:grid-cols-2 lg:flex">
           {todo.length > 0 && (
-            <ButtonLink href={`${base}/learn`} variant="primary" iconAfter={<IconArrowRight size={18} />}>
-              {begun ? "Continue" : "Start"}
-            </ButtonLink>
+            <Way
+              href={`${base}/learn`}
+              variant="primary"
+              iconAfter={<IconArrowRight size={18} />}
+              label={begun ? "Continue" : "Start"}
+              about={`The next ${todo.length === 1 ? "sign" : `${todo.length} signs`}`}
+            />
           )}
-          <ButtonLink
+          <Way
             href={`${base}/practice`}
             // Signed out, that is the button to sign in: nothing is scored without.
             variant={!progress || todo.length > 0 ? "secondary" : "primary"}
-            icon={<IconHand size={18} />}
-          >
-            Practise this lesson
-          </ButtonLink>
-          <ButtonLink href={`${base}/quiz`} icon={<IconQuiz size={18} />}>
-            Take a quiz
-          </ButtonLink>
-          {letters.size > 0 && <ButtonLink href={`${base}/spell`}>Spell a word</ButtonLink>}
-        </>
+            icon={<IconHand size={18} className="max-sm:hidden" />}
+            label="Practise this lesson"
+            about="Any sign you pick"
+          />
+          <Way
+            href={`${base}/quiz`}
+            icon={<IconQuiz size={18} className="max-sm:hidden" />}
+            label="Take a quiz"
+            about="A few signs at random"
+          />
+          {letters.size > 0 && <Way href={`${base}/spell`} label="Spell a word" about="One letter after another" />}
+        </div>
       }
     >
       {!progress && <SignInPrompt to="practise and keep your progress" />}
@@ -99,5 +108,21 @@ export function LessonView() {
         })}
       </ul>
     </Shell>
+  );
+}
+
+/** A way through the lesson, and below its name what sets it apart from the others. */
+function Way({
+  label,
+  about,
+  ...link
+}: { href: string; label: string; about: string } & Pick<ComponentProps<typeof ButtonLink>, "variant" | "icon" | "iconAfter">) {
+  return (
+    <ButtonLink {...link}>
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span>{label}</span>
+        <span className="text-xs font-normal">{about}</span>
+      </span>
+    </ButtonLink>
   );
 }
