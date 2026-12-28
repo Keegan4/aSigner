@@ -74,6 +74,8 @@ Never verified:
 - Routes and sockets stay thin. Anything worth testing without HTTP goes in `server/app/services/`. Services do not import from `routes/` or `ws/`.
 - Database work in a socket or an `async` route goes in a thread (`run_in_threadpool`). Sockets take `get_session_factory`, not `get_db`, and open a session per piece of work, so nobody holds a connection while signing or while a sentence is being made (`server/tests/test_connections.py`).
 - A new socket takes its user from `Depends(socket_user)` and returns when that is None.
+- A socket's loop goes back to the event loop for every message (`await asyncio.sleep(0)`): uvicorn hands over what has already come without doing so, and a flood of messages then stops everyone else.
+- A route takes at most 16 KB (`MAX_BODY` in `main.py`), because a body is read before anyone asks who sent it. One that needs more says so with `max_body_size` (`TAKE_ROUTE_MAX_BODY` for takes).
 - Model predictions in a socket go through `run_inference` (`services/inference.py`), not the shared threadpool.
 - Anything the model or training needs goes in `server/app/recognition/` and must not import FastAPI, settings or the database at module level.
 - A new screen: a page in `web/src/app/` and a component in its feature folder under `web/src/components/`. Server imports are absolute (`from app.services.practice import ...`); web imports use the `@/` alias.
@@ -89,7 +91,7 @@ Never verified:
 - **Python.** The server was developed on 3.14. PyTorch and MediaPipe's Python package may not support 3.14; check before starting `ml/` and use 3.12 or 3.13 there if needed.
 - **Route types are generated.** `npx tsc --noEmit` fails on `LayoutProps` in a fresh checkout until `npx next typegen` (or a build) has run.
 - **Dynamic routes need Suspense.** `cacheComponents` is on, so a page that reads `useParams`/`useSearchParams` must sit inside `<Suspense>` or the build fails.
-- **Limits are per process.** `MAX_SOCKETS_PER_USER`, `INFERENCE_THREADS` and the database pool are counted by each server process on its own, so two processes allow twice as much.
+- **Limits are per process.** `MAX_SOCKETS_PER_USER`, `INFERENCE_THREADS`, the database pool and the one sentence a user gets written at a time (`services/sentence.py`) are counted by each server process on its own, so two processes allow twice as much. `MAX_CLIPS_PER_SIGN` (200) counts files, so it holds for all of them. docs/capacity.md has what one user can do to the others.
 - **Hand model and private windows.** Chromium keeps no file above about 6 MB in the memory cache of a private window (or a Playwright context), so the 7.6 MB hand model is fetched again on every visit there. A normal profile keeps it; this is not a bug.
 - **WebSocket message size.** The Dockerfile caps messages at 4096 bytes (`--ws-max-size`); a frame is at most 1032. Raise it there if a message ever grows.
 - **uvicorn keeps idle connections for 30 s** (`--timeout-keep-alive` in the Dockerfile). Next keeps its own for 5 s, which is also uvicorn's default, and a request sent just as uvicorn hung up was answered 500.

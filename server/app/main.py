@@ -22,7 +22,11 @@ async def lifespan(_: FastAPI):
     await close_client()
 
 
-app = FastAPI(title="aSigner API", lifespan=lifespan)
+# Of any request, signed in or not, in bytes: a body is read and parsed before anything else is
+# looked at. Uploads of takes have their own limit.
+MAX_BODY = 16 * 1024
+
+app = FastAPI(title="aSigner API", lifespan=lifespan, max_body_size=MAX_BODY)
 app.add_middleware(
     SessionMiddleware,
     secret_key=settings.session_secret,

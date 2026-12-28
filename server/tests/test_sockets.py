@@ -1,21 +1,28 @@
 """One person cannot crowd out the others."""
+import asyncio
 import json
 import threading
 import time
 
 import pytest
 from sqlalchemy import select
-from starlette.websockets import WebSocketDisconnect
+from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from app.core.config import get_settings
 from app.main import app
 from app.models import Attempt, Translation, User
 from app.recognition.recogniser import get_recogniser
-from app.ws import session
+from app.ws import echo, practice, session, translate
 from tests import test_practice, test_translate
 from tests.test_practice import ORIGIN, recorded_frame, sign_id
 
-SOCKETS = ["/ws/echo", "/ws/practice", "/ws/translate", "/ws/translate-video"]
+HANDLERS = {
+    "/ws/echo": echo.echo,
+    "/ws/practice": practice.practice,
+    "/ws/translate": translate.translate,
+    "/ws/translate-video": translate.translate_video,
+}
+SOCKETS = list(HANDLERS)
 
 
 @pytest.fixture(autouse=True)
@@ -172,3 +179,34 @@ def test_a_socket_whose_account_is_deleted_meanwhile_ends_as_signed_out(
     assert connections_held() == 0
     with db_factory() as db:  # nothing went to the newcomer
         assert db.scalars(select(Attempt)).all() == db.scalars(select(Translation)).all() == []
+
+
+@pytest.mark.parametrize("path", SOCKETS)
+def test_a_flood_of_useless_messages_lets_others_have_their_turn(user, db_factory, path):
+    """uvicorn hands over a message that has already come without going back to the event loop."""
+    flood = 500
+    arriving = iter(
+        [{"type": "websocket.connect"}]
+        + [{"type": "websocket.receive", "bytes": b"x"}] * flood
+        + [{"type": "websocket.disconnect", "code": 1001}]
+    )
+
+    async def next_message():
+        return next(arriving)
+
+    async def send(message):
+        pass
+
+    async def turns_of_others():
+        ws = WebSocket({"type": "websocket", "headers": []}, next_message, send)
+        await ws.accept()
+        args = {} if path == "/ws/echo" else {"sessions": db_factory, "recogniser": test_translate.FakeRecogniser()}
+        flooding = asyncio.create_task(HANDLERS[path](ws, user_id=user.id, **args))
+        turns = 0
+        while not flooding.done():
+            await asyncio.sleep(0)
+            turns += 1
+        await flooding
+        return turns
+
+    assert asyncio.run(turns_of_others()) >= flood

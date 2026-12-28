@@ -19,6 +19,7 @@ import {
   TAKE_PAUSE_MS,
   type TakeSign,
   TARGET_PER_SIGN,
+  TOO_MANY_TAKES,
 } from "@/lib/takes";
 import { CLIP_SECONDS } from "@/lib/tracking/features";
 
@@ -119,6 +120,8 @@ export function useTakes({
         try {
           await keep(take);
         } catch (error) {
+          // This one was refused, and would be again.
+          if (error instanceof RequestError && error.status === TOO_MANY_TAKES) return stop(`The take was not saved. ${problem(error)}`);
           setUnsaved((all) => [...all, take]);
           return stop(`The take was not saved. ${problem(error)}`);
         }

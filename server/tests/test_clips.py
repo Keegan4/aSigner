@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from app.core.config import get_settings
 from app.main import app
 from app.models import User
 from app.recognition.features import FRAME_SIZE, normalise
@@ -101,6 +102,20 @@ def test_deleting_the_account_deletes_its_clips(signed_in, user, db_factory, cli
 def test_idle_clips_are_accepted_without_a_sign_row(signed_in, clips_dir):
     assert post(signed_in, clip_bytes(), label="_idle").status_code == 201
     assert signed_in.get("/api/clips/counts").json() == {"_idle": 1}
+
+
+def test_so_many_clips_of_one_sign_and_no_more(signed_in, clips_dir, monkeypatch):
+    monkeypatch.setattr(get_settings(), "max_clips_per_sign", 2)
+    (clips_dir / "A").mkdir()
+    (clips_dir / "A" / "u999_other.npz").touch()  # somebody else's does not count
+    first = send(signed_in, take="1" * 32).json()["id"]
+    assert send(signed_in, take="2" * 32).status_code == 201
+    assert send(signed_in, take="3" * 32).status_code == 429
+    assert send(signed_in, take="2" * 32).status_code == 201  # kept already, and sent again
+    assert send(signed_in, take="3" * 32, label="B").status_code == 201
+    assert signed_in.get("/api/clips/counts").json() == {"A": 2, "B": 1}
+    assert signed_in.delete(f"/api/clips/A/{first}").status_code == 204
+    assert send(signed_in, take="3" * 32).status_code == 201
 
 
 def test_oversized_body_is_refused_without_reading_it_all(signed_in, clips_dir):

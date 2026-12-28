@@ -40,6 +40,11 @@ def count_clips(clips_dir: Path, signer: str) -> dict[str, int]:
     return {label: n for label, n in counts.items() if n}
 
 
+def count_clips_of(clips_dir: Path, signer: str, label: str) -> int:
+    with _counting:
+        return sum(1 for _ in (clips_dir / label).glob(f"{signer}_*.npz"))
+
+
 def find_clips(clips_dir: Path, signer: str, take: str) -> list[Path]:
     """The signer's clip with this take id, whatever its label: none or one."""
     return list(clips_dir.glob(f"*/{signer}_{take}.npz"))

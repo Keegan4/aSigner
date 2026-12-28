@@ -100,6 +100,20 @@ test("a slow save does not end a take of the same sign begun since", async ({ pa
   await expect(target(page)).toContainText("2 of 25 for this sign");
 });
 
+test("a take of a sign that has as many as can be kept is refused, and does not wait to be saved again", async ({ page, api, consoleErrors }) => {
+  await api.reset({ clips: { D: 200 } });
+  await page.goto("/record");
+  await button(page, /^D 200/).click();
+  await button(page, "Record").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "The take was not saved. You have as many takes of this sign as can be kept.",
+  );
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(target(page)).toContainText("200 of 25 for this sign");
+  expect(consoleErrors.filter((e) => !/429 \(Too Many Requests\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
 test("a take whose deletion was not confirmed can be deleted again, and those before it too", async ({ page, consoleErrors }) => {
   await page.goto("/record");
   for (const n of [1, 2]) {

@@ -326,3 +326,17 @@ def test_so_does_one_while_google_cannot_be_reached(client, monkeypatch):
     monkeypatch.setattr(auth.oauth.google, "authorize_redirect", refuse)
     answer = client.get("/api/auth/login", follow_redirects=False)
     assert answer.headers["location"] == "http://localhost:3000/?sign-in=failed"
+
+
+@pytest.mark.parametrize("path", ["/api/translations", "/api/training/signs"])
+@pytest.mark.parametrize("declared", [True, False])
+def test_no_long_body_is_read_not_even_from_strangers(client, path, declared):
+    """It would be held in memory and parsed before anyone asks who sent it."""
+
+    def chunks():
+        for _ in range(100):
+            yield b" " * 1024
+
+    headers = {"Content-Type": "application/json", **({"Content-Length": str(100 * 1024)} if declared else {})}
+    assert client.post(path, content=chunks(), headers=headers).status_code == 413
+    assert client.post(path, json={}).status_code != 413
