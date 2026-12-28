@@ -7,6 +7,7 @@ from sqlalchemy import Row, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import Attempt, Progress, Sign, Translation, User, now
+from app.services.translations import of_user
 
 # Rows read, and then sent, at a time.
 PAGE = 500
@@ -103,11 +104,9 @@ def _attempts(db: Session, user_id: int, last: Row | None) -> Sequence[Row]:
 def _translations(db: Session, user_id: int, last: Row | None) -> Sequence[Row]:
     query = (
         select(Translation.id, Translation.glosses, Translation.sentence, Translation.created_at)
-        .where(Translation.user_id == user_id)
-        .order_by(Translation.id)
+        .where(of_user(user_id, after=last.id if last else 0))
+        .order_by(Translation.user_id, Translation.id)
     )
-    if last:
-        query = query.where(Translation.id > last.id)
     return db.execute(query.limit(PAGE)).all()
 
 

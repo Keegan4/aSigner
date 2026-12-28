@@ -3,7 +3,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import insert, select
+from sqlalchemy import event, insert, select, text
 
 from app.main import app
 from app.models import Attempt, Progress, Sign, TrainingSample, Translation, User
@@ -137,6 +137,29 @@ def test_a_long_download_is_read_in_pages_and_holds_no_connection(
     assert len(data["attempts"]) == len(data["translations"]) == 3000
     assert max(sizes) < 200 * account.PAGE < len(text)
     assert len([q for q in queries if q.startswith("SELECT")]) == 1 + 2 * (3000 // account.PAGE + 1)
+
+
+def test_a_page_of_translations_does_not_go_through_everybody_s(signed_in, user, other, db_factory):
+    """One of two users with thousands each, and the page wanted is at the far end of the other's."""
+    fill(db_factory, user, 6000)
+    fill(db_factory, other, 6000)
+    asked = []
+    with db_factory() as db:
+        db.execute(text("ANALYZE"))
+        db.commit()
+    event.listen(db_factory.kw["bind"], "before_cursor_execute", lambda *args: asked.append(args[2:4]))
+    newest = signed_in.get("/api/translations?limit=50").json()
+    older = signed_in.get(f"/api/translations?limit=50&before={newest[-1]['id']}").json()
+    assert [t["sentence"] for t in newest + older] == [f"Hello. {i}" for i in range(5999, 5899, -1)]
+    assert signed_in.get(f"/api/translations?limit=50&before={10**12}").json() == newest
+    "".join(account.export(db_factory, other, {}))
+    read = [q for q in asked if "FROM translations" in q[0]]
+    assert len(read) == 3 + 6000 // account.PAGE + 1
+    with db_factory() as db:
+        explain = "EXPLAIN " if db.bind.dialect.name == "postgresql" else "EXPLAIN QUERY PLAN "
+        for statement, values in read:
+            plan = str(db.connection().exec_driver_sql(explain + statement, values).all())
+            assert "ix_translations_user_id_id" in plan and "SCAN" not in plan, plan
 
 
 def test_deleting_removes_rows_and_clips_and_the_cookie(signed_in, user, other, db_factory, clips_dir):
