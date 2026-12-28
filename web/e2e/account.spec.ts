@@ -59,6 +59,37 @@ test("the download asked for comes also when the page is left meanwhile", async 
   await downloading;
 });
 
+test("a refusal that comes after the page was left is not said to whoever comes back", async ({ page, consoleErrors }) => {
+  await page.goto("/account");
+  await expect(button(page, "Download my data")).toBeVisible(); // so it is the page of the first person
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let decided = () => {};
+  const refusal = new Promise<void>((resolve) => (decided = resolve));
+  await page.route("**/api/me", async (route) => {
+    if (!route.request().headers()["x-user-id"]) return route.fallback();
+    const response = await route.fetch(); // while somebody else is signed in
+    decided();
+    await held;
+    await route.fulfill({ response });
+  });
+  await signIn(page, "somebody else");
+  await button(page, "Download my data").click();
+  await refusal;
+  await page.getByRole("link", { name: "Progress", exact: true }).first().click();
+  await expect(page.getByRole("main").getByText("Due for review").first()).toBeVisible();
+  await signIn(page, "developer"); // again, in the other tab
+  const refused = page.waitForResponse((r) => r.status() === 409);
+  answer();
+  await refused;
+  await page.goBack();
+  await expect(button(page, "Download my data")).toBeEnabled();
+  await page.waitForTimeout(300);
+  await expect(alert(page)).toHaveCount(0);
+  expect(consoleErrors.filter((e) => !/409 \(Conflict\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
 test("no stray key or double click deletes the account", async ({ page }) => {
   const asked: string[] = [];
   page.on("request", (r) => void (r.method() === "DELETE" && asked.push(r.url())));

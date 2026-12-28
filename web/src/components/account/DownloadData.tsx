@@ -18,9 +18,13 @@ export function DownloadData({ userId }: { userId: number }) {
   const [replaced, setReplaced] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
-  // Leaving the page only hides it, and by the time it is come back to this may be over.
+  const visit = useRef(0);
+
+  // Leaving the page only hides it, and by the time it is come back to this may be over. It is loaded
+  // afresh then, so what was asked before is not answered on it either.
   useEffect(
     () => () => {
+      visit.current++;
       setReplaced(false);
       setFailed(null);
     },
@@ -29,16 +33,20 @@ export function DownloadData({ userId }: { userId: number }) {
 
   async function download() {
     const here = form.current; // null once the page is left, which is no reason not to save the file
+    const mine = visit.current;
+    const say = (tell: () => void) => mine === visit.current && tell();
     setAsking(true);
     setReplaced(false);
     setFailed(null);
     try {
       // Asked first, because the browser would leave the page for the text of a refusal.
       if (await getJson<Me>("/api/me", { headers: actingAs(userId) })) here?.submit();
-      else setFailed("You are signed out. Sign in again to download your data.");
+      else say(() => setFailed("You are signed out. Sign in again to download your data."));
     } catch (error) {
-      if (error instanceof RequestError && error.status === 409) setReplaced(true);
-      else setFailed(problem(error));
+      say(() => {
+        if (error instanceof RequestError && error.status === 409) setReplaced(true);
+        else setFailed(problem(error));
+      });
     }
     setAsking(false);
   }
