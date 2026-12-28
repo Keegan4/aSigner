@@ -57,6 +57,13 @@ export function ProgressView() {
         <Stat label="Due for review" value={String(due.length)} tone={due.length ? "warning" : "neutral"} />
         <Stat label="Mastered" value={String(mastered)} tone={mastered ? "success" : "neutral"} />
       </StatGrid>
+      {progress.signs.length > 0 && (
+        // As in server/app/services/practice.py.
+        <p className="text-sm text-muted">
+          Each time a sign is recognised it gains a dot of mastery, up to {max}, and its next review moves further off. A
+          miss clears its dots and its streak (recognised in a row), and it is due again at once.
+        </p>
+      )}
 
       {progress.signs.length === 0 && (
         <EmptyState
