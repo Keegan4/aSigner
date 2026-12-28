@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { comeBack, expect, forgive, realPractice, result, test } from "./test";
+import { comeBack, expect, forgive, realPractice, result, show, test } from "./test";
 
 // Somebody who knows the app and comes back to it.
 
@@ -85,4 +85,39 @@ test("an attempt whose result is lost and that is made again moves the review on
   await record(page).click();
   await expect.poll(() => attempts(page)).toBe(3);
   expect((await schedule(page, "A")).mastery).toBe(3);
+});
+
+test("an attempt cut short by leaving the page is not scored", async ({ page, api }) => {
+  await api.reset({ tried: ["A"] });
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/practice");
+  const before = await schedule(page, "A");
+  await show(page, "B"); // on the way to the sign
+  await page.evaluate(() => {
+    // Timed in the page: its second of recording does not wait for the test.
+    new MutationObserver((_, watching) => {
+      if (!document.body.innerText.includes("Recording: keep signing.")) return;
+      watching.disconnect();
+      setTimeout(() => {
+        window.e2ePaused = true;
+        Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, 400);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await record(page).click();
+  const cut = page.getByRole("main").getByRole("alert");
+  await expect(cut.or(result(page))).toBeVisible();
+  await expect(cut).toContainText("That attempt was cut short when you left the page.");
+  expect(await attempts(page)).toBe(0);
+  expect(await schedule(page, "A")).toEqual(before);
+
+  await page.evaluate(() => {
+    window.e2ePaused = false;
+    window.e2eSign = "A";
+    Reflect.deleteProperty(document, "visibilityState");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await record(page).click();
+  await expect(result(page)).toContainText("Recognised");
 });

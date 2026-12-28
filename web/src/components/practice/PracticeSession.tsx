@@ -149,6 +149,16 @@ export function PracticeSession({
     setTagged(({ tag, phase }) => ({ tag, phase: dropped(phase, error) }));
   }, [setRun]);
 
+  // The camera stops with the page, and what is left of the attempt would be scored as if it were the whole sign.
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === "hidden" && recording.current)
+        abandon("That attempt was cut short when you left the page. Try it again.");
+    };
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [abandon]);
+
   /** Counts down, then asks the server to start. */
   const begin = useCallback(() => {
     setUnavailable(null);
