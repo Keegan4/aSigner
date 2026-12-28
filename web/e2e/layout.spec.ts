@@ -176,6 +176,16 @@ function cutOff(): string[] {
   return found;
 }
 
+test("the home page fits a small phone with text at twice its size", async ({ page, api }) => {
+  await api.reset({ tried: ["A", "B"] });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/");
+  await expect(page.getByRole("main").getByText(/2 signs come back/)).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Past translations" })).toBeVisible();
+  await page.addStyleTag({ content: "html { font-size: 32px }" });
+  expect(await page.evaluate(cutOff)).toEqual([]);
+});
+
 for (const [where, viewport, fontSize] of [
   ["on a phone with text at twice its size", { width: 390, height: 844 }, 32],
   ["on a laptop with text at twice its size", { width: 1280, height: 720 }, 32],

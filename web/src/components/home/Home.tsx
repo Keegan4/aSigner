@@ -175,7 +175,7 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
             const Icon = tool.icon;
             return (
               <li key={tool.href} className="flex">
-                <Card interactive padding="sm" className="flex w-full items-start gap-3 sm:p-4">
+                <Card interactive padding="sm" className="flex w-full flex-col items-start gap-3 @min-[10rem]:flex-row sm:p-4">
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent-fg">
                     <Icon size={20} />
                   </span>
