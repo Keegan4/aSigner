@@ -24,10 +24,9 @@ Working and tested (server and training tests, web unit tests (`npm test`, Vites
 - Auth, session cookie, lessons API, translation history API, delete-my-data, authenticated `/ws/echo`.
 - Account page (`/account`): `GET /api/me/stored` counts, `/api/me/export` streams one JSON file a page of rows at a time with no connection held in between (`server/app/services/account.py`; a new table with a `user_id` must be added there), `DELETE /api/me` may be repeated after a lost answer. Other sites cannot delete an account: the cookie is SameSite=Lax, and there is no CORS, so do not add any for these routes.
 - Schema and Alembic migrations (applied to Postgres 16; `alembic check` reports no drift); seed with the Alphabet lesson.
-- Home page and `/check` camera page.
 - Frame layout (`web/src/lib/tracking/features.ts` and `server/app/recognition/features.py`, which must match) and normaliser.
 - Practice scoring (T3): `/ws/practice`, spaced repetition, `GET /api/progress`. Scoring runs against the `Recogniser` interface in `server/app/recognition/recogniser.py`; the installed model is `server/models/signs.onnx`, and without one the live socket answers `no_model`.
-- Lesson, practice, quiz and progress screens (T4). Driven in headless Chromium with a fake camera and a fake model: an attempt was scored, stored and shown on the progress page.
+- Home, `/check`, lesson, practice, quiz and progress screens (T4). The browser tests go through them with a fake camera and a fake model.
 - Review: `/review` goes through every due sign in one session. The queue is fixed when it loads, because a missed sign stays due. Coming back to one under way only takes out signs to come that were passed elsewhere since (`withoutReviewed` in `web/src/lib/review.ts`); the next few signs of a lesson do the same. Practice also has keyboard shortcuts and a "Keep going" switch that starts the next attempt by itself. A switch in the footer turns the single-letter and number keys off (WCAG 2.1.4).
 - Guided lessons: "Start"/"Continue" on the home page and a lesson opens `/lessons/<slug>/learn`, about five signs at a time (`web/src/lib/guided.ts` chooses, `SignSession.tsx` is shared with the review). The lessons API says with `can_score` which signs the installed model has learnt; the path and the quiz leave the others out.
 - A practised sign that the installed model cannot score, as after a retraining on fewer signs, is never `due` (`GET /api/progress`), so no page counts or offers it. Its mastery and review date are kept, and it is due again once a model knows it. Progress says how many there are.
@@ -122,7 +121,7 @@ Never verified:
 | `web/src/app/` | Routes only; each page renders one component |
 | `web/src/components/<feature>/` | `camera` (tracker, check page, the camera frame with its overlays and the parts shared by the two take recorders), `home`, `lessons` (lesson, quiz), `practice`, `review`, `progress`, `record`, `train` (training page), `translate` (live, video and history), `styleguide` (the `/styleguide` page), `ui` (page frame, header, footer and the shared components: buttons, cards, callouts, form fields, icons and the rest) |
 | `web/src/lib/` | `api.ts` (types), `request.ts` (every request goes through it), `practice.ts` (practice socket and its mock), `reconnect.ts` (the socket both screens use), `tracking/` (frame packing, MediaPipe setup) |
-| `web/src/hooks/` | Shared hooks: `useLesson`, `useShortcuts`, `useStoredFlag` (a switch remembered in localStorage), and `useSession` (who is signed in, read once for the header and home page) |
+| `web/src/hooks/` | Shared hooks, among them `useLoad` (what a page shows), `useSession` (who is signed in), `useTakes` (the two recorders), `useOwnList`, `useShortcuts` and `useStoredFlag` (a switch remembered in localStorage) |
 
 ### Where new code goes
 
@@ -151,7 +150,7 @@ Never verified:
 - **A page that is left has no params.** It is only hidden, and rendered once more with `useParams()` empty. Do not drop state then because it no longer fits the param (`SpellView.tsx`).
 - **`/lessons/%E0%A4%A` answers 500.** Next 16.4 does that itself for a malformed address under any dynamic route, also in an empty app.
 - **Dynamic routes need Suspense.** `cacheComponents` is on, so a page that reads `useParams`/`useSearchParams` must sit inside `<Suspense>` or the build fails.
-- **Limits are per process.** `MAX_SOCKETS_PER_USER`, `INFERENCE_THREADS`, the database pool and the one sentence a user gets written at a time (`services/sentence.py`) are counted by each server process on its own, so two processes allow twice as much. `MAX_CLIPS_PER_SIGN` (200) counts files, so it holds for all of them. docs/capacity.md has what one user can do to the others.
+- **Limits are per process.** Sockets and sentences of a user, inference threads and database connections are counted by each server process on its own, so two processes allow twice as much; the table at the end of docs/capacity.md lists them. Keep nothing in a process that another request must see: that one may go to another process. `MAX_CLIPS_PER_SIGN` (200) counts files, so it holds for all of them, but for a few more when many are sent at the same moment.
 - **Hand model and private windows.** Chromium keeps no file above about 6 MB in the memory cache of a private window (or a Playwright context), so the 7.6 MB hand model is fetched again on every visit there. A normal profile keeps it; this is not a bug. Fetching it ahead makes that twice.
 - **MediaPipe reports to Google.** `@mediapipe/tasks-vision` 1.2.2 sends usage figures (which tracker, the platform, how long frames take, how many were dropped) to `odml.pa.googleapis.com` about once a minute and when it closes. By its README's privacy notice no images or video are in it, and that the app's users must be asked where the law says so. The app neither says this nor stops it: a decision for the owner.
 - **Caching of the hand tracker.** Do not give `/mediapipe/wasm` a `max-age`: its names have no version, and a runtime from before an upgrade does not fit the new page's code. Browsers ask each time and get a 304 while the package's version (the `ETag` in `next.config.ts`) is the same. Google's models are kept for an hour before the same question.
@@ -184,20 +183,16 @@ Its limits: 16 of the 24 basic words are not learnt. The other 8 (BAD, FRIEND, G
 Still needed: about 25 clips each of the 16 other words, more "No sign" clips, and a second signer for all the words, so that their accuracy is measured on someone the model has not seen.
 
 ### T3. Practice scoring and progress (server): done
-A `/ws/practice` endpoint: client names the target sign, server buffers frames, runs the model, returns score, pass/fail and the closest confusion, then writes `attempts` and updates `progress` (spaced repetition: review date moves out on success, resets on failure).
-Can start now against a stub model interface. Done when: tests replay recorded frames and assert the stored attempt and progress.
+The client names the target sign, the server buffers frames, runs the model, answers with score, pass/fail and the closest confusion, then writes `attempts` and updates `progress` (the review date moves out on success, resets on failure).
 
 ### T4. Lesson and practice UI (web): done, apart from what needs demo media
-Lesson page (sign list, demo slot, description, Sign Bank link), practice screen using `CameraTracker`, quiz in both directions, progress dashboard.
-Can start now against the existing lessons API and a mocked practice socket.
+The demo slot, the descriptions and the "Name the sign" quiz wait for demo clips and reviewed text (T7).
 
 ### T5. Translator mode: built, untested with a real model
-Sign segmentation (idle and transition detection, confidence threshold), gloss buffer, Ollama client with fallback, saving to `translations`, a history page with delete, browser speech output.
-Done in code: Ollama client with fallback, storage, history page with delete, speech output, segmentation (`server/app/services/segmentation.py`), `/ws/translate` and the `/translate` screen. Segmentation shows the model the last second of frames every 0.2 s (`WINDOW_SECONDS` in `recognition/features.py`; takes on `/record` and `/train`, practice attempts and training windows are all that long); its constants were chosen without a trained model and need tuning against real signing once one exists.
+Segmentation (`server/app/services/segmentation.py`) shows the model the last second of frames every 0.2 s; its constants were chosen before there was a trained model and need tuning against real signing.
 
 ### T6. Infrastructure: done, apart from the `ollama` service, which has not been started
-Run `docker compose up --build` and fix what breaks, run the migration on Postgres, add GitHub Actions for pytest, type-check and lint.
-Can start now.
+See Docker under "Current state".
 
 ### T8. Training page on a VM: built, not yet deployed
 `/train` (`web/src/components/train/Trainer.tsx`) and `/api/training` (`server/app/routes/training.py`, `server/app/services/training.py`). Takes go into Postgres (`training_samples`: raw frames as bytea, label, frame count, fps, anonymous contributor hash, time); signs added on the page go into `training_signs`. No Google sign-in: a shared `TRAINING_ACCESS_CODE`, required unless `FRONTEND_URL` is localhost. `ml/pull_samples.py` syncs the takes into clip files that `train.py` reads. `deploy/training-vm/` runs Postgres, server, web and Caddy (HTTPS, needed for the camera) on a Linux VM. Optional Cloudflare tunnel profiles (`tunnel` with the owner's free account and a fixed hostname, `quick-tunnel` with none) let people outside the network reach it without opening router ports.
