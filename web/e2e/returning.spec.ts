@@ -126,6 +126,35 @@ test("the review moves once as well when the sign is made again only after anoth
   expect(await schedule(page, "A")).toEqual(once);
 });
 
+test("a sign skipped while its attempt is checked and then made again moves its review once", async ({ page, api }) => {
+  await api.reset({ due: ["A", "B"] });
+  await realPractice(page);
+  let deliver = () => {};
+  const held = new Promise<void>((resolve) => (deliver = resolve));
+  await page.routeWebSocket(/\/ws\/practice/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage(async (message) => {
+      if (String(message).includes('"type":"result"')) await held; // stored, but not told yet
+      ws.send(message);
+    });
+  });
+  await page.goto("/review");
+  await record(page).click();
+  await expect(page.getByRole("main").getByRole("status").filter({ hasText: "Checking…" }).first()).toBeVisible();
+  await expect.poll(() => attempts(page)).toBe(1);
+  await page.getByRole("button", { name: "Skip" }).click();
+  await expect(page.getByText("Sign 2 of 2")).toBeVisible();
+  deliver();
+  const once = await schedule(page, "A");
+  expect(once.mastery).toBe(2);
+  await page.getByRole("button", { name: "Skip" }).click();
+  await page.getByRole("button", { name: "Go over these 2 again" }).click();
+  await record(page).click();
+  await expect(result(page)).toContainText("Recognised");
+  expect(await attempts(page)).toBe(2);
+  expect(await schedule(page, "A")).toEqual(once);
+});
+
 for (const [when, sign] of [["while it is recorded", "Recording: keep signing."], ["in its countdown", "Get the sign ready"]])
 test(`an attempt cut short by leaving the page ${when} is not scored`, async ({ page, api }) => {
   await api.reset({ tried: ["A"] });
