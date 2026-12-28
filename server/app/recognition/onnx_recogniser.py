@@ -7,6 +7,7 @@ so a retrained model replaces the old one in one atomic rename.
 """
 import json
 import logging
+import threading
 from functools import lru_cache
 from pathlib import Path
 
@@ -78,6 +79,11 @@ def _load(path: str, version: tuple[int, ...]) -> OnnxRecogniser | None:
         return None
 
 
+# lru_cache lets everybody who asks before the first is done load the file too: after a start or with
+# a new file that was up to 40 copies at once, and 300 MB that the process then kept.
+_loading = threading.Lock()
+
+
 def load_recogniser(model_path: str) -> OnnxRecogniser | None:
     """The model at `model_path`, or None if there is no usable model.
 
@@ -93,4 +99,5 @@ def load_recogniser(model_path: str) -> OnnxRecogniser | None:
     stat = path.stat()
     # The change time as well: it moves when only the permissions are put right,
     # and when a file is replaced by one with the same modification time.
-    return _load(str(path), (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size))
+    with _loading:
+        return _load(str(path), (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size))
