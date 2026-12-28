@@ -42,7 +42,13 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
     (next !== null && scored.has(next.lesson.slug)) ||
       Boolean(me && progress?.signs.some((s) => s.due && scored.has(s.category))),
   );
-  const tools = NAV_ITEMS.filter((item) => item.href !== "/" && (!item.signedIn || me));
+  // What only the signed in have comes last, because it comes later: nothing that is there moves.
+  const tools = [
+    ...NAV_ITEMS.filter((item) => item.href !== "/" && !item.signedIn),
+    ...NAV_ITEMS.filter((item) => item.signedIn && me),
+  ];
+  // Two buttons say less on a phone, so that the second fits beside the first and pushes nothing down.
+  const detail = due > 0 ? "max-sm:sr-only" : undefined;
 
   return (
     <Shell
@@ -57,15 +63,19 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
               href={`/lessons/${encodeURIComponent(next.lesson.slug)}/learn`}
               variant="primary"
               size="lg"
+              className="max-sm:px-4"
               iconAfter={<IconArrowRight size={18} />}
             >
-              {next.begun ? "Continue" : "Start"} {next.lesson.title}
+              <span>
+                {next.begun ? "Continue" : "Start"} <span className={detail}>{next.lesson.title}</span>
+              </span>
             </ButtonLink>
           ) : first && !progress ? (
             <ButtonLink
               href={`/lessons/${encodeURIComponent(first.slug)}`}
               variant="primary"
               size="lg"
+              className="max-sm:px-4"
               iconAfter={<IconArrowRight size={18} />}
             >
               Start with {first.title}
@@ -75,9 +85,12 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
               href="#lessons"
               variant={due > 0 ? "secondary" : "primary"}
               size="lg"
+              className="max-sm:px-4"
               iconAfter={<IconArrowRight size={18} />}
             >
-              Browse lessons
+              <span>
+                Browse <span className={detail}>lessons</span>
+              </span>
             </ButtonLink>
           )}
           {due > 0 && (
@@ -85,9 +98,12 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
               href="/review"
               variant={next ? "secondary" : "primary"}
               size="lg"
-              icon={<IconClock size={20} />}
+              className="max-sm:px-4"
+              icon={<IconClock size={20} className="max-sm:hidden" />}
             >
-              {due} {due === 1 ? "sign" : "signs"} due for review
+              <span>
+                {due} {due === 1 ? "sign" : "signs"} due <span className={detail}>for review</span>
+              </span>
             </ButtonLink>
           )}
         </>
@@ -112,10 +128,11 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
           <ul aria-hidden className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[0, 1].map((i) => (
               <li key={i}>
-                <Card className="flex flex-col gap-3">
-                  <Skeleton className="h-6 w-1/2" />
-                  <Skeleton className="h-4 w-full" />
-                  <Skeleton className="h-4 w-3/4" />
+                {/* As high as a lesson's. */}
+                <Card className="flex flex-col gap-4">
+                  <Skeleton className="h-7 w-1/2" />
+                  <Skeleton className="h-5 w-full" />
+                  <Skeleton className="h-5 w-1/3" />
                 </Card>
               </li>
             ))}
@@ -182,16 +199,14 @@ function LessonCard({ lesson, progress }: { lesson: LessonSummary; progress: Pro
         <Badge className="shrink-0 tabular-nums">{lesson.sign_count} signs</Badge>
       </div>
       <p className="text-sm text-muted">{lesson.summary}</p>
-      <div className="mt-auto flex flex-col gap-2">
-        {progress && (
+      {/* One line with progress or without, which comes later. */}
+      <div className="mt-auto flex min-h-5 flex-wrap items-center gap-x-2 text-xs text-muted">
+        {progress ? (
           <>
-            <div className="flex items-baseline justify-between gap-2 text-xs text-muted">
-              <span>
-                <span className="font-semibold text-foreground tabular-nums">{mine.length}</span> of{" "}
-                {lesson.sign_count} practised
-              </span>
-              {mastered > 0 && <span className="tabular-nums">{mastered} mastered</span>}
-            </div>
+            <span>
+              <span className="font-semibold text-foreground tabular-nums">{mine.length}</span> of{" "}
+              {lesson.sign_count} practised
+            </span>
             <Meter
               kind="progress"
               size="sm"
@@ -200,12 +215,16 @@ function LessonCard({ lesson, progress }: { lesson: LessonSummary; progress: Pro
               max={Math.max(1, lesson.sign_count)}
               label={`${lesson.title}: signs practised`}
               valueText={`${mine.length} of ${lesson.sign_count}`}
+              className="w-auto min-w-6 flex-1"
             />
+            {mastered > 0 && <span className="tabular-nums">{mastered} mastered</span>}
+            <IconArrowRight size={16} className="text-accent-fg" />
           </>
+        ) : (
+          <span aria-hidden className="inline-flex items-center gap-1 text-sm font-medium text-accent-fg">
+            Open lesson <IconArrowRight size={16} />
+          </span>
         )}
-        <span aria-hidden className="inline-flex items-center gap-1 text-sm font-medium text-accent-fg">
-          Open lesson <IconArrowRight size={16} />
-        </span>
       </div>
     </Card>
   );

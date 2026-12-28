@@ -37,7 +37,7 @@ export function Shell({
   title: string;
   /** A sentence under the title. */
   description?: ReactNode;
-  /** Buttons beside the title (under it on small screens). */
+  /** Buttons beside the title (under it on small screens and on the home page). */
   actions?: ReactNode;
   /** A short label above the title. */
   eyebrow?: ReactNode;
@@ -69,7 +69,8 @@ export function Shell({
             {backLabel}
           </Link>
         )}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        {/* The home page's buttons depend on who is signed in, which is known late: beside the title they would make it wrap. */}
+        <div className={cn("flex flex-col gap-4", !hero && "sm:flex-row sm:items-end sm:justify-between")}>
           <div className="flex min-w-0 flex-col gap-2">
             {eyebrow && <p className="text-sm font-medium text-accent-fg">{eyebrow}</p>}
             <h1

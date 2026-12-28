@@ -1,5 +1,6 @@
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
+import type { Seed } from "./server";
 import { expect, forgive, realPractice, result, show, test } from "./test";
 
 declare global {
@@ -90,8 +91,8 @@ test("a page that is come back to begins at its top, not at the outcome that was
   await whole(result(page));
 });
 
-test("nothing jumps when what a page loads arrives", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+/** Has the API answer late, and adds up how much each page opened after this moves. */
+async function measureShift(page: Page) {
   await page.route("**/api/**", async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 700)); // long enough to be painted without it
     await route.fallback();
@@ -102,6 +103,11 @@ test("nothing jumps when what a page loads arrives", async ({ page }) => {
       for (const entry of list.getEntries()) window.e2eShift += (entry as unknown as { value: number }).value;
     }).observe({ type: "layout-shift", buffered: true });
   });
+}
+
+test("nothing jumps when what a page loads arrives", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await measureShift(page);
   for (const [path, heading] of [
     ["/lessons/alphabet", "Fingerspelling A-Z"],
     ["/lessons/alphabet/practice", "Practise: A"],
@@ -116,6 +122,25 @@ test("nothing jumps when what a page loads arrives", async ({ page }) => {
     expect(await page.evaluate(() => window.e2eShift), path).toBeLessThan(0.05);
   }
 });
+
+for (const [who, seed, last] of [
+  ["who has done nothing yet", {}, "Start Fingerspelling A-Z"],
+  ["with progress", { tried: ["A", "B"] }, "Continue Fingerspelling A-Z"],
+  ["with signs due", { due: ["A", "B", "C"], tried: ["D"] }, "3 signs due for review"],
+] as const) {
+  test(`the home page does not jump for somebody ${who}`, async ({ page, api }) => {
+    await api.reset({ ...seed } as Seed);
+    await measureShift(page);
+    for (const [width, height] of [[320, 568], [390, 844], [768, 1024], [1280, 720], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await page.goto("/");
+      await expect(page.getByRole("main").getByRole("link", { name: last })).toBeVisible();
+      await expect(page.getByRole("main").getByRole("link", { name: "Record training clips" })).toBeVisible();
+      await page.waitForTimeout(100);
+      expect.soft(await page.evaluate(() => window.e2eShift), `${width} wide`).toBeLessThan(0.02);
+    }
+  });
+}
 
 /** Text that is off the screen or sticks out of the box it is in, and what makes the page scroll sideways. */
 function cutOff(): string[] {
