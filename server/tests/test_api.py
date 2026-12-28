@@ -1,3 +1,4 @@
+import httpx
 import pytest
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
@@ -8,6 +9,7 @@ from app.core.db import Base, get_session_factory, make_engine
 from app.main import app
 from app.models import Attempt, Lesson, Progress, Sign, Translation, User, now
 from app.recognition.recogniser import UnusableModel, get_recogniser
+from app.routes import auth
 from app.routes.auth import upsert_user
 from app.seed import load_seed
 
@@ -305,3 +307,22 @@ def test_the_cookie_of_a_deleted_account_never_matches_a_later_one(signed_in, us
     signed_in.cookies.set("session", old)
     assert signed_in.get("/api/me").status_code == 401
     assert later.id != user.id
+
+
+@pytest.mark.parametrize("query", ["error=access_denied", "code=abc&state=stale"])
+def test_a_sign_in_that_fails_leads_back_into_the_app(client, query):
+    # Cancelled at Google, or begun in a visit whose cookie has gone.
+    answer = client.get(f"/api/auth/callback?{query}", follow_redirects=False)
+    assert answer.status_code == 307
+    assert answer.headers["location"] == "http://localhost:3000/?sign-in=failed"
+    assert client.get("/api/me").status_code == 401
+
+
+def test_so_does_one_while_google_cannot_be_reached(client, monkeypatch):
+    def refuse(*_, **__):
+        raise httpx.ConnectError("no route")
+
+    monkeypatch.setattr(get_settings(), "google_client_id", "id")
+    monkeypatch.setattr(auth.oauth.google, "authorize_redirect", refuse)
+    answer = client.get("/api/auth/login", follow_redirects=False)
+    assert answer.headers["location"] == "http://localhost:3000/?sign-in=failed"
