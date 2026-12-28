@@ -10,6 +10,9 @@ export type Loaded<T> =
   | { status: "error"; message: string }
   | { status: "ready"; data: T };
 
+/** Longer than from one take to the next (hooks/useTakes.ts), so that a run of them counts as one change. */
+const SETTLED_MS = 10_000;
+
 /** What failed on the page shown. Whatever made one request fail has usually failed the others too. */
 const failed = new Set<() => void>();
 /** Only for a page that loads some other way, so that its "Try again" is one for the header as well. */
@@ -21,7 +24,8 @@ export const retryAll = () => [...failed].forEach((again) => again());
  * back online does so by itself. `keep` may say that data already there is to
  * stay as it is when the page is shown again. An answer on its way while
  * `setData` changes what is there is not used, since it may be from before the
- * change, and asked for once more.
+ * change, and asked for once more. If that is overtaken as well, it is asked
+ * for again only when nothing has changed for a while.
  *
  * `load` must end by itself, as `request` does.
  */
@@ -33,6 +37,8 @@ export function useLoad<T>(
   const [attempt, setAttempt] = useState(0);
   const latest = useRef({ load, keep, state });
   const changes = useRef(0);
+  /** Answers in a row that a change overtook. */
+  const overtaken = useRef(0);
   useEffect(() => {
     latest.current = { load, keep, state };
   });
@@ -43,6 +49,7 @@ export function useLoad<T>(
     let left = false;
     let wrong = false;
     let cameBack = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const before = changes.current;
     // Listens from the start: the connection may be back before a request it broke is known to have failed.
     const online = () => {
@@ -52,6 +59,13 @@ export function useLoad<T>(
     const again = () => {
       setState({ status: "loading" });
       setAttempt((n) => n + 1);
+    };
+    const onceSettled = () => {
+      const seen = changes.current;
+      timer = setTimeout(() => {
+        if (changes.current === seen) setAttempt((n) => n + 1);
+        else onceSettled();
+      }, SETTLED_MS);
     };
     window.addEventListener("online", online);
     load()
@@ -63,11 +77,18 @@ export function useLoad<T>(
         if (left) return;
         wrong = next.status === "error";
         if (wrong && cameBack) again();
-        else if (!wrong && changes.current !== before) setAttempt((n) => n + 1);
-        else setState(next);
+        else if (!wrong && changes.current !== before) {
+          overtaken.current++;
+          if (overtaken.current === 1) setAttempt((n) => n + 1);
+          else onceSettled();
+        } else {
+          overtaken.current = 0;
+          setState(next);
+        }
       });
     return () => {
       left = true;
+      clearTimeout(timer);
       window.removeEventListener("online", online);
     };
   }, [key, attempt]);
