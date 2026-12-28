@@ -43,6 +43,22 @@ test("the account page says what is stored and gives a copy of it", async ({ pag
   await expect(page).toHaveURL(/\/account$/);
 });
 
+test("the download asked for comes also when the page is left meanwhile", async ({ page }) => {
+  await page.goto("/account");
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/me", async (route) => {
+    if (route.request().headers()["x-user-id"]) await held; // not the header's own question
+    await route.continue();
+  });
+  await button(page, "Download my data").click();
+  await page.getByRole("link", { name: "Progress", exact: true }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Your progress" })).toBeVisible();
+  const downloading = page.waitForEvent("download");
+  answer();
+  await downloading;
+});
+
 test("no stray key or double click deletes the account", async ({ page }) => {
   const asked: string[] = [];
   page.on("request", (r) => void (r.method() === "DELETE" && asked.push(r.url())));

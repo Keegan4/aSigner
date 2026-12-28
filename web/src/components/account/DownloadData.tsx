@@ -20,11 +20,12 @@ export function DownloadData({ userId }: { userId: number }) {
   useEffect(() => () => setFailed(null), []);
 
   async function download() {
+    const here = form.current; // null once the page is left, which is no reason not to save the file
     setAsking(true);
     setFailed(null);
     try {
       // Asked first, because the browser would leave the page for the text of a refusal.
-      if (await getJson<Me>("/api/me", { headers: actingAs(userId) })) form.current?.submit();
+      if (await getJson<Me>("/api/me", { headers: actingAs(userId) })) here?.submit();
       else setFailed("You are signed out. Sign in again to download your data.");
     } catch (error) {
       setFailed(problem(error));
