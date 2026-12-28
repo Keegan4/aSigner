@@ -45,7 +45,7 @@ export function DeleteAccount({ userId }: { userId: number }) {
     wasAsking.current = asking;
   }, [asking]);
 
-  // The button that was pressed was disabled meanwhile, which takes the focus from it.
+  // The field, if that was where Enter was pressed, was disabled meanwhile, which takes the focus from it.
   useEffect(() => {
     if (failed) confirm.current?.focus();
   }, [failed]);
