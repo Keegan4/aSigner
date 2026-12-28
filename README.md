@@ -33,7 +33,9 @@ Video never leaves the browser. Only landmark coordinates are sent. Progress and
 
 ## Run locally
 
-Server (uses a local SQLite file unless `DATABASE_URL` is set):
+The commands are for Windows. On Linux and macOS it is `.venv/bin/python` instead of `.venv/Scripts/python`, here and below.
+
+Server (uses a local SQLite file, `server/asigner.db`, unless `DATABASE_URL` is set):
 
 ```bash
 cd server
@@ -70,7 +72,75 @@ npm run e2e
 
 ### Docker
 
-`docker compose up --build` starts Postgres, Ollama, the server and the web app. The `ollama` service has not been run yet.
+Copy `.env.example` to `.env` first; Compose does not start without it. `docker compose up --build` starts Postgres, Ollama, the server and the web app. The `ollama` service has not been run yet.
+
+### Back up
+
+Everything that is not in the repository is in four places:
+
+| What | Where |
+|---|---|
+| Accounts, progress, attempts, translations, takes from `/train` | The database |
+| Clips from `/record` | `server/data/clips/` |
+| A model you trained | `server/models/signs.onnx` |
+| Google client, session secret, access code | `.env` |
+
+The database, while it runs:
+
+```bash
+docker compose exec postgres pg_dump -U asigner -f /tmp/backup.sql asigner
+docker compose cp postgres:/tmp/backup.sql backup.sql
+```
+
+Without Docker, stop the server and copy `server/asigner.db`. Copy the clips at the same time as the database: a clip names its signer only by the number of the account (`u1_...`).
+
+### Update
+
+Back up, and write down what `docker compose exec server alembic current` prints: going back needs it. Then:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+The server migrates the database when it starts, and the web app waits for it. Pages open meanwhile work with the new server and get the new version when they are reloaded. A model you trained shows up in git as a change; if `git pull` refuses because of it, move it away, run `git checkout -- server/models/signs.onnx`, pull, and move it back. Without Docker, stop the server, run the `pip install`, `alembic upgrade head` and `app.seed` lines above and start it again, then the same for the web app with `npm install`.
+
+### Go back to an older version
+
+An older version does not start on a database that a newer one has migrated ("Can't locate revision identified by ..."). So undo the migrations first, **while the newer code is still checked out**, down to the revision you wrote down (`a3bd5d901aad` is the one of the versions before 27 December 2026):
+
+```bash
+docker compose stop web server
+docker compose run --rm server alembic downgrade a3bd5d901aad
+git checkout <the older version>
+docker compose up -d --build
+```
+
+Nothing of the users' is lost. Go back with both the server and the web app.
+
+### Restore, also on a new machine
+
+Clone the repository, put `.env`, the clips and the model back, and load the database **before the server starts for the first time**:
+
+```bash
+docker compose up -d --wait postgres
+docker compose cp backup.sql postgres:/tmp/backup.sql
+docker compose exec postgres psql -U asigner -v ON_ERROR_STOP=1 --single-transaction -f /tmp/backup.sql asigner
+docker compose up -d --build
+```
+
+The server then migrates a backup from an older version by itself. If `psql` says that something already exists, the database is not empty, and nothing was loaded. To replace what is there:
+
+```bash
+docker compose stop web server
+docker compose exec postgres dropdb -U asigner asigner
+docker compose exec postgres createdb -U asigner asigner
+```
+
+- Set a new `SESSION_SECRET` whenever you restore, also on the same machine. The numbers of accounts made after the backup are given out again, and with the old secret a browser still signed in to one of them would be in somebody else's account. Everybody signs in again and finds what they had.
+- For the same reason, do not keep clips that are newer than the backup.
+- On a new machine with another address, change `FRONTEND_URL` and the redirect URI at Google as well.
+- With a new, empty Postgres database the clips in the repository belong to whoever signs in first (`u1`), who can also delete them. Sign in first yourself.
 
 ## Training the sign model
 
@@ -91,7 +161,22 @@ To train on takes from the training page as well, pull them first (see [deploy/t
 
 ![Training, evaluation and serving pipeline](docs/figures/fig2_training.png)
 
-This writes `server/models/signs.onnx` (one file, with the labels and pass score inside it), which the server loads without a restart, plus accuracy and a confusion matrix under `ml/runs/`. With clips from one person only, the reported accuracy is optimistic; record a second person to get an honest number.
+This writes `server/models/signs.onnx` (one file, with the labels and pass score inside it), which the server loads without a restart, plus accuracy and a confusion matrix under `ml/runs/`. With clips from one person only, the reported accuracy is optimistic; record a second person to get an honest number. With more than one, whoever has the fewest clips is held out whole to test on. So the accuracy covers only the signs they recorded, and a sign that nobody else recorded is not learnt. `--test-signer u2` holds out somebody else; the id is the start of the clips' file names, and one that no clip has holds out nobody.
+
+**It replaces the installed model, even with a worse one.** The new model knows only the signs in the folders it was given. The installed one has its letters from [many signers](#letters-from-many-signers-optional), whose clips are not in the repository, so training on your own clips alone makes letters much weaker. To look first, write it elsewhere and install it when its report is good:
+
+```bash
+.venv/Scripts/python train.py --out ../server/models/new.onnx
+cd ../server/models
+cp signs.onnx old.onnx
+mv new.onnx signs.onnx
+```
+
+- Move or rename the file into place. While a copy is under way there is only half a model.
+- `/api/ready` then says `"model": true`. If it says `false`, the file cannot be used, and nothing is scored or translated until it is replaced: the server does not fall back to the old model. Its log says why, after "Ignoring the sign model".
+- Practice, reviews and translations that are open go on with the old model until the page is reloaded.
+- Progress on signs that the new model does not know is kept.
+- To go back, rename `old.onnx` to `signs.onnx`, or get the one in the repository with `git checkout -- server/models/signs.onnx`.
 
 The model is only ever shown one second of signing: a take on `/record` or `/train` and a practice attempt last one second, and the translator shows it the last second of the stream. Training matches. Each epoch, every clip gives one one-second window from anywhere in it (clips recorded as two-second takes are cut down; the window's length in frames follows the rate the clip was tracked at), and three in ten of those windows run across the join between two clips and take the label of whichever sign fills at least 60% of them, or no-sign when neither does. The length is `WINDOW_SECONDS` in `server/app/recognition/features.py`, which the translator and training import; `CLIP_SECONDS` in `web/src/lib/tracking/features.ts` is the copy the recorder, the training page and practice all use, and must match it. The report gives two figures: `top1` on the middle second of each held-out clip, as practice would send it, and `window_top1` on every one-second window of them, half a second apart, as the translator would.
 

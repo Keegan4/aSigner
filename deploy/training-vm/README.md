@@ -150,8 +150,9 @@ SELECT id, label, frame_count, fps, contributor, frames FROM training_samples;
 
 ## Looking after it
 
-- Update after new code is merged: `git pull && docker compose up -d --build` (add `--profile tunnel` if you use it).
-- Back up: `docker compose exec postgres pg_dump -U asigner asigner > backup.sql`
+- Update after new code is merged: back up, then `git pull && docker compose up -d --build` (add `--profile tunnel` if you use it).
+- Back up: `docker compose exec postgres pg_dump -U asigner asigner > backup.sql`, and keep a copy of `.env`.
+- Restore, or go back to an older version: as in the [main README](../../README.md#go-back-to-an-older-version), with the commands run in this folder. An older version does not start before the newer migrations are undone.
 - Delete a bad take: `docker compose exec postgres psql -U asigner -c "DELETE FROM training_samples WHERE id = 123"`
 - Remove a sign someone added by mistake: on the page, while it has no takes, or with `DELETE FROM training_signs WHERE label = 'TYPO'` (and its takes, if any, from `training_samples`).
 - Change the access code: edit `.env`, then `docker compose up -d`.
