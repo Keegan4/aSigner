@@ -94,7 +94,7 @@ export function PracticeSession({
   moveOn = false,
   extra,
 }: {
-  sign: Pick<Sign, "id" | "gloss" | "demo_path">;
+  sign: Pick<Sign, "id" | "gloss" | "demo_path" | "can_score">;
   /** Told of each attempt as its countdown begins. */
   onBegin?: () => void;
   onResult?: (result: PracticeResult) => void;
@@ -449,7 +449,8 @@ export function PracticeSession({
                   {running ? "Stop" : phase.name === "result" ? "Try again" : "Record"}
                   <KeyHint onAccent={recordIsMain}>Space</KeyHint>
                 </Button>
-                <div className="flex min-h-10 flex-col justify-center gap-1">
+                {/* Out of the way on a phone once there is nothing to say, but there for screen readers to hear the next. */}
+                <div className={cn("flex min-h-10 flex-col justify-center gap-1", phase.name === "result" && !prompt && status === "open" && cameraRuns && "max-sm:sr-only")}>
                   <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm font-medium text-foreground">
                     {status !== "open" && <span aria-hidden className="spinner size-4" />}
                     {status === "connecting" ? "Connecting…" : status === "reconnecting" ? "Connection lost. Reconnecting…" : prompt}
@@ -471,19 +472,17 @@ export function PracticeSession({
                   description="After each result, the next attempt starts by itself"
                 />
                 <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted pointer-coarse:hidden">
-                  <Kbd>Space</Kbd>
+                  {/* Space is on the button. */}
                   {characterKeys && (
                     <>
-                      or <Kbd>R</Kbd>
+                      <Kbd>R</Kbd> records too ·
+                      {next && (
+                        <>
+                          <Kbd>N</Kbd> next ·
+                        </>
+                      )}
                     </>
                   )}
-                  records
-                  {characterKeys && next && (
-                    <>
-                      · <Kbd>N</Kbd> next
-                    </>
-                  )}
-                  ·
                   <TextLink
                     native
                     href={`#${SHORTCUT_SETTING}`}
@@ -498,6 +497,10 @@ export function PracticeSession({
                 </p>
               </div>
             </div>
+            {/* Before anyone makes the sign for nothing. An attempt asks again: there may be a model by then. */}
+            {sign.can_score === null && !MOCK_PRACTICE && !model && !unavailable && (
+              <Callout tone="warning">No working sign model was found when this page was loaded, and attempts cannot be scored without one.</Callout>
+            )}
             {unavailable && (
               <Callout tone="warning" role="alert" actions={nextButton}>
                 {unavailable}

@@ -94,13 +94,13 @@ export function SignSession({
   const Unit = unit[0].toUpperCase() + unit.slice(1);
   const line = useStepFocus<HTMLParagraphElement>(session ? session.at : state.status);
 
-  const shell = (children: ReactNode, title = name, eyebrow?: string) => (
+  const shell = (children: ReactNode, title = name, eyebrow?: string, wide = false) => (
     <Shell
       back={back}
       backLabel={backLabel}
       title={title}
       eyebrow={eyebrow}
-      width={eyebrow ? "default" : "narrow"}
+      width={wide ? "default" : "narrow"}
     >
       {children}
     </Shell>
@@ -155,6 +155,8 @@ export function SignSession({
         />
         {after}
       </>,
+      name,
+      queue.every((s) => s.lesson === queue[0].lesson) ? queue[0].lessonTitle : undefined,
     );
   }
 
@@ -208,5 +210,6 @@ export function SignSession({
     </>,
     `${name}: ${sign.gloss}`,
     sign.lessonTitle,
+    true,
   );
 }

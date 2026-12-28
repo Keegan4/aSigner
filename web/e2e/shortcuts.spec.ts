@@ -6,7 +6,7 @@ test("letter and number keys can be turned off, and stay off", async ({ page, ap
   const hints = page.getByRole("main").locator("kbd");
   const record = page.getByRole("button", { name: "Record" });
   await expect(record).toBeEnabled();
-  await expect(hints).toHaveText(["Space", "Space", "R", "N"]);
+  await expect(hints).toHaveText(["Space", "R", "N"]);
   await page.keyboard.press("n");
   await expect(page.getByText("Sign 2 of 2")).toBeVisible();
 
@@ -16,12 +16,12 @@ test("letter and number keys can be turned off, and stay off", async ({ page, ap
   await expect(setting).toBeFocused();
   await page.keyboard.press("Space");
   await expect(setting).not.toBeChecked();
-  await expect(hints).toHaveText(["Space", "Space"]);
+  await expect(hints).toHaveText(["Space"]);
 
   await page.reload();
   await expect(record).toBeEnabled();
   await expect(setting).not.toBeChecked();
-  await expect(hints).toHaveText(["Space", "Space"]);
+  await expect(hints).toHaveText(["Space"]);
   await page.keyboard.press("n");
   await page.keyboard.press("r");
   await expect(page.getByText("Sign 1 of 2")).toBeVisible();

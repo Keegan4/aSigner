@@ -117,7 +117,7 @@ export function TakeRecorder({
     idle: running
       ? `${next}. ${how}`
       : cameraRuns
-        ? `Press Space or Record. ${how}`
+        ? `Press Record. ${how}`
         : "You can record once the camera is running.",
     countdown: `Get the sign ready… ${phase.name === "countdown" ? phase.left : ""}`,
     recording: "Recording: keep signing.",

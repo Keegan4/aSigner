@@ -221,9 +221,9 @@ for (const [where, viewport, fontSize] of [
       ["/translate", "Right hand"],
       ["/translate/video", "Translate a video"],
       ["/translations", "Sentence 1."],
-      ["/record", "Press Space or Record."],
+      ["/record", "Press Record."],
       ["/record/clips", "Your recorded clips"],
-      ["/train", "Press Space or Record."],
+      ["/train", "Press Record."],
       ["/account", "What is stored"],
       ["/check", "Tracking rate"],
     ]) {

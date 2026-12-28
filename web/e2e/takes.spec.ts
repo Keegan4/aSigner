@@ -146,7 +146,7 @@ for (const path of ["/record", "/train"])
     await page.goto(path);
     await cannotRecord();
     await page.evaluate(() => (window.e2ePaused = false));
-    await expect(status(page, "Press Space or Record.")).toBeVisible();
+    await expect(status(page, "Press Record.")).toBeVisible();
 
     // The camera starts afresh with a page that was left, in the middle of a run too.
     await keepGoing(page).press("Space");
@@ -224,7 +224,7 @@ for (const path of ["/record", "/train"])
     await page.keyboard.press("Enter");
     await expect(target(page)).toContainText(/(^|\D)0 of 25/);
     await expect(button(page, "Delete last take")).toBeDisabled(); // there is none left
-    await expect(status(page, "Press Space or Record.")).toBeFocused();
+    await expect(status(page, "Press Record.")).toBeFocused();
   });
 
 test("a take of a sign that has as many as can be kept is refused, and does not wait to be saved again", async ({ page, api, consoleErrors }) => {
@@ -331,7 +331,7 @@ for (const { path, url, ofYours, stored } of [
     answers.lost = false;
     await page.keyboard.press("Enter");
     await expect(status(page, "The take was saved.")).toBeVisible();
-    await expect(status(page, "Press Space or Record.")).toBeFocused(); // the button is gone
+    await expect(status(page, "Press Record.")).toBeFocused(); // the button is gone
     await expect(target(page)).toContainText(`1 of 25 ${ofYours}`);
     await expect(waiting(page)).toHaveCount(0);
     await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
@@ -356,7 +356,7 @@ for (const { path, url, ofYours, stored } of [
     answers.lost = false;
     await page.keyboard.press("Enter");
     await expect(status(page, "2 takes were discarded.")).toBeVisible();
-    await expect(status(page, "Press Space or Record.")).toBeFocused();
+    await expect(status(page, "Press Record.")).toBeFocused();
     await expect(waiting(page)).toHaveCount(0);
     await expect(target(page)).toContainText(`0 of 25 ${ofYours}`);
     expect(await stored(page)).toBe(0);
