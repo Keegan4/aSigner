@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { FindSign } from "@/components/home/FindSign";
 import { SignInFailed } from "@/components/home/SignInFailed";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
@@ -103,6 +104,7 @@ export function Home() {
 
       <section aria-labelledby="lessons" className="flex flex-col gap-4">
         <SectionHeading id="lessons">Lessons</SectionHeading>
+        <FindSign progress={progress} />
         {state.status === "error" ? (
           <ServerUnreachable message={state.message} onRetry={retry} />
         ) : lessons === null ? (

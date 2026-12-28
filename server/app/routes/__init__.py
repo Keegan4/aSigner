@@ -2,8 +2,8 @@
 with its own `router` and including it here."""
 from fastapi import APIRouter
 
-from app.routes import auth, clips, lessons, me, progress, training, translations
+from app.routes import auth, clips, lessons, me, progress, signs, training, translations
 
 router = APIRouter()
-for module in (auth, me, lessons, translations, progress, clips, training):
+for module in (auth, me, lessons, signs, translations, progress, clips, training):
     router.include_router(module.router)

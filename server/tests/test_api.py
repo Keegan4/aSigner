@@ -7,7 +7,7 @@ from starlette.websockets import WebSocketDisconnect
 from app.core.config import get_settings
 from app.core.db import Base, get_session_factory, make_engine
 from app.main import app
-from app.models import Attempt, Lesson, Progress, Sign, Translation, User, now
+from app.models import Attempt, Lesson, LessonSign, Progress, Sign, Translation, User, now
 from app.recognition.recogniser import UnusableModel, get_recogniser
 from app.routes import auth
 from app.routes.auth import upsert_user
@@ -95,6 +95,28 @@ def test_lessons_say_which_signs_the_model_can_score(client):
         assert [l["can_score_count"] for l in client.get("/api/lessons").json()] == [count, count and 0]
         signs = client.get("/api/lessons/alphabet").json()["signs"]
         assert [s["gloss"] for s in signs if s["can_score"]] == learnt
+
+
+def test_every_sign_is_listed_once_to_find_it_by_name(client, db_factory, queries):
+    with db_factory() as db:
+        again = db.scalar(select(Sign).where(Sign.gloss == "A"))
+        db.add(Lesson(slug="mixed", title="Mixed", position=99, items=[LessonSign(sign_id=again.id)]))
+        db.add(Sign(gloss="NOWHERE", category="gone"))
+        db.commit()
+
+    class Model:
+        labels = ["B", "GOOD"]
+
+    queries.clear()
+    without = client.get("/api/signs").json()
+    assert len(queries) == 1
+    assert [(l["slug"], len(l["signs"])) for l in without] == [("alphabet", 26), ("basic-words", 24)]
+    assert without[0]["title"] == "Fingerspelling A-Z"
+    assert without[0]["signs"][0] == {"id": again.id, "gloss": "A", "can_score": None}
+
+    app.dependency_overrides[get_recogniser] = lambda: Model()
+    signs = [s for l in client.get("/api/signs").json() for s in l["signs"]]
+    assert [s["gloss"] for s in signs if s["can_score"]] == ["B", "GOOD"]
 
 
 def test_basic_words_link_to_the_sign_bank_and_describe_nothing(client):

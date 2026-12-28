@@ -155,6 +155,9 @@ test.describe("large text", () => {
       await check(path);
     }
     await page.goto("/");
+    await page.getByLabel("Find a sign").fill("un");
+    await expect(page.getByRole("link", { name: "UNDERSTAND" })).toBeVisible();
+    await check("a sign found");
     await page.getByRole("button", { name: "Menu" }).click();
     await check("the menu");
     await page.goto("/lessons/alphabet/practice");

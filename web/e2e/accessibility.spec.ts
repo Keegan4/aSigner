@@ -56,6 +56,11 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     test("so does what only shows up in use", async ({ page, api, consoleErrors }) => {
       await api.reset({ translations: 1, due: ["A", "B"] });
+      await page.goto("/");
+      await page.getByLabel("Find a sign").fill("a");
+      await expect(page.getByRole("status").filter({ hasText: "1 sign matches" })).toBeVisible();
+      await expectAccessible(page, "a sign found");
+
       await page.goto("/review");
       await page.getByRole("button", { name: "Record" }).click();
       await expect(page.getByText("Recording: keep signing.")).toBeVisible();
