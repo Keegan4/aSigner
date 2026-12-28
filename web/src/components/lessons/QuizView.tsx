@@ -17,6 +17,7 @@ import { useLesson } from "@/hooks/useLesson";
 import { useCharacterKeys } from "@/hooks/useCharacterKeys";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useStepFocus } from "@/hooks/useStepFocus";
+import { cn } from "@/lib/cn";
 import { canScore } from "@/lib/guided";
 import { MOCK_PRACTICE } from "@/lib/practice";
 
@@ -111,7 +112,7 @@ export function QuizView() {
     return shell(
       <>
         {!canSign && <SignInPrompt to="have your signing scored" />}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className={cn("grid grid-cols-1 gap-4", withDemo > 0 && "sm:grid-cols-2")}>
           <Choice
             icon={<IconHand size={22} />}
             title="Make the sign"
@@ -126,14 +127,14 @@ export function QuizView() {
             }
             onStart={() => setQuiz(makeQuiz(lesson, "produce"))}
           />
-          <Choice
-            icon={<IconFilm size={22} />}
-            title="Name the sign"
-            text="You are shown a demonstration and choose what it means."
-            disabled={withDemo === 0}
-            note={withDemo === 0 ? "Not available until this lesson has demonstrations." : undefined}
-            onStart={() => setQuiz(makeQuiz(lesson, "recognise"))}
-          />
+          {withDemo > 0 && (
+            <Choice
+              icon={<IconFilm size={22} />}
+              title="Name the sign"
+              text="You are shown a demonstration and choose what it means."
+              onStart={() => setQuiz(makeQuiz(lesson, "recognise"))}
+            />
+          )}
         </div>
       </>,
     );
@@ -162,7 +163,7 @@ export function QuizView() {
           <>
             {again.length > 0 && (
               <Button variant="primary" onClick={() => setQuiz(makeQuiz(lesson, quiz.direction, again))}>
-                {missed.length > 0 ? "Retry missed" : "Retry skipped"}
+                Go over {again.length === 1 ? "it" : `these ${again.length}`} again
               </Button>
             )}
             <Button variant={again.length > 0 ? "secondary" : "primary"} onClick={() => setQuiz(null)}>
@@ -283,7 +284,7 @@ function Choice({
   title: string;
   text: string;
   note?: string;
-  disabled: boolean;
+  disabled?: boolean;
   onStart: () => void;
 }) {
   return (

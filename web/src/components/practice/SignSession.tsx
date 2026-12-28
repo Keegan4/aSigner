@@ -136,7 +136,7 @@ export function SignSession({
           spoken={`${recognised.length} of ${queue.length} ${unit}s were recognised.`}
           groups={[
             { title: "Recognised", signs: recognised },
-            { title: "Try again", signs: which("missed") },
+            { title: "Missed", signs: which("missed") },
             { title: "Skipped", signs: which("skipped") },
           ]}
           actions={

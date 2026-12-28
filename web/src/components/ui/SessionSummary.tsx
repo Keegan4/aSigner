@@ -4,7 +4,7 @@ import { type ReactNode, type Ref, useEffect, useRef } from "react";
 
 import { Card } from "@/components/ui/Card";
 import { ChipLink } from "@/components/ui/Chip";
-import { IconQuiz } from "@/components/ui/Icons";
+import { IconCircleCheck } from "@/components/ui/Icons";
 import { Meter } from "@/components/ui/Meter";
 import { bringIntoView } from "@/lib/bringIntoView";
 import { type PracticeTarget, practiceHref } from "@/lib/links";
@@ -40,7 +40,7 @@ export function SessionSummary({
         ref={top}
         className="flex size-14 scroll-my-4 items-center justify-center rounded-full bg-accent-soft text-accent-fg"
       >
-        <IconQuiz size={28} />
+        <IconCircleCheck size={28} />
       </span>
       <p ref={scoreRef} tabIndex={-1} role="status" className="flex flex-col gap-1 outline-none">
         <span aria-hidden className="text-sm font-medium text-muted">

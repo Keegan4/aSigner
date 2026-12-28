@@ -48,7 +48,7 @@ test("a review goes through every sign that is due and ends in a summary", async
 
   await expect(page.getByText("1 of 3 signs were recognised.")).toBeAttached();
   await expect(page.getByRole("region", { name: "Recognised" }).getByRole("link")).toHaveText(["C"]);
-  await expect(page.getByRole("region", { name: "Try again" }).getByRole("link")).toHaveText(["A"]);
+  await expect(page.getByRole("region", { name: "Missed" }).getByRole("link")).toHaveText(["A"]);
   await expect(page.getByRole("region", { name: "Skipped" }).getByRole("link")).toHaveText(["B"]);
   await page.getByRole("button", { name: "Go over these 2 again" }).click();
   await expect(page.getByText("Sign 1 of 2")).toBeVisible();
@@ -75,7 +75,7 @@ test("a quiz can be retried with the signs that were missed or skipped", async (
   await expect(page.getByText("You got 1 of 5.")).toBeAttached();
   await expect(page.getByRole("region", { name: "Missed" }).getByRole("link")).toHaveCount(1);
   await expect(page.getByRole("region", { name: "Skipped" }).getByRole("link")).toHaveCount(3);
-  await page.getByRole("button", { name: "Retry missed" }).click();
+  await page.getByRole("button", { name: "Go over these 4 again" }).click();
   await expect(page.getByText("Question 1 of 4")).toBeVisible();
 });
 
@@ -115,4 +115,36 @@ test("a quiz that the model cannot score says why it cannot be started", async (
   await page.goto("/lessons/alphabet/quiz");
   await expect(card("Make the sign").getByRole("button", { name: "Start" })).toBeEnabled();
   await expect(card("Make the sign")).not.toContainText("The installed sign model");
+  // No lesson has demonstrations yet, so nothing is said of the quiz that needs them.
+  await expect(page.getByRole("heading", { name: "Name the sign" })).toHaveCount(0);
+});
+
+test("a sign that cannot be scored says so before the camera is asked for, and leads on to one that can", async ({ page }) => {
+  await page.goto("/lessons/alphabet/practice");
+  const picker = page.getByRole("main").getByRole("combobox");
+  await picker.selectOption({ label: "D (not scored yet)" });
+  await expect(page.getByText("This sign cannot be scored yet")).toBeVisible();
+  await expect(page.getByTestId("fake-camera")).toHaveCount(0);
+  await page.getByRole("button", { name: "Practise E" }).click();
+  await expect(page.locator("main:visible")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
+  await picker.selectOption({ label: "C" });
+  await page.keyboard.press("n"); // past D
+  await expect(page.getByRole("heading", { level: 1, name: "Practise: E" })).toBeVisible();
+});
+
+test("a letter leads to where it can be seen, from the lesson and from its practice", async ({ page }) => {
+  const chart = "https://blogs.ntu.edu.sg/sgslsignbank/alphabet/";
+  await page.goto("/lessons/alphabet");
+  await expect(page.getByRole("main").getByRole("link", { name: /^SgSL Sign Bank/ })).toHaveAttribute("href", chart);
+  await page.getByRole("link", { name: "Practise B" }).click();
+  await expect(page.getByRole("link", { name: /^See it in the SgSL Sign Bank/ })).toHaveAttribute("href", chart);
+});
+
+test("a wrong address leads back to the lessons", async ({ page, consoleErrors }) => {
+  await page.goto("/no-such-page");
+  await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Browse lessons" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Learn Singapore Sign Language" })).toBeVisible();
+  forgive(consoleErrors, /404 \(Not Found\)/);
 });
