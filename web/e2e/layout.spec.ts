@@ -135,7 +135,7 @@ for (const [who, seed, last] of [
       await page.setViewportSize({ width, height });
       await page.goto("/");
       await expect(page.getByRole("main").getByRole("link", { name: last })).toBeVisible();
-      await expect(page.getByRole("main").getByRole("link", { name: "Record training clips" })).toBeVisible();
+      await expect(page.getByRole("main").getByRole("link", { name: "Translate", exact: true })).toBeVisible();
       await page.waitForTimeout(100);
       expect.soft(await page.evaluate(() => window.e2eShift), `${width} wide`).toBeLessThan(0.02);
     }
@@ -181,7 +181,7 @@ test("the home page fits a small phone with text at twice its size", async ({ pa
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("/");
   await expect(page.getByRole("main").getByText(/2 signs come back/)).toBeVisible();
-  await expect(page.getByRole("main").getByRole("link", { name: "Past translations" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Translate", exact: true })).toBeVisible();
   await page.addStyleTag({ content: "html { font-size: 32px }" });
   expect(await page.evaluate(cutOff)).toEqual([]);
 });

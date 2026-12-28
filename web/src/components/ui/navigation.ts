@@ -12,8 +12,8 @@ import {
 export type NavItem = {
   href: string;
   label: string;
-  /** One line for the tool cards on the home page. */
-  description: string;
+  /** One line for its card on the home page, which the `primary` ones have. */
+  description?: string;
   icon: typeof IconBook;
   /** Shown only when signed in (these pages need an account). */
   signedIn?: boolean;
@@ -26,7 +26,6 @@ export const NAV_ITEMS: NavItem[] = [
   {
     href: "/",
     label: "Lessons",
-    description: "Work through a lesson sign by sign, then practise and quiz yourself.",
     icon: IconBook,
     primary: true,
   },
@@ -56,28 +55,24 @@ export const NAV_ITEMS: NavItem[] = [
   {
     href: "/translations",
     label: "Past translations",
-    description: "Read, play aloud or delete the sentences you have translated.",
     icon: IconClock,
     signedIn: true,
   },
   {
     href: "/translate/video",
     label: "Translate a video",
-    description: "Step through a recording and see what the sign model reads, window by window.",
     icon: IconFilm,
     signedIn: true,
   },
   {
     href: "/record",
     label: "Record training clips",
-    description: "Record short labelled clips for training the sign model.",
     icon: IconRecord,
     signedIn: true,
   },
   {
     href: "/train",
     label: "Help train the sign model",
-    description: "Record takes for the training set with an access code; no account needed.",
     icon: IconUsers,
   },
 ];

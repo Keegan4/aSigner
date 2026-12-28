@@ -46,11 +46,10 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
     (next !== null && scored.has(next.lesson.slug)) ||
       Boolean(me && progress?.signs.some((s) => s.due && scored.has(s.category))),
   );
-  // What only the signed in have comes last, because it comes later: nothing that is there moves.
-  const tools = [
-    ...NAV_ITEMS.filter((item) => item.href !== "/" && !item.signedIn),
-    ...NAV_ITEMS.filter((item) => item.signedIn && me),
-  ];
+  // What a learner needs; the rest is in the header. What only the signed in have comes last, because it
+  // comes later: nothing that is there moves.
+  const others = NAV_ITEMS.filter((item) => item.primary && item.href !== "/");
+  const tools = [...others.filter((item) => !item.signedIn), ...others.filter((item) => item.signedIn && me)];
   const later = progress && due === 0 ? comeBack(progress) : null;
   // The first button says less on a phone when something is beside it, so that this fits there and pushes nothing down.
   const detail = due > 0 || later ? "max-sm:sr-only" : undefined;
@@ -126,13 +125,12 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
       </Suspense>
 
       <Callout tone="warning" title="A student project">
-        aSigner is a student project. It is not a substitute for learning from Deaf instructors, and its
-        lesson content has not yet been reviewed by an SgSL signer.
+        aSigner is not a substitute for learning from Deaf instructors, and its lesson content has not yet been
+        reviewed by an SgSL signer.
       </Callout>
 
       <section aria-labelledby="lessons" className="flex flex-col gap-4">
         <SectionHeading id="lessons">Lessons</SectionHeading>
-        <FindSign progress={progress} />
         {state.status === "error" ? (
           <ServerUnreachable message={state.message} onRetry={retry} />
         ) : lessons === null ? (
@@ -166,6 +164,7 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
             Loading lessons…
           </p>
         )}
+        <FindSign progress={progress} />
       </section>
 
       <section aria-labelledby="tools" className="flex flex-col gap-4">
