@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 import { PracticeLayout } from "@/components/practice/PracticeLayout";
 import { PracticeSession } from "@/components/practice/PracticeSession";
@@ -11,14 +11,8 @@ import { Shell } from "@/components/ui/Shell";
 import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
 import { useStepFocus } from "@/hooks/useStepFocus";
-import { outcomeOf, type ReviewSign } from "@/lib/review";
-
-export type Session = {
-  queue: ReviewSign[];
-  at: number;
-  /** By place in the queue, for what was scored: whether any attempt was recognised. */
-  passed: ReadonlyMap<number, boolean>;
-};
+import type { Progress } from "@/lib/api";
+import { outcomeOf, type ReviewSign, type Session, withoutReviewed } from "@/lib/review";
 
 const start = (queue: ReviewSign[]): Session => ({ queue, at: 0, passed: new Map() });
 
@@ -31,6 +25,7 @@ export function SignSession({
   back,
   backLabel,
   load,
+  recheck,
   loadKey,
   signIn,
   empty,
@@ -48,6 +43,11 @@ export function SignSession({
   backLabel: string;
   /** The signs to go through; null when signed out. */
   load: () => Promise<ReviewSign[] | null>;
+  /**
+   * For a review: asks what is due when a session under way is come back to, which then leaves out the
+   * signs that have had their review elsewhere. Null when it is to stay as it is.
+   */
+  recheck?: () => Promise<Progress | null>;
   /** Loads again when it changes. */
   loadKey?: string;
   /** What signing in is for, as in SignInPrompt. */
@@ -69,14 +69,21 @@ export function SignSession({
   /** `load` always gives the same signs, so one that is done is still there on coming back as well. */
   keepDone?: boolean;
 }) {
-  const { state, setData, retry } = useLoad(
-    async () => {
+  /** Where an attempt has been begun since the page was last shown. */
+  const begun = useRef<number>(undefined);
+  useEffect(() => () => void (begun.current = undefined), []);
+  const { state, setData, retry } = useLoad<Session | null>(
+    async (shown = null) => {
+      if (shown && underWay(shown)) {
+        const progress = await recheck?.();
+        return progress ? withoutReviewed(shown, progress, begun.current) : shown;
+      }
       const queue = await load();
       return queue && start(queue);
     },
     {
       key: loadKey,
-      keep: keepDone ? (session) => session !== null : underWay,
+      keep: keepDone ? (session) => session !== null : recheck ? undefined : underWay,
       stay: true,
       // Nothing to go through: there may be by now.
       fresh: (session) => session?.queue.length === 0,
@@ -110,14 +117,14 @@ export function SignSession({
     );
   }
 
-  const { queue, at, passed } = session;
+  const { queue, at, passed, elsewhere } = session;
   if (queue.length === 0) return shell(empty);
 
   const sign = queue[at];
   if (!sign) {
     const which = (outcome: string) => queue.filter((_, i) => outcomeOf(i, passed) === outcome);
     const recognised = which("recognised");
-    const again = [...which("missed"), ...which("skipped")];
+    const again = [...which("missed"), ...which("skipped")].filter((s) => !elsewhere?.has(s.id));
     return shell(
       <>
         <SessionSummary
@@ -189,7 +196,10 @@ export function SignSession({
           sign={sign}
           turn={at}
           moveOn={moveOn}
-          extra={extra}
+          extra={extra || elsewhere?.has(sign.id)}
+          onBegin={() => {
+            begun.current = at;
+          }}
           onResult={(r) => record(r.passed)}
           next={{ label: last ? "Finish" : `Next: ${queue[at + 1].gloss}`, go: advance, primary: passed.get(at) }}
         />

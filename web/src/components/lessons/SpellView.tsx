@@ -3,7 +3,7 @@
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
-import { type Session, SignSession } from "@/components/practice/SignSession";
+import { SignSession } from "@/components/practice/SignSession";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Chip } from "@/components/ui/Chip";
@@ -14,7 +14,7 @@ import { LessonFallback, Shell } from "@/components/ui/Shell";
 import { SignInPrompt } from "@/components/ui/States";
 import { useLesson } from "@/hooks/useLesson";
 import { cn } from "@/lib/cn";
-import { outcomeOf, type ReviewSign } from "@/lib/review";
+import { outcomeOf, type ReviewSign, type Session } from "@/lib/review";
 import { MAX_WORD, scoredLetters, spell, wordsFrom } from "@/lib/spelling";
 
 /**

@@ -85,6 +85,7 @@ export type NextStep = {
  */
 export function PracticeSession({
   sign,
+  onBegin,
   onResult,
   next,
   retryMisses = true,
@@ -93,6 +94,8 @@ export function PracticeSession({
   extra,
 }: {
   sign: Pick<Sign, "id" | "gloss" | "demo_path">;
+  /** Told of each attempt as its countdown begins. */
+  onBegin?: () => void;
   onResult?: (result: PracticeResult) => void;
   next?: NextStep;
   /** Set false where only the first try counts: "Keep going" then moves on after a miss too. */
@@ -120,7 +123,7 @@ export function PracticeSession({
   const awaitingResult = useRef<number>(undefined);
   const sawHand = useRef(false);
   const misses = useRef(0);
-  const onResultRef = useRef(onResult);
+  const latest = useRef({ onBegin, onResult, next, extra });
   const [status, setStatus] = useState<Link_>("connecting");
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [model, setModel] = useState<ModelInfo | null>(null);
@@ -172,25 +175,24 @@ export function PracticeSession({
   const begin = useCallback(() => {
     setUnavailable(null);
     bringIntoView(stage.current);
+    latest.current.onBegin?.();
     const tick = (left: number) => {
       if (left === 0) {
         setPhase({ name: "starting" });
         awaitingReady.current = true;
         // If that one is stored, this one must not move the review a second time. A sign that is still due counts.
-        link.current?.start(signId, extra || unsure.has(signId));
+        link.current?.start(signId, latest.current.extra || unsure.has(signId));
         return;
       }
       setPhase({ name: "countdown", left });
       timer.current = setTimeout(() => tick(left - 1), 1000);
     };
     tick(COUNTDOWN_SECONDS);
-  }, [extra, setPhase, signId]);
+  }, [setPhase, signId]);
 
-  const nextRef = useRef(next);
   useEffect(() => {
-    onResultRef.current = onResult;
-    nextRef.current = next;
-  }, [onResult, next]);
+    latest.current = { onBegin, onResult, next, extra };
+  });
 
   const handlers = useRef<(event: PracticeEvent) => void>(() => {});
   useEffect(() => {
@@ -241,13 +243,13 @@ export function PracticeSession({
           };
           frames.current = [];
           misses.current = event.passed ? 0 : misses.current + 1;
-          onResultRef.current?.(event);
+          latest.current.onResult?.(event);
           const step = runningRef.current
             ? handsFreeStep({ passed: event.passed, sawHand: sawHand.current, misses: misses.current, retryMisses })
             : moveOn && event.passed && "next";
-          if (step === "retry" || (step === "next" && nextRef.current)) {
+          if (step === "retry" || (step === "next" && latest.current.next)) {
             setPhase({ name: "result", result: event, attempt, then: step });
-            timer.current = setTimeout(() => (step === "retry" ? begin() : nextRef.current?.go()), RESULT_PAUSE_MS);
+            timer.current = setTimeout(() => (step === "retry" ? begin() : latest.current.next?.go()), RESULT_PAUSE_MS);
             break;
           }
           setRun(false);

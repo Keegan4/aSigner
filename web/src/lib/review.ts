@@ -46,6 +46,30 @@ export function reviewQueue(progress: Progress, lessons: Lesson[]): ReviewSign[]
     .flatMap((s) => signs.get(s.sign_id) ?? []);
 }
 
+/** A way through some signs, one after another. */
+export type Session = {
+  queue: ReviewSign[];
+  at: number;
+  /** By place in the queue, for what was scored: whether any attempt was recognised. */
+  passed: ReadonlyMap<number, boolean>;
+  /** Signs, by id, that have had their review elsewhere since the session began. */
+  elsewhere?: ReadonlySet<number>;
+};
+
+/**
+ * A review that is come back to, without the signs to come that are not due any more. What has been gone
+ * through stays, and so does the sign it is at once there is an attempt; `begun` is the place of one under way.
+ */
+export function withoutReviewed(session: Session, progress: Progress, begun?: number): Session {
+  const { queue, at, passed } = session;
+  const due = new Set(progress.signs.filter((s) => s.due).map((s) => s.sign_id));
+  return {
+    ...session,
+    queue: queue.filter((s, i) => i < at || due.has(s.id) || (i === at && (passed.has(i) || i === begun))),
+    elsewhere: new Set(queue.filter((s, i) => !due.has(s.id) && !passed.get(i)).map((s) => s.id)),
+  };
+}
+
 /** `at` is the place in the session: a sign may come more than once. */
 export function outcomeOf(at: number, passed: ReadonlyMap<number, boolean>): Outcome {
   const result = passed.get(at);

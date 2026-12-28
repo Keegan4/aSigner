@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Lesson, Progress } from "./api";
-import { comeBack, dueLessons, outcomeOf, reviewDay, reviewQueue } from "./review";
+import { comeBack, dueLessons, outcomeOf, reviewDay, reviewQueue, withoutReviewed } from "./review";
 
 const row = (sign_id: number, category: string, due: boolean, next_review_at: string | null) => ({
   sign_id,
@@ -53,6 +53,29 @@ describe("review", () => {
       [2, false],
     ]);
     expect([1, 2, 3].map((at) => outcomeOf(at, passed))).toEqual(["recognised", "missed", "skipped"]);
+  });
+});
+
+describe("a review come back to", () => {
+  const signs = lesson("alphabet", 1, 2, 3, 4).signs.map((s) => ({ ...s, lesson: "alphabet", lessonTitle: "ALPHABET" }));
+  const after = (at: number, passed: [number, boolean][], due: number[], begun?: number) => {
+    const now = { max_mastery: 5, signs: [1, 2, 3, 4].map((id) => row(id, "alphabet", due.includes(id), null)) };
+    const { queue, elsewhere, ...rest } = withoutReviewed({ queue: signs, at, passed: new Map(passed) }, now, begun);
+    expect(rest).toEqual({ at, passed: new Map(passed) });
+    return [queue.map((s) => s.id), [...elsewhere!]];
+  };
+
+  it("leaves out signs to come that are not due any more, also the one it is at", () => {
+    expect(after(0, [], [1, 3])).toEqual([[1, 3], [2, 4]]);
+    expect(after(0, [], [2])).toEqual([[2], [1, 3, 4]]);
+    expect(after(0, [], [])).toEqual([[], [1, 2, 3, 4]]);
+  });
+
+  it("keeps what was gone through, and the sign it is at once there is an attempt", () => {
+    expect(after(2, [[0, true]], [3, 4])).toEqual([[1, 2, 3, 4], [2]]); // 2 was skipped
+    expect(after(1, [[0, false], [1, true]], [3])).toEqual([[1, 2, 3], [1, 4]]);
+    expect(after(1, [], [1, 3, 4], 1)).toEqual([[1, 2, 3, 4], [2]]);
+    expect(after(1, [], [1, 3, 4], 0)).toEqual([[1, 3, 4], [2]]);
   });
 });
 

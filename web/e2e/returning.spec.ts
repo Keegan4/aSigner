@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { comeBack, expect, forgive, realPractice, result, show, test } from "./test";
+import { comeBack, expect, forgive, realPractice, result, show, signIn, test } from "./test";
 
 // Somebody who knows the app and comes back to it.
 
@@ -155,6 +155,102 @@ test("a sign skipped while its attempt is checked and then made again moves its 
   await expect(result(page)).toContainText("Recognised");
   expect(await attempts(page)).toBe(2);
   expect(await schedule(page, "A")).toEqual(once);
+});
+
+/** Practises a sign on its own page, from a review, and leaves that page open. */
+async function practiseElsewhere(page: Page, sign: "A" | "B" | "C") {
+  await main(page).getByRole("link", { name: "Your progress" }).click();
+  await main(page).getByRole("table").getByRole("link", { name: sign, exact: true }).click();
+  await expect(main(page)).toContainText(`Practise: ${sign}`);
+  await show(page, sign);
+  await record(page).click();
+  await expect(result(page)).toContainText("Recognised");
+}
+
+/** Goes back from there to the review. */
+async function backToReview(page: Page) {
+  await page.goBack();
+  await expect(page).toHaveURL(/\/progress$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/review$/);
+}
+
+test("a review come back to does not ask for signs practised elsewhere since", async ({ page, api }) => {
+  await api.reset({ due: ["A", "B", "C", "E"] });
+  await realPractice(page);
+  await page.goto("/review");
+  await page.getByRole("button", { name: "Skip" }).click();
+  await show(page, "B");
+  await record(page).click();
+  await expect(result(page)).toContainText("Recognised");
+
+  await practiseElsewhere(page, "C");
+  const once = await schedule(page, "C");
+  await backToReview(page);
+  await expect(main(page)).toContainText("Sign 2 of 3"); // the place is kept, and so is what came of the attempt
+  await expect(result(page)).toContainText("Recognised");
+  await expect(main(page)).toContainText("1 recognised so far");
+  await page.getByRole("button", { name: "Next: E" }).click();
+
+  // Also the sign that it had come to, and one skipped before.
+  await practiseElsewhere(page, "A");
+  await backToReview(page);
+  await expect(main(page)).toContainText("Review: E");
+  await page.getByRole("button", { name: "Skip" }).click();
+  await expect(page.getByText("1 of 3 signs were recognised.")).toBeAttached();
+  await page.getByRole("button", { name: "Go over it again" }).click();
+  await expect(main(page)).toContainText("Review: E");
+  expect(await schedule(page, "C")).toEqual(once);
+
+  await api.reset({ due: ["A", "B"] });
+  await page.goto("/review");
+  await practiseElsewhere(page, "A");
+  await backToReview(page);
+  await expect(main(page)).toContainText("Review: B");
+  await expect(main(page)).toContainText("Sign 1 of 1");
+});
+
+test("an attempt begun before that is known is not lost, and moves nothing again", async ({ page, api }) => {
+  await api.reset({ due: ["A", "B"] });
+  await realPractice(page);
+  await page.goto("/review");
+  await expect(main(page)).toContainText("Sign 1 of 2");
+  await practiseElsewhere(page, "A");
+  const once = await schedule(page, "A");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/progress$/);
+  await expect(main(page)).toContainText("1 sign is due.");
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/progress", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goBack();
+  await record(page).click();
+  await expect(page.getByText("Get the sign ready").first()).toBeAttached();
+  const answered = page.waitForResponse("**/api/progress");
+  answer();
+  await answered;
+  await expect(result(page)).toContainText("Recognised");
+  await expect(main(page)).toContainText("Sign 1 of 2");
+  expect(await attempts(page)).toBe(2);
+  expect(await schedule(page, "A")).toEqual(once);
+});
+
+test("a review come back to stays as it is when somebody else has signed in", async ({ page, api, consoleErrors }) => {
+  await api.reset({ due: ["A", "B"] });
+  await page.goto("/review");
+  await expect(main(page)).toContainText("Sign 1 of 2");
+  await main(page).getByRole("link", { name: "Your progress" }).click();
+  await expect(main(page)).toContainText("2 signs are due.");
+  await signIn(page, "somebody else");
+  const asked = page.waitForResponse("**/api/progress");
+  await page.goBack();
+  expect((await asked).status()).toBe(409);
+  await page.waitForTimeout(500);
+  await expect(main(page)).toContainText("Sign 1 of 2");
+  forgive(consoleErrors, /409 \(Conflict\)/);
 });
 
 test("signs that a new model cannot score are not due, and their reviews wait", async ({ page, api }) => {
