@@ -2,7 +2,7 @@
 
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 
-import { problem } from "@/lib/request";
+import { problem, RequestError } from "@/lib/request";
 
 export type Loaded<T> =
   | { status: "loading" }
@@ -27,12 +27,13 @@ export const retryAll = () => [...failed].forEach((again) => again());
  * change, and asked for once more. If that is overtaken as well, it is asked
  * for again only when nothing has changed for a while. With `stay`, what is
  * there also outlasts a later load that fails: for a page that holds more than
- * what it loaded.
+ * what it loaded. Not one that fails with 409, for what is there is then
+ * somebody else's.
  *
- * `load` must end by itself, as `request` does.
+ * `load` is given what is there already, if anything, and must end by itself, as `request` does.
  */
 export function useLoad<T>(
-  load: () => Promise<T>,
+  load: (shown?: T) => Promise<T>,
   { key = "", keep, stay = false }: { key?: string; keep?: (data: T) => boolean; stay?: boolean } = {},
 ): { state: Loaded<T>; setData: Dispatch<SetStateAction<T>>; retry: () => void } {
   const [state, setState] = useState<Loaded<T>>({ status: "loading" });
@@ -50,6 +51,7 @@ export function useLoad<T>(
     if (state.status === "ready" && keep?.(state.data)) return;
     let left = false;
     let wrong = false;
+    let notTheirs = false;
     let cameBack = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const before = changes.current;
@@ -58,7 +60,7 @@ export function useLoad<T>(
       if (wrong) again();
       else cameBack = true;
     };
-    const stays = () => latest.current.stay && latest.current.state.status === "ready";
+    const stays = () => latest.current.stay && !notTheirs && latest.current.state.status === "ready";
     const again = () => {
       if (!stays()) setState({ status: "loading" });
       setAttempt((n) => n + 1);
@@ -71,10 +73,13 @@ export function useLoad<T>(
       }, SETTLED_MS);
     };
     window.addEventListener("online", online);
-    load()
+    load(state.status === "ready" ? state.data : undefined)
       .then(
         (data): Loaded<T> => ({ status: "ready", data }),
-        (error): Loaded<T> => ({ status: "error", message: problem(error) }),
+        (error): Loaded<T> => {
+          notTheirs = error instanceof RequestError && error.status === 409;
+          return { status: "error", message: problem(error) };
+        },
       )
       .then((next) => {
         if (left) return;

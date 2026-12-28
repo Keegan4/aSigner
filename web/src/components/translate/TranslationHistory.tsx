@@ -12,9 +12,9 @@ import { IconChat, IconCheck, IconClock, IconCopy, IconSpeaker } from "@/compone
 import { Shell } from "@/components/ui/Shell";
 import { InSight, LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
-import { getJson, type Me, type Translation } from "@/lib/api";
+import { getJson, type Translation } from "@/lib/api";
 import { visibleMain } from "@/lib/focusMain";
-import { actingAs, request, RequestError } from "@/lib/request";
+import { actingAs, request, RequestError, withMe } from "@/lib/request";
 import { hush, speak } from "@/lib/speech";
 
 type History = {
@@ -26,20 +26,20 @@ type History = {
 };
 
 const PAGE = 50;
+/** The most the server gives at once. */
+const MAX_PAGE = 200;
 
-const page = (user: number, rows: Translation[]): History => ({
+const page = (user: number, rows: Translation[], limit = PAGE): History => ({
   user,
   rows,
-  before: rows.length < PAGE ? null : rows[rows.length - 1].id,
+  before: rows.length < limit ? null : rows[rows.length - 1].id,
 });
 
-/** The newest translations; null when signed out. */
-async function fetchFirst(): Promise<History | null> {
-  const [me, rows] = await Promise.all([
-    getJson<Me>("/api/me"),
-    getJson<Translation[]>(`/api/translations?limit=${PAGE}`),
-  ]);
-  return me && rows && page(me.id, rows);
+/** The newest translations, as many as are `shown` already; null when signed out. */
+async function fetchFirst(shown?: History): Promise<History | null> {
+  const limit = Math.min(Math.max(PAGE, shown?.rows.length ?? 0), MAX_PAGE);
+  const now = await withMe(getJson<Translation[]>(`/api/translations?limit=${limit}`), shown?.user);
+  return now && page(now.user, now.rest, limit);
 }
 
 /** Those before the given one, of the same user. */
@@ -55,13 +55,13 @@ export function TranslationHistory() {
   const [failed, setFailed] = useState<string | null>(null);
   /** The user whose list this was when the server said that somebody else is signed in. */
   const [replaced, setReplaced] = useState<number | null>(null);
-  const { state, setData, retry } = useLoad(async () => {
-    const now = await fetchFirst();
+  const { state, setData, retry } = useLoad<History | null>(async (shown) => {
+    const now = await fetchFirst(shown ?? undefined);
     // Said of the list before, which may have been somebody else's.
     setFailed(null);
     setReplaced(null);
     return now;
-  });
+  }, { stay: true }); // with the older ones that were loaded
   const history = state.status === "ready" ? state.data : null;
   const [loadingMore, setLoadingMore] = useState(false);
   const [notice, setNotice] = useState("");

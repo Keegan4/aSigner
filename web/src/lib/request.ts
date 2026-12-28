@@ -75,5 +75,22 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T | 
 export const actingAs = (userId: number) => ({ [ACTING_AS]: String(userId) });
 export const SOMEBODY_ELSE = "Somebody else has signed in to aSigner in this browser since this page was opened.";
 
+/**
+ * Who is signed in, and `rest` of theirs, asked for at the same time; null when nobody is. When `rest`
+ * cannot be had and they are not `shown`, whose page it was until now, it fails with 409, as if the server
+ * had been told whose: nothing on the page is theirs (hooks/useLoad.ts).
+ */
+export async function withMe<T>(rest: Promise<T | null>, shown?: number): Promise<{ user: number; rest: T } | null> {
+  const asked = getJson<{ id: number }>("/api/me");
+  try {
+    const [me, theirs] = await Promise.all([asked, rest]);
+    return me && theirs && { user: me.id, rest: theirs };
+  } catch (error) {
+    const me = await asked; // unless that is what failed
+    if (!me) return null;
+    throw me.id === shown ? error : new RequestError(problem(error), 409);
+  }
+}
+
 /** What to tell the user about something that was thrown. */
 export const problem = (error: unknown) => (error instanceof RequestError ? error.message : BROKEN);

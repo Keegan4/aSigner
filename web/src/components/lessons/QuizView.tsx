@@ -59,7 +59,7 @@ function makeQuiz(lesson: Lesson, direction: Direction, pool?: Sign[]): Quiz {
 
 export function QuizView() {
   const { slug } = useParams<{ slug: string }>();
-  const state = useLesson(slug);
+  const state = useLesson(slug, { stay: true }); // with the quiz under way
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [chosen, setChosen] = useState<number | null>(null);
 

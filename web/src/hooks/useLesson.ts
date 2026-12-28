@@ -21,8 +21,9 @@ export async function loadLesson(slug: string): Promise<{ lesson: Lesson; progre
   return { lesson: answer.json<Lesson>(), progress };
 }
 
-export function useLesson(slug: string): LessonState {
-  const { state, retry } = useLoad(() => loadLesson(slug), { key: slug });
+/** `stay` as in useLoad. */
+export function useLesson(slug: string, { stay }: { stay?: boolean } = {}): LessonState {
+  const { state, retry } = useLoad(() => loadLesson(slug), { key: slug, stay });
   if (state.status === "error") return { ...state, retry };
   if (state.status === "loading") return state;
   return state.data ? { status: "ready", ...state.data } : { status: "missing" };

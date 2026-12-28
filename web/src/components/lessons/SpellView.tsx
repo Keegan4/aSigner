@@ -23,12 +23,13 @@ import { MAX_WORD, scoredLetters, spell, wordsFrom } from "@/lib/spelling";
  */
 export function SpellView() {
   const { slug } = useParams<{ slug: string }>();
-  const state = useLesson(slug);
+  const state = useLesson(slug, { stay: true }); // with the word being typed
   // Held apart from the lesson, which is loaded again whenever the page is shown.
   const [word, setWord] = useState<{ slug: string; queue: ReviewSign[] } | null>(null);
   const lessonPage = `/lessons/${encodeURIComponent(slug)}`;
 
-  if (word?.slug === slug) {
+  // A page that is left is only hidden, but has no slug any more. Its word is to be there on coming back.
+  if (word && (!slug || word.slug === slug)) {
     const another = () => setWord(null);
     return (
       <SignSession
@@ -37,6 +38,7 @@ export function SpellView() {
         back={lessonPage}
         backLabel="Back to lesson"
         load={async () => word.queue}
+        keepDone
         signIn="spell words and keep your progress"
         empty={null}
         moveOn

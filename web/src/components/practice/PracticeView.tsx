@@ -14,7 +14,7 @@ import { MOCK_PRACTICE } from "@/lib/practice";
 export function PracticeView() {
   const { slug } = useParams<{ slug: string }>();
   const wanted = Number(useSearchParams().get("sign"));
-  const state = useLesson(slug);
+  const state = useLesson(slug, { stay: true }); // with the last result
   if (state.status !== "ready") return <LessonFallback state={state} />;
 
   const { lesson, progress } = state;

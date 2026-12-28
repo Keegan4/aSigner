@@ -39,6 +39,7 @@ export function SignSession({
   header,
   moveOn,
   extra,
+  keepDone = false,
 }: {
   /** In the page's title, before each sign. */
   name: string;
@@ -62,13 +63,15 @@ export function SignSession({
   moveOn?: boolean;
   /** As in PracticeSession. */
   extra?: boolean;
+  /** `load` always gives the same signs, so one that is done is still there on coming back as well. */
+  keepDone?: boolean;
 }) {
   const { state, setData, retry } = useLoad(
     async () => {
       const queue = await load();
       return queue && start(queue);
     },
-    { key: loadKey, keep: underWay },
+    { key: loadKey, keep: keepDone ? (session) => session !== null : underWay, stay: true },
   );
   const session = state.status === "ready" ? state.data : null;
   const Unit = unit[0].toUpperCase() + unit.slice(1);

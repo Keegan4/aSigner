@@ -7,10 +7,13 @@ export type Clip = { id: string; saved_at: string; frames: number | null; fps: n
 export type ClipPage = { clips: Clip[]; next: string | null };
 
 const PAGE = 20;
+/** The most the server gives at once. */
+const MAX_PAGE = 100;
 
-/** The user's clips of a sign, newest first, from `before` on; null when signed out. */
-export function fetchClips(user: number, label: string, before?: string): Promise<ClipPage | null> {
-  const query = new URLSearchParams({ label, limit: String(PAGE), ...(before && { before }) });
+/** The user's clips of a sign, newest first, from `before` on; null when signed out. It asks for as many as are `shown` already. */
+export function fetchClips(user: number, label: string, { before, shown = 0 }: { before?: string; shown?: number } = {}): Promise<ClipPage | null> {
+  const limit = Math.min(Math.max(PAGE, shown), MAX_PAGE);
+  const query = new URLSearchParams({ label, limit: String(limit), ...(before && { before }) });
   return getJson<ClipPage>(`/api/clips?${query}`, { headers: actingAs(user) });
 }
 

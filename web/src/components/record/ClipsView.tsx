@@ -12,24 +12,21 @@ import { IconRecord } from "@/components/ui/Icons";
 import { Shell } from "@/components/ui/Shell";
 import { InSight, LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
-import { getJson, type Me } from "@/lib/api";
+import { getJson } from "@/lib/api";
 import { type Clip, type ClipPage, fetchClips, lengthText } from "@/lib/clips";
 import { visibleMain } from "@/lib/focusMain";
-import { actingAs, request, RequestError } from "@/lib/request";
+import { actingAs, request, RequestError, withMe } from "@/lib/request";
 import { signName } from "@/lib/takes";
 
 type Sign = { label: string; count: number };
 type Overview = { user: number; signs: Sign[] };
 
-/** The signed-in user and how many clips they have of each sign; null when signed out. */
-async function load(): Promise<Overview | null> {
-  const [me, counts] = await Promise.all([
-    getJson<Me>("/api/me"),
-    getJson<Record<string, number>>("/api/clips/counts"),
-  ]);
-  if (!me || !counts) return null;
-  const signs = Object.entries(counts).map(([label, count]) => ({ label, count }));
-  return { user: me.id, signs: signs.sort((a, b) => signName(a.label).localeCompare(signName(b.label), "en")) };
+/** The signed-in user and how many clips they have of each sign; null when signed out. `shown` is whose are on the page. */
+async function load(shown?: number): Promise<Overview | null> {
+  const now = await withMe(getJson<Record<string, number>>("/api/clips/counts"), shown);
+  if (!now) return null;
+  const signs = Object.entries(now.rest).map(([label, count]) => ({ label, count }));
+  return { user: now.user, signs: signs.sort((a, b) => signName(a.label).localeCompare(signName(b.label), "en")) };
 }
 
 const whenText = (clip: Clip) => new Date(clip.saved_at).toLocaleString();
@@ -40,13 +37,13 @@ export function ClipsView() {
   const [failed, setFailed] = useState<string | null>(null);
   /** The user whose clips these were when the server said that somebody else is signed in. */
   const [replaced, setReplaced] = useState<number | null>(null);
-  const { state, setData, retry } = useLoad(async () => {
-    const now = await load();
+  const { state, setData, retry } = useLoad<Overview | null>(async (shown) => {
+    const now = await load(shown?.user);
     // Said of the list before, which may have been somebody else's.
     setFailed(null);
     setReplaced(null);
     return now;
-  });
+  }, { stay: true }); // with the lists that are open
   const overview = state.status === "ready" ? state.data : null;
   const [notice, setNotice] = useState("");
   const focusAfter = useRef<string | null>(null);
@@ -238,7 +235,10 @@ function ClipList({
   onDelete: (clip: Clip, next: string | undefined) => Promise<boolean>;
   onReplaced: () => void;
 }) {
-  const { state, setData, retry } = useLoad<ClipPage | null>(() => fetchClips(user, label));
+  const { state, setData, retry } = useLoad<ClipPage | null>(
+    (page) => fetchClips(user, label, { shown: page?.clips.length }),
+    { stay: true }, // with the further ones that were loaded
+  );
   const [loadingMore, setLoadingMore] = useState(false);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState<string | null>(null);
@@ -260,7 +260,7 @@ function ClipList({
   async function more(before: string) {
     setLoadingMore(true);
     try {
-      const page = await fetchClips(user, label, before);
+      const page = await fetchClips(user, label, { before });
       setFailed(false);
       firstNew.current = page?.clips[0]?.id ?? "";
       setData((p) => page && (p?.next === before ? { clips: [...p.clips, ...page.clips], next: page.next } : p));
