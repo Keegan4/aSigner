@@ -66,6 +66,35 @@ test("past translations are loaded page by page and can be deleted", async ({ pa
   await expect(page.getByText("Sentence 59.", { exact: true })).toHaveCount(0);
 });
 
+test("a translation deleted while the list is being loaded again stays away", async ({ page, api }) => {
+  await api.reset({ translations: 3 });
+  await page.goto("/translations");
+  await expect(page.getByText("Sentence 2.", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Progress", exact: true }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Your progress" })).toBeVisible();
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => (arrive = resolve));
+  let answered = 0;
+  await page.route("**/api/translations?*", async (route) => {
+    const response = await route.fetch(); // from before the deletion
+    if (answered === 0) await held;
+    await route.fulfill({ response });
+    answered++;
+  });
+  const asked = page.waitForRequest("**/api/translations?*");
+  await page.goBack();
+  await asked;
+  await page.getByRole("button", { name: "Delete translation: Sentence 2.", exact: true }).click();
+  await page.getByRole("button", { name: "Yes, delete translation: Sentence 2." }).click();
+  await expect(page.getByText("Sentence 2.", { exact: true })).toHaveCount(0);
+  arrive();
+  await expect.poll(() => answered).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(page.getByText("Sentence 2.", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Sentence 3.", { exact: true })).toBeVisible();
+  expect(answered).toBe(2); // asked once more, for what may have been missed
+});
+
 // Safari and Chrome keep a page silent until it has spoken because of a click or key.
 for (const remembered of [true, false])
   test(`sentences are spoken when that is turned on ${remembered ? "in an earlier visit" : "now"}`, async ({ page }) => {

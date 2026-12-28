@@ -19,7 +19,9 @@ export const retryAll = () => [...failed].forEach((again) => again());
  * Loads what a page shows, each time it is shown and when `key` changes. On an
  * error, `retry` asks again for everything on the page that failed, and coming
  * back online does so by itself. `keep` may say that data already there is to
- * stay as it is when the page is shown again.
+ * stay as it is when the page is shown again. An answer on its way while
+ * `setData` changes what is there is not used, since it may be from before the
+ * change, and asked for once more.
  *
  * `load` must end by itself, as `request` does.
  */
@@ -30,6 +32,7 @@ export function useLoad<T>(
   const [state, setState] = useState<Loaded<T>>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const latest = useRef({ load, keep, state });
+  const changes = useRef(0);
   useEffect(() => {
     latest.current = { load, keep, state };
   });
@@ -40,6 +43,7 @@ export function useLoad<T>(
     let left = false;
     let wrong = false;
     let cameBack = false;
+    const before = changes.current;
     // Listens from the start: the connection may be back before a request it broke is known to have failed.
     const online = () => {
       if (wrong) again();
@@ -59,6 +63,7 @@ export function useLoad<T>(
         if (left) return;
         wrong = next.status === "error";
         if (wrong && cameBack) again();
+        else if (!wrong && changes.current !== before) setAttempt((n) => n + 1);
         else setState(next);
       });
     return () => {
@@ -79,6 +84,7 @@ export function useLoad<T>(
   }, [wrong]);
 
   const setData = useCallback<Dispatch<SetStateAction<T>>>((next) => {
+    if (latest.current.state.status === "ready") changes.current++;
     setState((s) =>
       s.status === "ready" ? { status: "ready", data: next instanceof Function ? next(s.data) : next } : s,
     );
