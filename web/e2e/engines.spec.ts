@@ -52,3 +52,9 @@ test("a page out of the back/forward cache does not show what is somebody's who 
   expect(await kept()).toBe(false);
   forgive(consoleErrors, /401 \(Unauthorized\)/);
 });
+
+test("practice does not wait for which ways there are to sign in", async ({ page }) => {
+  await page.route("**/api/auth/methods", () => {}); // never answered
+  await page.goto("/lessons/alphabet/practice");
+  await expect(record(page)).toBeEnabled({ timeout: 10_000 }); // the request itself gives up after 15 s
+});

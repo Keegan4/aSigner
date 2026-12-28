@@ -30,10 +30,10 @@ const SessionContext = createContext<Session | null>(null);
  * asks again when the tab is come back to, and when the server says so to a page.
  */
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const { state, setData, retry } = useLoad(() =>
-    Promise.all([getJson<Me>("/api/me"), getJson<{ dev: boolean }>("/api/auth/methods").catch(() => null)]),
-  );
-  const [me, methods] = state.status === "ready" ? state.data : [state.status === "error" ? null : undefined, null];
+  // Apart, because practice waits for the user's name, and for nothing else here.
+  const { state, setData, retry } = useLoad(() => getJson<Me>("/api/me"));
+  const { state: methods } = useLoad(() => getJson<{ dev: boolean }>("/api/auth/methods"));
+  const me = state.status === "ready" ? state.data : state.status === "error" ? null : undefined;
 
   const [openedFor, setOpenedFor] = useState<number | null>(null);
   if (me && openedFor === null) setOpenedFor(me.id);
@@ -55,7 +55,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         now = await getJson<Me>("/api/me").catch(() => undefined);
       } while (again);
       asking = false;
-      if (now !== undefined) setData(([me, methods]) => [now?.id === me?.id ? me : now, methods]);
+      if (now !== undefined) setData((me) => (now?.id === me?.id ? me : now));
     };
     const stop = onOtherUser(check);
     document.addEventListener("visibilitychange", check);
@@ -85,7 +85,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return true;
   }, []);
 
-  const session = { me, openedFor, failed: state.status === "error", retry, devLogin: Boolean(methods?.dev), signOut };
+  const session = { me, openedFor, failed: state.status === "error", retry, devLogin: methods.status === "ready" && Boolean(methods.data?.dev), signOut };
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 }
 
