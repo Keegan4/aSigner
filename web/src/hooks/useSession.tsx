@@ -2,6 +2,7 @@
 
 import { createContext, type ReactNode, useCallback, useContext } from "react";
 
+import { useBroughtBack } from "@/hooks/useBroughtBack";
 import { useLoad } from "@/hooks/useLoad";
 import { getJson, type Me } from "@/lib/api";
 import { request } from "@/lib/request";
@@ -29,6 +30,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     Promise.all([getJson<Me>("/api/me"), getJson<{ dev: boolean }>("/api/auth/methods").catch(() => null)]),
   );
   const [me, methods] = state.status === "ready" ? state.data : [state.status === "error" ? null : undefined, null];
+
+  // A page out of the back/forward cache may be from before a sign-out, and still show what is that user's.
+  useBroughtBack(async () => {
+    if (!me) return;
+    const now = await getJson<Me>("/api/me").catch(() => undefined);
+    if (now !== undefined && now?.id !== me.id) window.location.reload();
+  });
 
   const signOut = useCallback(async () => {
     const res = await request("/api/auth/logout", { method: "POST" }).catch(() => null);

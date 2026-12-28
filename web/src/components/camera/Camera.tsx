@@ -1,8 +1,9 @@
 "use client";
 
-import type { ComponentProps } from "react";
+import { type ComponentProps, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { useBroughtBack } from "@/hooks/useBroughtBack";
 import { useLoad } from "@/hooks/useLoad";
 import { RequestError } from "@/lib/request";
 
@@ -29,9 +30,12 @@ function loadTracker(): Promise<Tracker> {
  */
 export function CameraTracker(props: ComponentProps<Tracker>) {
   const { state, retry } = useLoad(loadTracker);
+  // Safari has ended the camera then, and the tracker would wait for its next picture for ever.
+  const [start, setStart] = useState(0);
+  useBroughtBack(() => setStart((n) => n + 1));
   if (state.status === "ready") {
     const Tracker = state.data;
-    return <Tracker {...props} />;
+    return <Tracker key={start} {...props} />;
   }
   return (
     <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-3 rounded-card bg-stage p-6 text-center text-sm text-on-stage">
