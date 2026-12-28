@@ -60,6 +60,30 @@ test("every page says when the server fails, and tries again in place", async ({
   forgive(consoleErrors, /500 \(Internal Server Error\)/);
 });
 
+test("a lesson that is gone does not take the others along, but one that could not be had is asked for again", async ({
+  page,
+  api,
+  consoleErrors,
+}) => {
+  const missed = (gloss: string) => Array.from({ length: 5 }, (): [string, number, boolean] => [gloss, 1, false]);
+  await api.reset({ due: ["GOOD", "A"], attempts: [...missed("GOOD"), ...missed("A")] });
+  const words = "**/api/lessons/basic-words";
+  for (const [path, heading] of [["/review", "Review: A"], ["/progress/practice", "Extra practice: A"]]) {
+    await page.route(words, (route) => route.fulfill({ status: 404, json: { detail: "Lesson not found" } }));
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+    await expect(page.getByText("Sign 1 of 1")).toBeVisible();
+    await page.unroute(words);
+    await page.route(words, (route) => route.abort());
+    await page.reload();
+    await expect(alert(page)).toContainText("cannot be reached right now");
+    await page.unroute(words);
+    await retry(page).click();
+    await expect(page.getByText(/^Sign 1 of/)).toBeVisible();
+  }
+  forgive(consoleErrors, /404 \(Not Found\)|ERR_FAILED/);
+});
+
 test("no page waits forever for a server that does not answer", async ({ page }) => {
   await page.clock.install();
   for (const [path, content] of PAGES) {

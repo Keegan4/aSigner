@@ -4,16 +4,13 @@ import { SignSession } from "@/components/practice/SignSession";
 import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconCircleCheck } from "@/components/ui/Icons";
-import { getJson, type Lesson, type Progress } from "@/lib/api";
-import { dueLessons, reviewQueue } from "@/lib/review";
+import { getJson, type Progress } from "@/lib/api";
+import { dueLessons, loadLessons, reviewQueue } from "@/lib/review";
 
 async function load() {
   const progress = await getJson<Progress>("/api/progress");
   if (!progress) return null;
-  const lessons = await Promise.all(
-    dueLessons(progress).map((slug) => getJson<Lesson>(`/api/lessons/${encodeURIComponent(slug)}`)),
-  );
-  return reviewQueue(progress, lessons.filter((l) => l !== null));
+  return reviewQueue(progress, await loadLessons(dueLessons(progress)));
 }
 
 /** One session over every sign that is due, whichever lesson it is in. */
