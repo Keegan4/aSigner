@@ -81,6 +81,7 @@ test("signed out, a lesson can be read and learning asks to sign in", async ({ p
   await page.getByRole("link", { name: "Start with Fingerspelling A-Z" }).click();
   await expect(page.getByRole("link", { name: "Practise this lesson" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Start", exact: true })).toHaveCount(0);
+  await expect(page.locator("main a.bg-accent").filter({ visible: true })).toHaveText(["Sign in with Google"]);
   await page.goto("/lessons/alphabet/learn");
   await expect(page.getByRole("main")).toContainText("learn step by step and keep your progress");
   expect(consoleErrors.filter((e) => !e.includes("401 (Unauthorized)"))).toEqual([]);

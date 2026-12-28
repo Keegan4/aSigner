@@ -51,7 +51,8 @@ export function LessonView() {
           )}
           <ButtonLink
             href={`${base}/practice`}
-            variant={todo.length > 0 ? "secondary" : "primary"}
+            // Signed out, that is the button to sign in: nothing is scored without.
+            variant={!progress || todo.length > 0 ? "secondary" : "primary"}
             icon={<IconHand size={18} />}
           >
             Practise this lesson
