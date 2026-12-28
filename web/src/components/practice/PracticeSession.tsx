@@ -271,8 +271,9 @@ export function PracticeSession({
   }, [begin]);
 
   // On most screens the camera and what comes of an attempt do not both fit, so each is shown in its turn.
+  // So is Record, for whoever opens the page: it is below the camera, and nothing above says that it is there.
   useEffect(() => {
-    if (shownTag.current !== undefined && shownTag.current !== tag) bringIntoView(stage.current);
+    if (shownTag.current !== tag) bringIntoView(stage.current);
     shownTag.current = tag;
   }, [tag]);
   // Not when the next attempt is about to start by itself: that outcome is drawn on the video.

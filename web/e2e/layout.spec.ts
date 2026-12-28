@@ -25,6 +25,8 @@ for (const [name, viewport] of [
       await page.goto("/lessons/alphabet/learn");
       const camera = page.getByTestId("fake-camera");
       const record = page.getByRole("button", { name: "Record" });
+      await whole(camera);
+      await whole(record); // by itself, or a newcomer would not know that it is there
       await show(page, "C"); // misses A and B
 
       for (const [sign, next] of [["A", "B"], ["B", "C"]]) {
