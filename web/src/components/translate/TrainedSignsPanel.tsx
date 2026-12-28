@@ -8,6 +8,7 @@ import { SearchInput } from "@/components/ui/Field";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import type { ModelInfo, SignStat } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { dayText } from "@/lib/dates";
 
 const IDLE_LABEL = "_idle"; // server/app/recognition/features.py
 /** Fewer training clips than this and a sign is marked as thinly covered (ml/train.py asks for 5). */
@@ -122,7 +123,7 @@ export function TrainedSignsPanel({
             {model.trained_at && (
               <>
                 <dt className="text-muted">Trained</dt>
-                <dd className="text-right">{new Date(model.trained_at).toLocaleDateString()}</dd>
+                <dd className="text-right">{dayText(new Date(model.trained_at))}</dd>
               </>
             )}
           </dl>

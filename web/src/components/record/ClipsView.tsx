@@ -16,6 +16,7 @@ import { useLoad } from "@/hooks/useLoad";
 import { useOwnList } from "@/hooks/useOwnList";
 import { getJson } from "@/lib/api";
 import { type Clip, type ClipPage, fetchClips, lengthText } from "@/lib/clips";
+import { timeText } from "@/lib/dates";
 import { isOtherUser, withMe } from "@/lib/request";
 import { signName } from "@/lib/takes";
 
@@ -30,7 +31,7 @@ async function load(shown?: Overview): Promise<Overview | null> {
   return { user: now.user, signs: signs.sort((a, b) => signName(a.label).localeCompare(signName(b.label), "en")) };
 }
 
-const whenText = (clip: Clip) => new Date(clip.saved_at).toLocaleString();
+const whenText = (clip: Clip) => timeText(new Date(clip.saved_at));
 const deleteButton = (id: string | undefined) => (id ? `[data-delete-id="${id}"]` : null);
 const clipsText = (n: number) => `${n} ${n === 1 ? "clip" : "clips"}`;
 

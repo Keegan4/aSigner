@@ -13,6 +13,7 @@ import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/S
 import { useFocusAfter } from "@/hooks/useFocusAfter";
 import { useOwnList } from "@/hooks/useOwnList";
 import { getJson, type Translation } from "@/lib/api";
+import { timeText } from "@/lib/dates";
 import { actingAs, withMe } from "@/lib/request";
 import { hush, speak } from "@/lib/speech";
 
@@ -203,7 +204,7 @@ function Row({
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-3 text-sm">
         <time dateTime={row.created_at} className="inline-flex items-center gap-1.5 text-muted">
           <IconClock size={16} />
-          {new Date(row.created_at).toLocaleString()}
+          {timeText(new Date(row.created_at))}
         </time>
         <Deletable name={`translation: ${row.sentence}`} focusId={row.id} onDelete={onDelete}>
           <Button

@@ -97,7 +97,7 @@ describe("when to come back", () => {
     const times = ["2026-12-28T17:00:00Z", "2026-12-29T09:30:00Z", "2026-12-29T17:00:00Z"] as const;
     vi.stubEnv("TZ", "Asia/Singapore");
     expect(next(...times)).toBe("2 signs come back tomorrow, the first at 1:00.");
-    expect(day(times[0])).toBe("29/12/2026");
+    expect(day(times[0])).toBe("29 Dec 2026");
     vi.stubEnv("TZ", "America/Los_Angeles");
     expect(next(...times)).toBe("1 sign comes back today at 9:00.");
     expect(day(times[0])).toBe("Today 9:00");
@@ -106,7 +106,7 @@ describe("when to come back", () => {
   it("names a time at which the sign is due, not one just before", () => {
     vi.stubEnv("TZ", "UTC");
     expect(day("2026-12-28T17:00:01Z")).toBe("Today 17:01");
-    expect(day("2026-12-28T23:59:30Z")).toBe("29/12/2026");
+    expect(day("2026-12-28T23:59:30Z")).toBe("29 Dec 2026");
     expect(next("2026-12-28T23:59:30Z")).toBe("1 sign comes back tomorrow at 0:00.");
   });
 
@@ -114,7 +114,7 @@ describe("when to come back", () => {
     vi.stubEnv("TZ", "Asia/Singapore");
     expect(next("2027-01-04T02:00:00Z", "2027-01-20T02:00:00Z")).toBe("1 sign comes back on 4 January.");
     const newYear = new Date("2026-12-31T04:00:00Z");
-    expect(reviewDay("2027-01-01T04:00:00Z", newYear, "en-GB")).toBe("01/01/2027");
+    expect(reviewDay("2027-01-01T04:00:00Z", newYear, "en-GB")).toBe("1 Jan 2027");
   });
 
   it("counts from the first sign that is not due, and says nothing without one", () => {

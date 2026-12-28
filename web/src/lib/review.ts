@@ -1,4 +1,5 @@
 import type { Lesson, Progress, Sign } from "@/lib/api";
+import { dayText } from "@/lib/dates";
 import { canScore } from "@/lib/guided";
 import { actingAs, getJson, isOtherUser, RequestError } from "@/lib/request";
 
@@ -96,7 +97,7 @@ const timeOf = (at: Date, locale?: string) => at.toLocaleTimeString(locale, { ho
 /** The day of a review to come, in the reader's own time zone; for today the time, before which it is not due. */
 export function reviewDay(next: string, now = new Date(), locale?: string): string {
   const at = minuteOf(next);
-  return isDay(at, now) ? `Today ${timeOf(at, locale)}` : at.toLocaleDateString(locale);
+  return isDay(at, now) ? `Today ${timeOf(at, locale)}` : dayText(at, locale);
 }
 
 /** When the next signs that are not due yet come back, and how many that day. Null when there are none that can be scored. */
