@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { drawnOn, expect, saveClip, signIn, test } from "./test";
+import { drawnOn, expect, forgive, saveClip, signIn, test } from "./test";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const clips = (page: Page) => page.getByRole("listitem").filter({ hasNot: page.getByRole("heading") }).filter({ has: page.getByRole("time") });
@@ -123,8 +123,7 @@ test("a take deleted here is not taken off the count again by going back and und
   await button(page, /^Delete last take/).click();
   await expect(page.getByRole("status").filter({ hasText: "Deleted the last take" })).toBeVisible();
   await expect(page.getByText("0 of 25 for this sign", { exact: true })).toBeVisible();
-  expect(consoleErrors.filter((e) => !/404 \(Not Found\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /404 \(Not Found\)/);
 });
 
 test("reading goes on from the first clip that was not there, also when one is deleted meanwhile", async ({ page, api }) => {
@@ -177,8 +176,7 @@ test("a failed deletion says so, and a clip that is gone already is no failure",
   await ask();
   await expect(clips(page)).toHaveCount(1);
   await expect(alert(page)).toHaveCount(0);
-  expect(consoleErrors.filter((e) => !/ERR_FAILED|404 \(Not Found\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /ERR_FAILED|404 \(Not Found\)/);
 });
 
 test("a page left open neither shows nor deletes the clips of whoever signs in since", async ({ page, consoleErrors }) => {
@@ -196,6 +194,5 @@ test("a page left open neither shows nor deletes the clips of whoever signs in s
   expect(await counts(page)).toEqual({ A: 1 });
   await signIn(page, "developer");
   expect(await counts(page)).toEqual({ A: 1 });
-  expect(consoleErrors.filter((e) => !/409 \(Conflict\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /409 \(Conflict\)/);
 });

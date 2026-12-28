@@ -1,6 +1,6 @@
 import type { Locator } from "@playwright/test";
 
-import { expect, realPractice, result, show, test } from "./test";
+import { expect, forgive, realPractice, result, show, test } from "./test";
 
 declare global {
   interface Window {
@@ -200,7 +200,6 @@ test.describe("large text", () => {
       await expect(page.getByRole("banner").getByRole("link", { name: "Sign in with Google" })).toBeVisible();
       await check(`${path}, signed out`);
     }
-    expect(consoleErrors.filter((e) => !e.includes("401 (Unauthorized)"))).toEqual([]);
-    consoleErrors.length = 0;
+    forgive(consoleErrors, /401 \(Unauthorized\)/);
   });
 });

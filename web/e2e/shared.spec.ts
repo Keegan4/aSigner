@@ -2,7 +2,7 @@ import path from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { comeBack, expect, realPractice, result, saveClip, signIn, test } from "./test";
+import { comeBack, expect, forgive, realPractice, result, saveClip, signIn, test } from "./test";
 
 // A page is open for one person when another signs in, in another tab of the same
 // browser. What the page does next must not be done as that other person.
@@ -41,7 +41,7 @@ test("practice is never stored for whoever signs in since", async ({ page, conso
   consoleErrors.length = 0; // requests made while offline
 });
 
-test("live translations are never stored for whoever signs in since", async ({ page, consoleErrors }) => {
+test("live translations are never stored for whoever signs in since", async ({ page }) => {
   await page.goto("/translations");
   await expect(page.getByRole("link", { name: "Your account: Local developer" })).toBeVisible();
   await signIn(page, "somebody else");
@@ -55,10 +55,9 @@ test("live translations are never stored for whoever signs in since", async ({ p
   expect((await stored(page)).translations).toBe(0);
   await reload(page);
   await expect(end).toBeEnabled();
-  expect(consoleErrors).toEqual([]);
 });
 
-test("a video's sentences are never stored for whoever signs in since", async ({ page, consoleErrors }) => {
+test("a video's sentences are never stored for whoever signs in since", async ({ page }) => {
   await page.goto("/translate/video");
   await page.getByLabel("Video file").setInputFiles(path.join(__dirname, "clip.webm"));
   await page.getByRole("switch", { name: "Save sentences to my history" }).press("Space");
@@ -67,7 +66,6 @@ test("a video's sentences are never stored for whoever signs in since", async ({
   await expect(told(page).or(page.getByRole("button", { name: "Translate again" }))).toBeVisible();
   expect((await stored(page)).translations).toBe(0);
   await reload(page);
-  expect(consoleErrors).toEqual([]);
 });
 
 test("past translations are neither said to be deleted nor mixed with those of whoever signs in since", async ({
@@ -91,8 +89,7 @@ test("past translations are neither said to be deleted nor mixed with those of w
   await expect(page.getByText("No translations yet.")).toBeVisible();
   await signIn(page, "developer");
   expect((await stored(page)).translations).toBe(60);
-  expect(consoleErrors.filter((e) => !/409 \(Conflict\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /409 \(Conflict\)/);
 });
 
 /** Goes to the lessons and back, with no page load. */
@@ -132,8 +129,7 @@ test("what went wrong with the translations of one person is not said to the nex
   await leaveAndReturn(page);
   await expect(more).toBeVisible();
   await expect(told(page)).toHaveCount(0); // they are the one signed in again
-  expect(consoleErrors.filter((e) => !/ERR_FAILED|409 \(Conflict\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /ERR_FAILED|409 \(Conflict\)/);
 });
 
 test("what went wrong with the clips of one person is not said to the next", async ({ page, consoleErrors }) => {
@@ -161,8 +157,7 @@ test("what went wrong with the clips of one person is not said to the next", asy
   await leaveAndReturn(page);
   await expect(page.getByText("1 clip", { exact: true })).toBeVisible();
   await expect(told(page)).toHaveCount(0);
-  expect(consoleErrors.filter((e) => !/ERR_FAILED|409 \(Conflict\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /ERR_FAILED|409 \(Conflict\)/);
 });
 
 const note = (page: Page) => page.getByRole("banner").getByText("Somebody else is signed in now.");
@@ -204,8 +199,7 @@ test("a tab opened signed out hears of a sign-in in another one", async ({ page,
   await comeBack(page);
   await expect(named(page, "Local developer")).toBeVisible();
   await expect(page.getByRole("button", { name: "End sentence" })).toBeEnabled();
-  expect(consoleErrors.filter((e) => !/401 \(Unauthorized\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
 });
 
 test("the header asks again when somebody signed in while it was asking", async ({ page }) => {
@@ -274,6 +268,5 @@ test("takes that wait to be saved outlast the change of name", async ({ page, co
   await page.getByRole("button", { name: "Save again" }).click();
   await expect(waiting).toHaveCount(0);
   expect((await stored(page)).clips).toBe(1);
-  expect(consoleErrors.filter((e) => !/ERR_FAILED|409 \(Conflict\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /ERR_FAILED|409 \(Conflict\)/);
 });

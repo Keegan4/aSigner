@@ -2,7 +2,7 @@ import path from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { expect, realPractice, show, test } from "./test";
+import { expect, forgive, realPractice, show, test } from "./test";
 
 /** Every page that asks the server for something, and what it shows once it has it. */
 const PAGES: [path: string, content: (page: Page) => ReturnType<Page["locator"]>][] = [
@@ -29,12 +29,6 @@ const retry = (page: Page) => alert(page).getByRole("button", { name: "Try again
 async function noReload(page: Page) {
   await page.evaluate(() => Object.assign(window, { stillHere: true }));
   return async () => expect(await page.evaluate(() => "stillHere" in window)).toBe(true);
-}
-
-/** What the browser says of the failures a test makes on purpose. */
-function forgive(consoleErrors: string[], expected: RegExp) {
-  expect(consoleErrors.filter((e) => !expected.test(e))).toEqual([]);
-  consoleErrors.length = 0;
 }
 
 test.beforeEach(({ api }) => api.reset({ due: ["A"], translations: 1 }));

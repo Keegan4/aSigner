@@ -1,14 +1,9 @@
 import type { Page } from "@playwright/test";
 
-import { expect, result, saveClip, signIn, test } from "./test";
+import { expect, forgive, leave, result, saveClip, signIn, test } from "./test";
 
 const main = (page: Page) => page.getByRole("main").filter({ visible: true });
 const button = (page: Page, name: string | RegExp) => main(page).getByRole("button", { name });
-
-const leave = async (page: Page) => {
-  await page.getByRole("link", { name: "Camera check" }).first().click();
-  await expect(page).toHaveURL(/check/);
-};
 
 /** Leaves the page and comes back to it while the server fails for what matches `broken`. */
 async function comeBackTo(page: Page, broken: RegExp) {
@@ -30,8 +25,7 @@ async function mend(page: Page, broken: RegExp) {
 }
 
 test.afterEach(({ consoleErrors }) => {
-  expect(consoleErrors.filter((e) => !/500 \(Internal|409 \(Conflict|ERR_FAILED|401 \(Unauth/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /500 \(Internal|409 \(Conflict|ERR_FAILED|401 \(Unauth/);
 });
 
 test("the outcome of a session outlasts a page that cannot be loaded again", async ({ page }) => {

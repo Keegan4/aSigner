@@ -51,6 +51,12 @@ export const test = base.extend<Fixtures, { api: ApiServer }>({
   ],
 });
 
+/** Empties `consoleErrors`, in which the browser reports what a test had fail on purpose, and nothing else. */
+export function forgive(consoleErrors: string[], expected: RegExp) {
+  expect(consoleErrors.filter((e) => !expected.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+}
+
 /** Changes what the fake camera sees from now on. */
 export function show(page: Page, sign: "A" | "B" | "C" | null) {
   return page.evaluate((s) => {
@@ -77,6 +83,12 @@ export function drawnOn(canvas: Locator) {
     const { data } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
     return data.filter((v, i) => i % 4 === 3 && v > 0).length;
   });
+}
+
+/** Goes to another page with no page load, so that this one is only hidden. */
+export async function leave(page: Page) {
+  await page.getByRole("link", { name: "Camera check" }).first().click();
+  await expect(page).toHaveURL(/check/);
 }
 
 /** Comes back to the page, as to a tab that was not in front. */

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, show, signIn, test } from "./test";
+import { expect, forgive, leave, show, signIn, test } from "./test";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
 const target = (page: Page) => page.getByRole("region", { name: "Sign to record" });
@@ -91,8 +91,7 @@ test("counts that take longer to come than a take does are not asked for again a
   await page.clock.install();
   await page.goto("/record");
   await expect(target(page)).toContainText("0 of 25 for this sign");
-  await page.getByRole("link", { name: "Camera check" }).first().click();
-  await expect(page).toHaveURL(/check/);
+  await leave(page);
 
   // From now on each question is answered only once another take is saved.
   let asked = 0;
@@ -153,8 +152,7 @@ for (const path of ["/record", "/train"])
     await keepGoing(page).press("Space");
     await button(page, "Record").click();
     await expect(status(page, "Get the sign ready")).toBeVisible();
-    await page.getByRole("link", { name: "Camera check" }).first().click();
-    await expect(page).toHaveURL(/check/);
+    await leave(page);
     await page.evaluate(() => (window.e2ePaused = true));
     await page.goBack();
     await cannotRecord();
@@ -239,8 +237,7 @@ test("a take of a sign that has as many as can be kept is refused, and does not 
   );
   await expect(waiting(page)).toHaveCount(0);
   await expect(target(page)).toContainText("200 of 25 for this sign");
-  expect(consoleErrors.filter((e) => !/429 \(Too Many Requests\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /429 \(Too Many Requests\)/);
 });
 
 test("a take whose deletion was not confirmed can be deleted again, and those before it too", async ({ page, consoleErrors }) => {
@@ -259,14 +256,12 @@ test("a take whose deletion was not confirmed can be deleted again, and those be
   await expect(target(page)).toContainText("1 of 25 for this sign");
   await button(page, "Delete last take").click();
   await expect(target(page)).toContainText("0 of 25 for this sign");
-  expect(consoleErrors.filter((e) => !/ERR_FAILED|404 \(Not Found\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /ERR_FAILED|404 \(Not Found\)/);
 });
 
 test("a take that was deleted or stored although nobody heard of it is counted once, also after leaving the page", async ({ page, consoleErrors }) => {
   const comeBack = async () => {
-    await page.getByRole("link", { name: "Camera check" }).first().click();
-    await expect(page).toHaveURL(/check/);
+    await leave(page);
     const counted = page.waitForResponse("**/api/clips/counts");
     await page.goBack();
     await counted;
@@ -296,8 +291,7 @@ test("a take that was deleted or stored although nobody heard of it is counted o
   await button(page, "Save again").click();
   await expect(button(page, "Save again")).toHaveCount(0);
   await expect(target(page)).toContainText("1 of 25 for this sign");
-  expect(consoleErrors.filter((e) => !/ERR_FAILED|404 \(Not Found\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /ERR_FAILED|404 \(Not Found\)/);
 });
 
 const waiting = (page: Page) => page.getByRole("status").filter({ hasText: "The server did not confirm" });
@@ -366,8 +360,7 @@ for (const { path, url, ofYours, stored } of [
     await expect(waiting(page)).toHaveCount(0);
     await expect(target(page)).toContainText(`0 of 25 ${ofYours}`);
     expect(await stored(page)).toBe(0);
-    expect(consoleErrors.filter((e) => !/ERR_FAILED/.test(e))).toEqual([]);
-    consoleErrors.length = 0;
+    forgive(consoleErrors, /ERR_FAILED/);
   });
 
 for (const [path, list] of [["/record", "**/api/lessons"], ["/train", "**/api/training/signs"]] as const)
@@ -376,8 +369,7 @@ for (const [path, list] of [["/record", "**/api/lessons"], ["/train", "**/api/tr
     await page.route(/\/api\/(clips|training\/samples)\?/, (route) => route.abort(), { times: 1 });
     await button(page, "Record").click();
     await expect(waiting(page)).toBeVisible();
-    await page.getByRole("link", { name: "Camera check" }).first().click();
-    await expect(page).toHaveURL(/check/);
+    await leave(page);
     await page.route(list, (route) => route.abort());
     const failed = page.waitForEvent("requestfailed", (r) => /api\/(lessons|training\/signs)$/.test(r.url()));
     await page.goBack();
@@ -390,8 +382,7 @@ for (const [path, list] of [["/record", "**/api/lessons"], ["/train", "**/api/tr
     await button(page, "Save again").click();
     await expect(status(page, "The take was saved.")).toBeVisible();
     await expect(target(page)).toContainText("1 of 25");
-    expect(consoleErrors.filter((e) => !/ERR_FAILED/.test(e))).toEqual([]);
-    consoleErrors.length = 0;
+    forgive(consoleErrors, /ERR_FAILED/);
   });
 
 test("takes on a page left open are never stored under whoever signs in since", async ({ page, consoleErrors }) => {
@@ -424,11 +415,9 @@ test("takes on a page left open are never stored under whoever signs in since", 
 
   // Coming back to the page as somebody else starts it afresh.
   await signIn(page, "somebody else");
-  await page.getByRole("link", { name: "Camera check" }).first().click();
-  await expect(page).toHaveURL(/check/);
+  await leave(page);
   await page.goBack();
   await expect(target(page)).toContainText("0 of 25 for this sign");
   await expect(button(page, "Delete last take")).toBeDisabled();
-  expect(consoleErrors.filter((e) => !/ERR_FAILED|409 \(Conflict\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /ERR_FAILED|409 \(Conflict\)/);
 });

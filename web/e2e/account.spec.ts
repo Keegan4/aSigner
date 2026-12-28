@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
 import { API, WEB } from "./ports";
-import { expect, signIn, test } from "./test";
+import { expect, forgive, signIn, test } from "./test";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const alert = (page: Page) => page.getByRole("main").getByRole("alert");
@@ -86,8 +86,7 @@ test("a refusal that comes after the page was left is not said to whoever comes 
   await expect(button(page, "Download my data")).toBeEnabled();
   await page.waitForTimeout(300);
   await expect(alert(page)).toHaveCount(0);
-  expect(consoleErrors.filter((e) => !/409 \(Conflict\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /409 \(Conflict\)/);
 });
 
 test("no stray key or double click deletes the account", async ({ page }) => {
@@ -133,8 +132,7 @@ test("deleting the account signs out, says so and leaves nothing", async ({ page
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Your account", exact: true })).toBeVisible();
   await expect(page.locator("dl dd")).toHaveText(["0", "0", "0", "0"]);
-  expect(consoleErrors.filter((e) => !e.includes("401 (Unauthorized)"))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
 });
 
 test("a deletion that failed can be tried again, also when only its answer was lost", async ({ page, context, consoleErrors }) => {
@@ -158,8 +156,7 @@ test("a deletion that failed can be tried again, also when only its answer was l
   await expect(forGood(page)).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "Your account is deleted" })).toBeVisible();
-  expect(consoleErrors.filter((e) => !/401 \(Unauthorized\)|500 \(Internal|ERR_FAILED/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /401 \(Unauthorized\)|500 \(Internal|ERR_FAILED/);
 });
 
 test("a page left open deletes neither whoever signs in since nor claims to have done it", async ({ page, context, consoleErrors }) => {
@@ -174,8 +171,7 @@ test("a page left open deletes neither whoever signs in since nor claims to have
   await expect(alert(page)).toContainText("You are signed out, so this did nothing.");
   await signIn(page, "developer");
   expect((await (await page.request.get("/api/me/stored")).json()).attempts).toBe(2);
-  expect(consoleErrors.filter((e) => !/401 \(Unauthorized\)|409 \(Conflict\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /401 \(Unauthorized\)|409 \(Conflict\)/);
 });
 
 test("a page left open gives nobody the data of whoever signs in since", async ({ page, context, consoleErrors }) => {
@@ -204,8 +200,7 @@ test("a page left open gives nobody the data of whoever signs in since", async (
   await expect(page).toHaveURL("/api/me/export");
   await expect(page.getByText('{"detail":"Somebody else has signed in"}')).toBeVisible();
   expect(files).toEqual([]);
-  expect(consoleErrors.filter((e) => !/401 \(Unauthorized\)|409 \(Conflict\)/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /401 \(Unauthorized\)|409 \(Conflict\)/);
 });
 
 test("another origin cannot delete the account, on this site or off it", async ({ page, consoleErrors }) => {

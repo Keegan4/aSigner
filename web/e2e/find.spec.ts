@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, test } from "./test";
+import { expect, forgive, test } from "./test";
 
 const field = (page: Page) => page.getByLabel("Find a sign");
 const found = (page: Page) => page.getByRole("list", { name: "Signs found" }).getByRole("listitem");
@@ -58,8 +58,7 @@ test("signed out, signs are found as well, without any progress", async ({ page,
   await expect(found(page).getByRole("img")).toHaveCount(0);
   await page.getByRole("link", { name: "FRIEND" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Practise: FRIEND" })).toBeVisible();
-  expect(consoleErrors.filter((e) => !e.includes("401 (Unauthorized)"))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
 });
 
 test("names that could not be loaded are said to be missing, not that nothing matches", async ({ page, context, consoleErrors }) => {
@@ -84,6 +83,5 @@ test("names that could not be loaded are said to be missing, not that nothing ma
   await expect(alert).toContainText("You are offline.");
   await context.setOffline(false);
   await expect(found(page)).toHaveCount(1);
-  expect(consoleErrors.filter((e) => !/500 \(Internal|ERR_INTERNET_DISCONNECTED/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /500 \(Internal|ERR_INTERNET_DISCONNECTED/);
 });

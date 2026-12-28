@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { TRACKING_FILES } from "../src/lib/trackingAhead";
-import { expect, test } from "./test";
+import { expect, forgive, test } from "./test";
 
 // That the real tracker then finds the files in the browser's cache is not covered here: the
 // camera is made up, and Playwright turns the cache off for what it answers itself.
@@ -75,8 +75,7 @@ test("nothing is fetched ahead for somebody who is signed out", async ({ page, c
     await wait(page);
   }
   expect(asked).toEqual([]);
-  expect(consoleErrors.filter((error) => !error.includes("401"))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /401/);
 });
 
 test("nothing is fetched ahead where no attempt could be scored", async ({ page, api }) => {

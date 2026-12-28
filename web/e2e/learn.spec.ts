@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, realPractice, result, test } from "./test";
+import { expect, forgive, realPractice, result, test } from "./test";
 
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 
@@ -84,6 +84,5 @@ test("signed out, a lesson can be read and learning asks to sign in", async ({ p
   await expect(page.locator("main a.bg-accent").filter({ visible: true })).toHaveText(["Sign in with Google"]);
   await page.goto("/lessons/alphabet/learn");
   await expect(page.getByRole("main")).toContainText("learn step by step and keep your progress");
-  expect(consoleErrors.filter((e) => !e.includes("401 (Unauthorized)"))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
 });

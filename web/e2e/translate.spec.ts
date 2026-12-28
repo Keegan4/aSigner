@@ -1,4 +1,4 @@
-import { expect, show, test } from "./test";
+import { expect, forgive, show, test } from "./test";
 
 test("new signs are shown while the last sentence is being written", async ({ page, api }) => {
   await page.goto("/translate");
@@ -36,8 +36,7 @@ test("the page reconnects after the server restarts, and keeps what it had", asy
   await expect(soFar.getByText("B", { exact: true })).toBeVisible();
 
   // The browser reports each try while the server was away, and nothing else.
-  expect(consoleErrors.filter((e) => !/WebSocket connection to .* failed/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /WebSocket connection to .* failed/);
 });
 
 test("past translations are loaded page by page and can be deleted", async ({ page, api }) => {
@@ -112,8 +111,7 @@ test("what goes wrong far down the list is seen there", async ({ page, api, cons
   await expect(alert).toContainText("That translation could not be deleted. Try again.");
   await expect(alert).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("button", { name: "Delete translation: Sentence 30.", exact: true })).toBeFocused();
-  expect(consoleErrors.filter((e) => !e.includes("ERR_FAILED"))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /ERR_FAILED/);
 });
 
 // Safari and Chrome keep a page silent until it has spoken because of a click or key.
@@ -181,8 +179,7 @@ test("translate asks somebody signed out to sign in, and leaves the camera alone
   await expect(page.getByTestId("fake-camera")).toHaveCount(0);
   await page.waitForTimeout(500);
   await expect(page.getByTestId("fake-camera")).toHaveCount(0);
-  expect(consoleErrors.filter((e) => !/401 \(Unauthorized/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /401 \(Unauthorized/);
 });
 
 test("the translator keeps its sentences while the header finds out who is signed in", async ({ page, consoleErrors }) => {
@@ -197,6 +194,5 @@ test("the translator keeps its sentences while the header finds out who is signe
   await expect(page.getByRole("main")).toContainText("A sentence.");
   await expect(page.getByText("Connected", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("main")).toContainText("A sentence.");
-  expect(consoleErrors.filter((e) => !/ERR_FAILED/.test(e))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /ERR_FAILED/);
 });

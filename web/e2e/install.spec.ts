@@ -1,5 +1,5 @@
 import { WEB } from "./ports";
-import { expect, test } from "./test";
+import { expect, forgive, test } from "./test";
 
 test("a sign-in that did not work leads back into the app, which says so", async ({ page, context, consoleErrors }) => {
   await context.clearCookies();
@@ -13,8 +13,7 @@ test("a sign-in that did not work leads back into the app, which says so", async
   await page.reload();
   await expect(page.getByRole("link", { name: "Your account: Local developer" })).toBeVisible();
   await expect(said).toHaveCount(0);
-  expect(consoleErrors.filter((e) => !e.includes("401 (Unauthorized)"))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
 });
 
 test("the app can be put on a home screen, with icons of its own", async ({ page }) => {

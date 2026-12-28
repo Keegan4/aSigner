@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import axe from "axe-core";
 
-import { comeBack, expect, saveClip, show, signIn, test } from "./test";
+import { comeBack, expect, forgive, saveClip, show, signIn, test } from "./test";
 
 /** Every page, and what shows that it has finished loading. */
 const PAGES: [path: string, ready: (page: Page) => Promise<unknown>][] = [
@@ -140,8 +140,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.getByRole("heading", { name: "Your account is deleted" })).toBeVisible();
       await expectAccessible(page, "account deleted");
       // The browser reports each question the server answers with "sign in first", and nothing else.
-      expect(consoleErrors.filter((e) => !e.includes("401 (Unauthorized)"))).toEqual([]);
-      consoleErrors.length = 0;
+      forgive(consoleErrors, /401 \(Unauthorized\)/);
     });
   });
 }

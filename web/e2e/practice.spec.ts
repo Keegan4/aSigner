@@ -1,4 +1,4 @@
-import { expect, realPractice, result, show, test } from "./test";
+import { expect, forgive, realPractice, result, show, test } from "./test";
 
 // Scored by /ws/practice with the stand-in model, which knows only A, B and C,
 // and stored: the other tests of practice use made-up results.
@@ -70,8 +70,7 @@ test("a link to a sign leads to that one, whichever was practised last", async (
     await page.getByRole("link", { name: `Practise ${sign}` }).click();
     await practised(sign);
   }
-  expect(consoleErrors.filter((e) => !e.includes("ERR_INTERNET_DISCONNECTED"))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /ERR_INTERNET_DISCONNECTED/);
 });
 
 test("an attempt cannot be begun before the camera runs", async ({ page }) => {
@@ -104,8 +103,7 @@ test("signed out, practice asks to sign in and leaves the camera alone", async (
   await expect(main.getByRole("link", { name: "Sign in with Google" })).toBeVisible();
   await expect(main.getByText("Sign in first.")).toBeVisible();
   await expect(main.getByRole("button", { name: "Start" }).first()).toBeDisabled();
-  expect(consoleErrors.filter((e) => !e.includes("401 (Unauthorized)"))).toEqual([]);
-  consoleErrors.length = 0;
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
 });
 
 test.describe("on a phone", () => {
