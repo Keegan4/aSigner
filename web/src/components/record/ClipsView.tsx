@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 
 import { ClipReplay } from "@/components/record/ClipReplay";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -10,90 +10,57 @@ import { Deletable } from "@/components/ui/Deletable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconRecord } from "@/components/ui/Icons";
 import { Shell } from "@/components/ui/Shell";
-import { InSight, LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
+import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { useFocusAfter } from "@/hooks/useFocusAfter";
 import { useLoad } from "@/hooks/useLoad";
+import { useOwnList } from "@/hooks/useOwnList";
 import { getJson } from "@/lib/api";
 import { type Clip, type ClipPage, fetchClips, lengthText } from "@/lib/clips";
-import { visibleMain } from "@/lib/focusMain";
-import { actingAs, request, RequestError, withMe } from "@/lib/request";
+import { isOtherUser, withMe } from "@/lib/request";
 import { signName } from "@/lib/takes";
 
 type Sign = { label: string; count: number };
 type Overview = { user: number; signs: Sign[] };
 
 /** The signed-in user and how many clips they have of each sign; null when signed out. `shown` is whose are on the page. */
-async function load(shown?: number): Promise<Overview | null> {
-  const now = await withMe(getJson<Record<string, number>>("/api/clips/counts"), shown);
+async function load(shown?: Overview): Promise<Overview | null> {
+  const now = await withMe(getJson<Record<string, number>>("/api/clips/counts"), shown?.user);
   if (!now) return null;
   const signs = Object.entries(now.rest).map(([label, count]) => ({ label, count }));
   return { user: now.user, signs: signs.sort((a, b) => signName(a.label).localeCompare(signName(b.label), "en")) };
 }
 
 const whenText = (clip: Clip) => new Date(clip.saved_at).toLocaleString();
+const deleteButton = (id: string | undefined) => (id ? `[data-delete-id="${id}"]` : null);
 const clipsText = (n: number) => `${n} ${n === 1 ? "clip" : "clips"}`;
 
 /** Every clip the user has saved on /record, by sign, to look at and to delete. */
 export function ClipsView() {
-  const [failed, setFailed] = useState<string | null>(null);
-  /** The user whose clips these were when the server said that somebody else is signed in. */
-  const [replaced, setReplaced] = useState<number | null>(null);
-  const { state, setData, retry } = useLoad<Overview | null>(async (shown) => {
-    const now = await load(shown?.user);
-    // Said of the list before, which may have been somebody else's.
-    setFailed(null);
-    setReplaced(null);
-    return now;
-  }, { stay: true }); // with the lists that are open
+  const { state, setData, retry, trouble, say, remove } = useOwnList(load);
   const overview = state.status === "ready" ? state.data : null;
   const [notice, setNotice] = useState("");
-  const focusAfter = useRef<string | null>(null);
-
-  // Once what was deleted is off the page, the focus goes to what took its place, or to the page.
-  useEffect(() => {
-    const target = focusAfter.current;
-    if (target === null) return;
-    focusAfter.current = null;
-    const main = visibleMain();
-    (main?.querySelector<HTMLElement>(`[data-delete-id="${target}"]`) ?? main)?.focus();
-  }, [state]);
-
-  const user = overview?.user ?? 0;
-
-  /** Resolves true when it is gone. */
-  async function remove(path: string, what: string) {
-    const answer = await request(`/api/clips${path}`, { method: "DELETE", headers: actingAs(user) }).catch(() => null);
-    if (answer?.status === 409) {
-      setReplaced(user);
-      return false;
-    }
-    // 404 means it is already gone, which is what was asked for.
-    if (!answer || (!answer.ok && answer.status !== 404)) {
-      setFailed(`${what} could not be deleted. Try again.`);
-      return false;
-    }
-    setFailed(null);
-    setReplaced(null);
-    return true;
-  }
+  const focusAfter = useFocusAfter(state);
 
   /** What to focus once a sign has gone from the list. */
   function besides(label: string) {
     const signs = overview?.signs ?? [];
     const at = signs.findIndex((s) => s.label === label);
-    return (signs[at + 1] ?? signs[at - 1])?.label ?? "";
+    return deleteButton((signs[at + 1] ?? signs[at - 1])?.label);
   }
 
   async function removeSign({ label }: Sign) {
-    if (!(await remove(`?${new URLSearchParams({ label })}`, `The clips of ${signName(label)}`))) return false;
-    focusAfter.current = besides(label);
+    const query = new URLSearchParams({ label });
+    if (!(await remove(`/api/clips?${query}`, `The clips of ${signName(label)} could not be deleted. Try again.`)))
+      return false;
+    focusAfter(besides(label));
     setNotice(`All clips of ${signName(label)} deleted.`);
     setData((o) => o && { ...o, signs: o.signs.filter((s) => s.label !== label) });
     return true;
   }
 
   async function removeClip({ label, count }: Sign, clip: Clip, next: string | undefined) {
-    if (!(await remove(`/${label}/${clip.id}`, "That clip"))) return false;
-    focusAfter.current = next ?? (count > 1 ? label : besides(label));
+    if (!(await remove(`/api/clips/${label}/${clip.id}`, "That clip could not be deleted. Try again."))) return false;
+    focusAfter(next || count > 1 ? deleteButton(next ?? label) : besides(label));
     // Named, because the same words again would not be read out.
     setNotice(`Clip from ${whenText(clip)} deleted.`);
     setData(
@@ -128,19 +95,7 @@ export function ClipsView() {
           <p role="status" className="sr-only">
             {notice}
           </p>
-          {replaced === user ? (
-            <InSight>
-              <SomebodyElse />
-            </InSight>
-          ) : (
-            failed && (
-              <InSight>
-                <Callout tone="danger" role="alert">
-                  {failed}
-                </Callout>
-              </InSight>
-            )
-          )}
+          {trouble}
           {overview.signs.length === 0 ? (
             <EmptyState
               icon={<IconRecord size={24} />}
@@ -157,12 +112,12 @@ export function ClipsView() {
             <ul className="flex flex-col gap-3">
               {overview.signs.map((sign) => (
                 <SignClips
-                  key={`${user}:${sign.label}`}
-                  user={user}
+                  key={`${overview.user}:${sign.label}`}
+                  user={overview.user}
                   sign={sign}
                   onDeleteAll={() => removeSign(sign)}
                   onDelete={(clip, next) => removeClip(sign, clip, next)}
-                  onReplaced={() => setReplaced(user)}
+                  onRefused={(error) => say(null, error)}
                 />
               ))}
             </ul>
@@ -178,13 +133,14 @@ function SignClips({
   sign,
   onDeleteAll,
   onDelete,
-  onReplaced,
+  onRefused,
 }: {
   user: number;
   sign: Sign;
   onDeleteAll: () => Promise<boolean>;
   onDelete: (clip: Clip, next: string | undefined) => Promise<boolean>;
-  onReplaced: () => void;
+  /** Told when somebody else has signed in. */
+  onRefused: (error: unknown) => void;
 }) {
   const [open, setOpen] = useState(false);
   const list = useId();
@@ -217,7 +173,7 @@ function SignClips({
       </div>
       {open && (
         <div id={list}>
-          <ClipList user={user} label={sign.label} onDelete={onDelete} onReplaced={onReplaced} />
+          <ClipList user={user} label={sign.label} onDelete={onDelete} onRefused={onRefused} />
         </div>
       )}
     </Card>
@@ -228,12 +184,13 @@ function ClipList({
   user,
   label,
   onDelete,
-  onReplaced,
+  onRefused,
 }: {
   user: number;
   label: string;
   onDelete: (clip: Clip, next: string | undefined) => Promise<boolean>;
-  onReplaced: () => void;
+  /** Told when somebody else has signed in. */
+  onRefused: (error: unknown) => void;
 }) {
   const { state, setData, retry } = useLoad<ClipPage | null>(
     (page) => fetchClips(user, label, { shown: page?.clips.length }),
@@ -242,15 +199,7 @@ function ClipList({
   const [loadingMore, setLoadingMore] = useState(false);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState<string | null>(null);
-  const items = useRef<HTMLUListElement>(null);
-  const firstNew = useRef<string | null>(null);
-
-  // Reading goes on from the first new row, or from the page when there was none.
-  useEffect(() => {
-    if (firstNew.current === null) return;
-    (items.current?.querySelector<HTMLElement>(`[data-clip-id="${firstNew.current}"]`) ?? visibleMain())?.focus();
-    firstNew.current = null;
-  }, [state]);
+  const focusAfter = useFocusAfter(state);
 
   if (state.status === "loading") return <LoadingBlock label="Loading the clips…" lines={2} />;
   if (state.status === "error") return <ServerUnreachable message={state.message} onRetry={retry} />;
@@ -262,10 +211,10 @@ function ClipList({
     try {
       const page = await fetchClips(user, label, { before });
       setFailed(false);
-      firstNew.current = page?.clips[0]?.id ?? "";
+      focusAfter(page?.clips.length ? `[data-clip-id="${page.clips[0].id}"]` : null); // reading goes on there
       setData((p) => page && (p?.next === before ? { clips: [...p.clips, ...page.clips], next: page.next } : p));
     } catch (e) {
-      if (e instanceof RequestError && e.status === 409) onReplaced();
+      if (isOtherUser(e)) onRefused(e);
       else setFailed(true);
     }
     setLoadingMore(false);
@@ -273,7 +222,7 @@ function ClipList({
 
   return (
     <div className="flex flex-col gap-3">
-      <ul ref={items} className="flex flex-col divide-y divide-line border-t border-line">
+      <ul className="flex flex-col divide-y divide-line border-t border-line">
         {clips.map((clip, i) => {
           const when = whenText(clip);
           const name = `clip of ${signName(label)} from ${when}`;

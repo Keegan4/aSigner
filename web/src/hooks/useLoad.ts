@@ -2,7 +2,7 @@
 
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 
-import { problem, RequestError } from "@/lib/request";
+import { isOtherUser, problem } from "@/lib/request";
 
 export type Loaded<T> =
   | { status: "loading" }
@@ -25,7 +25,7 @@ type Options<T> = {
   keep?: (data: T) => boolean;
   /**
    * For a page that holds more than what it loaded: what is there also outlasts a later load that
-   * fails. Not one that fails with 409, for what is there is then somebody else's.
+   * fails, unless that is because somebody else has signed in (`isOtherUser`): it is not theirs.
    */
   stay?: boolean;
 };
@@ -90,8 +90,7 @@ export function useLoad<T>(
       if (left) return;
       overtaken.current = 0;
       const { stay, state } = latest.current;
-      const theirs = !(error instanceof RequestError && error.status === 409);
-      const stays = stay && theirs && state.status === "ready";
+      const stays = stay && !isOtherUser(error) && state.status === "ready";
       if (!stays) setState({ status: "error", message: problem(error) });
       onceBack = stays ? askAgain : startOver;
       if (cameBack) onceBack();

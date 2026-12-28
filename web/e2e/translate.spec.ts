@@ -1,4 +1,4 @@
-import { expect, forgive, show, test } from "./test";
+import { expect, forgive, leave, show, test } from "./test";
 
 test("new signs are shown while the last sentence is being written", async ({ page, api }) => {
   await page.goto("/translate");
@@ -92,6 +92,31 @@ test("a translation deleted while the list is being loaded again stays away", as
   await expect(page.getByText("Sentence 2.", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Sentence 3.", { exact: true })).toBeVisible();
   expect(answered).toBe(2); // asked once more, for what may have been missed
+});
+
+test("a deletion that failed while the list was being loaded again is still said once that is there", async ({ page, api, consoleErrors }) => {
+  await api.reset({ translations: 3 });
+  await page.goto("/translations");
+  await expect(page.getByText("Sentence 2.", { exact: true })).toBeVisible();
+  await leave(page);
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route("**/api/translations?*", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.route("**/api/translations/*", (route) => route.abort());
+  await page.goBack();
+  await page.getByRole("button", { name: "Delete translation: Sentence 2.", exact: true }).click();
+  await page.getByRole("button", { name: "Yes, delete translation: Sentence 2." }).click();
+  const said = page.getByRole("alert").filter({ hasText: "That translation could not be deleted." });
+  await expect(said).toBeVisible();
+  const listed = page.waitForResponse("**/api/translations?*");
+  arrive();
+  await listed;
+  await page.waitForTimeout(500);
+  await expect(said).toBeVisible();
+  forgive(consoleErrors, /ERR_FAILED/);
 });
 
 test("what goes wrong far down the list is seen there", async ({ page, api, consoleErrors }) => {

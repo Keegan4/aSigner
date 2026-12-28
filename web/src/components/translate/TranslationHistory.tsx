@@ -1,20 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button, ButtonLink } from "@/components/ui/Button";
-import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { Deletable } from "@/components/ui/Deletable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { GlossTokens } from "@/components/ui/Gloss";
 import { IconChat, IconCheck, IconClock, IconCopy, IconSpeaker } from "@/components/ui/Icons";
 import { Shell } from "@/components/ui/Shell";
-import { InSight, LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
-import { useLoad } from "@/hooks/useLoad";
+import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { useFocusAfter } from "@/hooks/useFocusAfter";
+import { useOwnList } from "@/hooks/useOwnList";
 import { getJson, type Translation } from "@/lib/api";
-import { visibleMain } from "@/lib/focusMain";
-import { actingAs, request, RequestError, withMe } from "@/lib/request";
+import { actingAs, withMe } from "@/lib/request";
 import { hush, speak } from "@/lib/speech";
 
 type History = {
@@ -49,23 +48,12 @@ async function fetchOlder({ user }: History, before: number): Promise<History | 
   return rows && page(user, rows);
 }
 
-const MAIN = "main#main";
-
 export function TranslationHistory() {
-  const [failed, setFailed] = useState<string | null>(null);
-  /** The user whose list this was when the server said that somebody else is signed in. */
-  const [replaced, setReplaced] = useState<number | null>(null);
-  const { state, setData, retry } = useLoad<History | null>(async (shown) => {
-    const now = await fetchFirst(shown ?? undefined);
-    // Said of the list before, which may have been somebody else's.
-    setFailed(null);
-    setReplaced(null);
-    return now;
-  }, { stay: true }); // with the older ones that were loaded
+  const { state, setData, retry, trouble, say, clear, remove } = useOwnList(fetchFirst);
   const history = state.status === "ready" ? state.data : null;
   const [loadingMore, setLoadingMore] = useState(false);
   const [notice, setNotice] = useState("");
-  const focusAfter = useRef<string | null>(null);
+  const focusAfter = useFocusAfter(state);
   const [canSpeak, setCanSpeak] = useState(false);
 
   useEffect(() => {
@@ -79,17 +67,14 @@ export function TranslationHistory() {
 
   async function loadMore(from: History, before: number) {
     setLoadingMore(true);
-    const page = await fetchOlder(from, before).catch((e: unknown) => {
-      if (e instanceof RequestError && e.status === 409) setReplaced(from.user);
-      else setFailed("Older translations could not be loaded. Try again.");
-    });
+    const page = await fetchOlder(from, before).catch((e: unknown) =>
+      say("Older translations could not be loaded. Try again.", e),
+    );
     setLoadingMore(false);
     if (page === undefined) return;
     if (page === null) return setData(null);
-    setFailed(null);
-    setReplaced(null);
-    // Reading goes on from the first new row, or stays put when there was nothing older.
-    focusAfter.current = page.rows.length ? `[data-row-id="${page.rows[0].id}"]` : MAIN;
+    clear();
+    focusAfter(page.rows.length ? `[data-row-id="${page.rows[0].id}"]` : null); // reading goes on there
     setNotice(
       page.rows.length === 0
         ? "No older translations."
@@ -103,55 +88,25 @@ export function TranslationHistory() {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      setFailed("The browser did not allow copying. Select the text instead.");
+      say("The browser did not allow copying. Select the text instead.");
       return false;
     }
-    setFailed(null);
+    say(null);
     setNotice(`Copied: ${text}`);
     return true;
   }
 
-  async function remove(id: number) {
-    if (!history) return false;
-    const headers = actingAs(history.user);
-    const res = await request(`/api/translations/${id}`, { method: "DELETE", headers }).catch(() => null);
-    if (res?.status === 409) {
-      setReplaced(history.user);
-      return false;
-    }
-    // 404 means it is already gone, which is what was asked for.
-    if (!res || (!res.ok && res.status !== 404)) {
-      setFailed("That translation could not be deleted. Try again.");
-      return false;
-    }
-    setFailed(null);
-    setReplaced(null);
-    setData((h) => h && { ...h, rows: h.rows.filter((r) => r.id !== id) });
-    return true;
-  }
-
   /** Deletes after the row's confirmation, then says so and moves focus to the next row (or the page). */
-  async function confirmDelete(id: number) {
+  async function confirmDelete({ id, sentence }: Translation) {
+    if (!(await remove(`/api/translations/${id}`, "That translation could not be deleted. Try again."))) return false;
     const rows = history?.rows ?? [];
     const at = rows.findIndex((r) => r.id === id);
     const next = rows[at + 1] ?? rows[at - 1];
-    const sentence = rows[at]?.sentence;
-    const done = await remove(id);
-    if (done) {
-      focusAfter.current = next ? `[data-delete-id="${next.id}"]` : MAIN;
-      setNotice(`Translation deleted: ${sentence}`); // named, because the same words again would not be read out
-    }
-    return done;
+    focusAfter(next ? `[data-delete-id="${next.id}"]` : null);
+    setNotice(`Translation deleted: ${sentence}`); // named, because the same words again would not be read out
+    setData((h) => h && { ...h, rows: h.rows.filter((r) => r.id !== id) });
+    return true;
   }
-
-  // Once the list has rendered again, focus goes where confirmDelete or loadMore chose.
-  useEffect(() => {
-    const target = focusAfter.current;
-    if (target === null) return;
-    focusAfter.current = null;
-    const main = visibleMain();
-    (target === MAIN ? main : main?.querySelector<HTMLElement>(target))?.focus();
-  }, [state]);
 
   return (
     <Shell
@@ -182,17 +137,7 @@ export function TranslationHistory() {
           <p role="status" className="sr-only">
             {notice}
           </p>
-          {replaced === history.user ? (
-            <InSight>
-              <SomebodyElse />
-            </InSight>
-          ) : failed && (
-            <InSight>
-              <Callout tone="danger" role="alert">
-                {failed}
-              </Callout>
-            </InSight>
-          )}
+          {trouble}
           {history.rows.length === 0 && history.before === null ? (
             <EmptyState
               icon={<IconClock size={24} />}
@@ -209,7 +154,7 @@ export function TranslationHistory() {
             <>
               <ul className="flex flex-col gap-3">
                 {history.rows.map((row) => (
-                  <Row key={row.id} row={row} canSpeak={canSpeak} onCopy={copy} onDelete={confirmDelete} />
+                  <Row key={row.id} row={row} canSpeak={canSpeak} onCopy={copy} onDelete={() => confirmDelete(row)} />
                 ))}
               </ul>
               {history.before !== null && (
@@ -241,7 +186,7 @@ function Row({
   /** Resolves true when the text is on the clipboard. */
   onCopy: (text: string) => Promise<boolean>;
   /** Resolves true when the translation is gone (the row then unmounts). */
-  onDelete: (id: number) => Promise<boolean>;
+  onDelete: () => Promise<boolean>;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -260,7 +205,7 @@ function Row({
           <IconClock size={16} />
           {new Date(row.created_at).toLocaleString()}
         </time>
-        <Deletable name={`translation: ${row.sentence}`} focusId={row.id} onDelete={() => onDelete(row.id)}>
+        <Deletable name={`translation: ${row.sentence}`} focusId={row.id} onDelete={onDelete}>
           <Button
             size="sm"
             variant="ghost"

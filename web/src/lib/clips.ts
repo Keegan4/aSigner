@@ -1,5 +1,5 @@
 import { hasHand } from "@/lib/handWatch";
-import { actingAs, getJson, request, RequestError, SOMEBODY_ELSE } from "@/lib/request";
+import { actingAs, getJson, request, RequestError } from "@/lib/request";
 import { FRAME_SIZE, HAND_POINTS, POSE, POSE_POINTS } from "@/lib/tracking/features";
 
 /** One clip saved on /record (GET /api/clips). The length is null when the file is damaged. */
@@ -21,7 +21,6 @@ export function fetchClips(user: number, label: string, { before, shown = 0 }: {
 export async function clipFrames(user: number, label: string, id: string): Promise<Float32Array[] | null> {
   const answer = await request(`/api/clips/${label}/${id}`, { headers: actingAs(user) });
   if (answer.status === 401) return null;
-  if (answer.status === 409) throw new RequestError(SOMEBODY_ELSE, 409);
   if (answer.status === 404) throw new RequestError("This clip has been deleted.", 404);
   if (answer.status === 422) throw new RequestError("This clip is damaged and cannot be shown.", 422);
   if (!answer.ok) throw new RequestError("The clip could not be loaded.", answer.status);

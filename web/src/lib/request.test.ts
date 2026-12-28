@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getJson, problem, request, RequestError, TIMEOUT_MS } from "./request";
+import { onOtherUser } from "./otherUser";
+import { actingAs, getJson, isOtherUser, problem, request, RequestError, TIMEOUT_MS } from "./request";
 
 const answer = (status: number, body = "{}") => vi.fn(async () => new Response(body, { status }));
 const failure = (promise: Promise<unknown>) => promise.then(() => "no error", problem);
@@ -22,6 +23,17 @@ describe("request", () => {
     const res = await request("/x");
     expect([res.status, res.ok, res.json()]).toEqual([409, false, { detail: "taken" }]);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("fails when somebody else is signed in than the user it names, and lets the header know", async () => {
+    const heard = vi.fn();
+    const stop = onOtherUser(heard);
+    vi.stubGlobal("fetch", answer(409));
+    const error = await request("/x", { headers: actingAs(1) }).catch((e) => e);
+    stop();
+    expect(isOtherUser(error)).toBe(true);
+    expect(problem(error)).toMatch(/Somebody else has signed in/);
+    expect(heard).toHaveBeenCalledOnce();
   });
 
   it("gives up on a server that does not answer", async () => {

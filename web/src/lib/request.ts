@@ -26,7 +26,8 @@ const BROKEN = "The aSigner server has a problem right now.";
 
 /**
  * `fetch` that always ends: with the whole answer, whatever its status, or with
- * a RequestError once `timeoutMs` have passed or the connection fails. Use it
+ * a RequestError once `timeoutMs` have passed or the connection fails, or when
+ * the user named by `actingAs` is not the one signed in (`isOtherUser`). Use it
  * for every request, because `fetch` alone may wait forever.
  */
 export async function request(path: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<Answer> {
@@ -39,7 +40,10 @@ export async function request(path: string, init: RequestInit = {}, timeoutMs = 
   try {
     const res = await fetch(path, { credentials: "same-origin", ...init, signal: giveUp.signal });
     const body = await res.arrayBuffer(); // the body can stall as well
-    if (res.status === 409 && new Headers(init.headers).has(ACTING_AS)) otherUserSeen();
+    if (res.status === 409 && new Headers(init.headers).has(ACTING_AS)) {
+      otherUserSeen();
+      throw new RequestError(SOMEBODY_ELSE, 409);
+    }
     return {
       status: res.status,
       ok: res.ok,
@@ -52,7 +56,8 @@ export async function request(path: string, init: RequestInit = {}, timeoutMs = 
       },
       bytes: () => body,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof RequestError) throw error;
     throw new RequestError(slow ? TOO_SLOW : navigator.onLine === false ? OFFLINE : UNREACHABLE);
   } finally {
     clearTimeout(timer);
@@ -62,7 +67,6 @@ export async function request(path: string, init: RequestInit = {}, timeoutMs = 
 /** The answer's JSON, or null when signed out. Any other refusal is a RequestError. */
 export async function getJson<T>(path: string, init?: RequestInit): Promise<T | null> {
   const answer = await request(path, init);
-  if (answer.status === 409) throw new RequestError(SOMEBODY_ELSE, 409);
   if (answer.status === 401) return null;
   if (!answer.ok) throw new RequestError(BROKEN, answer.status);
   return answer.json<T>();
@@ -74,6 +78,8 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T | 
  */
 export const actingAs = (userId: number) => ({ [ACTING_AS]: String(userId) });
 export const SOMEBODY_ELSE = "Somebody else has signed in to aSigner in this browser since this page was opened.";
+/** Whether that is why a request failed. */
+export const isOtherUser = (error: unknown) => error instanceof RequestError && error.status === 409;
 
 /**
  * Who is signed in, and `rest` of theirs, asked for at the same time; null when nobody is. When `rest`

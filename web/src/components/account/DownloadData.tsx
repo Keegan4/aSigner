@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { SomebodyElse } from "@/components/ui/States";
 import { getJson, type Me } from "@/lib/api";
-import { actingAs, problem, RequestError } from "@/lib/request";
+import { actingAs, isOtherUser, problem } from "@/lib/request";
 
 /**
  * A form, so that the browser saves the answer as it arrives, however long it is, and the
@@ -44,7 +44,7 @@ export function DownloadData({ userId }: { userId: number }) {
       else say(() => setFailed("You are signed out. Sign in again to download your data."));
     } catch (error) {
       say(() => {
-        if (error instanceof RequestError && error.status === 409) setReplaced(true);
+        if (isOtherUser(error)) setReplaced(true);
         else setFailed(problem(error));
       });
     }
