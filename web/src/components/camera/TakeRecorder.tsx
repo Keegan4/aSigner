@@ -10,6 +10,7 @@ import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { Meter } from "@/components/ui/Meter";
 import { Announced } from "@/components/ui/States";
+import { useBroughtBack } from "@/hooks/useBroughtBack";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useStepFocus } from "@/hooks/useStepFocus";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
@@ -75,6 +76,7 @@ export function TakeRecorder({
   // As in practice, the page is there long before the camera, and is only hidden when it is left.
   const [cameraRuns, setCameraRuns] = useState(false);
   useEffect(() => () => setCameraRuns(false), []);
+  useBroughtBack(() => setCameraRuns(false));
   const { onFrame: keep } = takes;
   const onFrame = useCallback(
     (frame: Float32Array) => {

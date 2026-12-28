@@ -3,6 +3,7 @@
 import { type ComponentProps, useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { useBroughtBack } from "@/hooks/useBroughtBack";
 import { useLoad } from "@/hooks/useLoad";
 import { RequestError } from "@/lib/request";
 import { trackingAsked } from "@/lib/trackingAhead";
@@ -34,6 +35,12 @@ function loadTracker(): Promise<Tracker> {
  */
 export function CameraTracker({ onFrame, ...props }: ComponentProps<Tracker>) {
   const [runs, setRuns] = useState(false);
+  const [start, setStart] = useState(0);
+  // The camera has ended, and the tracker would wait for its next picture for ever.
+  useBroughtBack(() => {
+    setRuns(false);
+    setStart((n) => n + 1);
+  });
   useEffect(() => () => setRuns(false), []); // leaving the page only hides it, and stops the camera
   const seen = useCallback(
     (frame: Float32Array) => {
@@ -44,7 +51,7 @@ export function CameraTracker({ onFrame, ...props }: ComponentProps<Tracker>) {
   );
   return (
     <div className="@container relative">
-      <LoadedTracker {...props} onFrame={seen} />
+      <LoadedTracker key={start} {...props} onFrame={seen} />
       {!runs && (
         // On the picture, so that nothing moves when it goes; below it where the text is too large for that.
         <p className="mt-2 text-xs text-muted @min-[17rem]:absolute @min-[17rem]:inset-x-2 @min-[17rem]:bottom-2 @min-[17rem]:mt-0 @min-[17rem]:text-center @min-[17rem]:text-balance @min-[17rem]:text-on-stage">

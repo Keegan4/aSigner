@@ -14,6 +14,7 @@ import { ModelNote } from "@/components/ui/ModelNote";
 import { Demo } from "@/components/ui/Shell";
 import { Announced, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
+import { useBroughtBack } from "@/hooks/useBroughtBack";
 import { SHORTCUT_SETTING, useCharacterKeys } from "@/hooks/useCharacterKeys";
 import { usePageUser } from "@/hooks/useSession";
 import { useShortcuts } from "@/hooks/useShortcuts";
@@ -137,6 +138,7 @@ export function PracticeSession({
   const [tracking] = useState(measureRate);
   // The camera page is there long before the camera: an attempt begun meanwhile has nothing in it to score.
   const [cameraRuns, setCameraRuns] = useState(false);
+  useBroughtBack(() => setCameraRuns(false)); // it starts again (Camera.tsx)
   // "Keep going" is the remembered switch; a run is one stretch of it, from Record until something stops it.
   const [keepGoing, setKeepGoing] = useStoredFlag("keep-going", false);
   const [running, setRunning] = useState(false);
