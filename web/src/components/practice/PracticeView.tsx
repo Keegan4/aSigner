@@ -4,12 +4,16 @@ import { useParams, useSearchParams } from "next/navigation";
 
 import { PracticeLayout } from "@/components/practice/PracticeLayout";
 import { PracticeSession } from "@/components/practice/PracticeSession";
+import { Button } from "@/components/ui/Button";
+import { Callout } from "@/components/ui/Callout";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, Select } from "@/components/ui/Field";
+import { IconArrowRight } from "@/components/ui/Icons";
 import { LessonFallback, Shell } from "@/components/ui/Shell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SignInPrompt } from "@/components/ui/States";
 import { useLessonAhead } from "@/hooks/useLesson";
+import { canScore } from "@/lib/guided";
 import type { LessonAhead } from "@/lib/lessonsAhead";
 import { MOCK_PRACTICE } from "@/lib/practice";
 
@@ -34,7 +38,8 @@ export function PracticeView({ ahead }: { ahead: Promise<LessonAhead | null> }) 
     lesson.signs.findIndex((s) => s.id === wanted),
   );
   const sign = lesson.signs[index];
-  const next = lesson.signs[(index + 1) % lesson.signs.length];
+  // The next one that can be scored, back to the first after the last; this one itself when it is the only one.
+  const next = [...lesson.signs.slice(index + 1), ...lesson.signs.slice(0, index + 1)].find(canScore);
   // Kept in the address alone: leaving the page only hides it, and a link to another sign must then show that one.
   const pick = (id: number) => window.history.replaceState(null, "", `?sign=${id}`);
 
@@ -58,20 +63,42 @@ export function PracticeView({ ahead }: { ahead: Promise<LessonAhead | null> }) 
             >
               {lesson.signs.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.gloss}
+                  {canScore(s) ? s.gloss : `${s.gloss} (not scored yet)`}
                 </option>
               ))}
             </Select>
           </Field>
         }
       >
-        {state.status === "ahead" && state.session ? (
+        {!canScore(sign) ? (
+          // Said before anyone makes the sign to a camera for nothing.
+          <Callout
+            tone="warning"
+            title="This sign cannot be scored yet"
+            actions={
+              next && (
+                <Button
+                  variant="primary"
+                  onClick={(e) => {
+                    e.currentTarget.closest("main")?.focus(); // the button goes with this sign
+                    pick(next.id);
+                  }}
+                  iconAfter={<IconArrowRight size={18} />}
+                >
+                  Practise {next.gloss}
+                </Button>
+              )
+            }
+          >
+            The sign model has not learnt it.
+          </Callout>
+        ) : state.status === "ahead" && state.session ? (
           <CameraToCome />
         ) : state.status === "ready" && (state.progress || MOCK_PRACTICE) ? (
           <PracticeSession
             sign={sign}
             next={
-              lesson.signs.length > 1
+              next && next !== sign
                 ? { label: `Next: ${next.gloss}`, go: () => pick(next.id) }
                 : undefined
             }

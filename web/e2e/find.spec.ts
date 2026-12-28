@@ -38,7 +38,7 @@ test("a sign is found by its name, whichever lesson it is in, and leads to its p
   await expect(page.getByRole("heading", { level: 1, name: "Practise: WHERE" })).toBeVisible();
 
   // What was found is still there on coming back, and another sign of the same lesson can be gone to.
-  await page.getByLabel("Sign", { exact: true }).selectOption("GOOD");
+  await page.getByLabel("Sign", { exact: true }).selectOption("GOOD (not scored yet)");
   await expect(page.getByRole("heading", { level: 1, name: "Practise: GOOD" })).toBeVisible();
   await page.goBack();
   await expect(field(page)).toHaveValue("wh");
