@@ -44,6 +44,15 @@ test("a sign left during its countdown can be practised on coming back", async (
   await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
 });
 
+test("Record keeps the keyboard's focus from one attempt to the next", async ({ page }) => {
+  await page.goto("/lessons/alphabet/practice");
+  await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
+  await page.getByRole("button", { name: "Record" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(result(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeFocused();
+});
+
 test("a link to a sign leads to that one, whichever was practised last", async ({ page, context, consoleErrors }) => {
   await page.goto("/lessons/alphabet");
   const practised = (sign: string) => expect(page.getByRole("heading", { level: 1, name: `Practise: ${sign}` })).toBeVisible();

@@ -404,7 +404,9 @@ export function PracticeSession({
                   size="lg"
                   icon={running ? <IconClose size={20} /> : <IconRecord size={20} />}
                   onClick={recordOrStop}
-                  disabled={!running && !canRecord}
+                  // During an attempt it only says so, because `disabled` would take the focus from whoever pressed it.
+                  disabled={!running && !busy && !canRecord}
+                  {...(!running && busy && { "aria-disabled": true })}
                   className="sm:min-w-44"
                 >
                   {running ? "Stop" : phase.name === "result" ? "Try again" : "Record"}

@@ -94,7 +94,8 @@ export function TakeRecorder({
     loading: takes.settling === what,
     disabled: !waiting || (takes.settling !== null && takes.settling !== what),
   });
-  const undo = takes.canUndo ? takes.undo : undefined;
+  const saving = phase.name === "saving";
+  const undo = takes.canUndo && !takes.undoing && !saving ? takes.undo : undefined;
   useShortcuts({
     space: stop ?? (canRecord ? takes.record : undefined),
     escape: stop,
@@ -233,7 +234,9 @@ export function TakeRecorder({
           onNext={() => step(1)}
           onUndo={takes.undo}
           canRecord={canRecord}
-          canUndo={Boolean(undo)}
+          canUndo={takes.canUndo}
+          saving={saving}
+          undoing={takes.undoing}
           handsFree={handsFree}
           onHandsFree={(on) => {
             setHandsFree(on);

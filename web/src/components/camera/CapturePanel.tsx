@@ -79,6 +79,8 @@ export function CaptureControls({
   onUndo,
   canRecord,
   canUndo,
+  saving = false,
+  undoing = false,
   handsFree,
   onHandsFree,
 }: {
@@ -89,7 +91,12 @@ export function CaptureControls({
   onNext: () => void;
   onUndo: () => void;
   canRecord: boolean;
+  /** There is a take to delete. */
   canUndo: boolean;
+  /** A take is being saved: Record and Delete do nothing, but are not `disabled`, which would take the focus from them. */
+  saving?: boolean;
+  /** The last take is being deleted. */
+  undoing?: boolean;
   handsFree: boolean;
   onHandsFree: (on: boolean) => void;
 }) {
@@ -102,8 +109,9 @@ export function CaptureControls({
         <Button
           variant={onStop ? "secondary" : "primary"}
           size="lg"
-          onClick={onStop ?? onRecord}
-          disabled={!onStop && !canRecord}
+          onClick={onStop ?? (saving ? undefined : onRecord)}
+          disabled={!onStop && !saving && !canRecord}
+          {...(!onStop && saving && { "aria-disabled": true })}
           icon={onStop ? <IconClose size={20} /> : <IconRecord size={20} />}
         >
           {onStop ? "Stop" : "Record"}
@@ -127,7 +135,15 @@ export function CaptureControls({
           label="Keep going"
           description="Take after take, then the next sign that needs them"
         />
-        <Button size="sm" variant="danger-ghost" onClick={onUndo} disabled={!canUndo} icon={<IconTrash size={16} />}>
+        <Button
+          size="sm"
+          variant="danger-ghost"
+          onClick={saving ? undefined : onUndo}
+          disabled={!canUndo}
+          loading={undoing}
+          {...(saving && { "aria-disabled": true })}
+          icon={<IconTrash size={16} />}
+        >
           Delete last take
         </Button>
       </div>

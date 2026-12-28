@@ -146,6 +146,44 @@ test("a slow save does not end a take of the same sign begun since", async ({ pa
   await expect(target(page)).toContainText("2 of 25 for this sign");
 });
 
+for (const path of ["/record", "/train"])
+  test(`${path}: the keyboard keeps its place while takes are recorded and deleted`, async ({ page }) => {
+    // Longer than the browser takes to notice that a button with the focus cannot have it.
+    await page.route(/\/api\/(clips|training\/samples)[?/](?!counts)/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await route.continue();
+    });
+    await page.goto(path);
+    await expect(button(page, "Record")).toBeEnabled();
+    await button(page, "Record").focus();
+    for (const n of [1, 2]) {
+      await page.keyboard.press("Enter");
+      await expect(target(page)).toContainText(`${n} of 25`);
+      await expect(button(page, "Record")).toBeFocused();
+    }
+    await button(page, "Delete last take").focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter"); // nothing comes of this one
+    await expect(target(page)).toContainText("1 of 25");
+    await expect(button(page, "Delete last take")).toBeFocused();
+
+    // One of a run is saved meanwhile.
+    await keepGoing(page).press("Space");
+    await button(page, "Record").click();
+    await button(page, "Delete last take").focus();
+    await expect(target(page)).toContainText("2 of 25");
+    await expect(button(page, "Delete last take")).toBeFocused();
+    await page.keyboard.press("Escape");
+
+    await page.keyboard.press("Enter");
+    await expect(target(page)).toContainText("1 of 25");
+    await expect(button(page, "Delete last take")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(target(page)).toContainText(/(^|\D)0 of 25/);
+    await expect(button(page, "Delete last take")).toBeDisabled(); // there is none left
+    await expect(status(page, "Press Space or Record.")).toBeFocused();
+  });
+
 test("a take of a sign that has as many as can be kept is refused, and does not wait to be saved again", async ({ page, api, consoleErrors }) => {
   await api.reset({ clips: { D: 200 } });
   await page.goto("/record");

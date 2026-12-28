@@ -72,11 +72,11 @@ export function useTakes({
   const [message, setMessage] = useState<{ tone: "danger" | "success"; text: string } | null>(null);
   // All of them, since several may have gone wrong before anyone gets back to the keyboard.
   const [saved, setSaved] = useState<SavedTake[]>([]);
-  const [removing, setRemoving] = useState(false);
+  const [undoing, setUndoing] = useState(false);
   /** Good takes that could not be saved, or whose answer was lost. They wait here for a decision. */
   const [unsaved, setUnsaved] = useState<NewTake[]>([]);
   const [settling, setSettling] = useState<"saving" | "discarding" | null>(null);
-  /** Counts the times that everything waiting was saved or discarded. */
+  /** Counts the times that everything waiting was saved or discarded, or every take deleted: the button is gone then. */
   const [settled, setSettled] = useState(0);
 
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -225,7 +225,7 @@ export function useTakes({
   async function undo() {
     const take = saved.at(-1);
     if (!take) return;
-    setRemoving(true);
+    setUndoing(true);
     let gone = false;
     try {
       await store.remove(take).catch((error) => {
@@ -236,11 +236,12 @@ export function useTakes({
       setSaved((all) => all.filter((t) => t !== take));
       if (gone) await store.recount();
       else store.count(take.label, -1);
+      if (saved.length === 1) setSettled((n) => n + 1);
       setMessage({ tone: "success", text: `Deleted the last take of ${signName(take.label)}.` });
     } catch (error) {
       setMessage({ tone: "danger", text: `The last take could not be deleted. ${problem(error)}` });
     } finally {
-      setRemoving(false);
+      setUndoing(false);
     }
   }
 
@@ -278,6 +279,7 @@ export function useTakes({
     settled,
     saveAgain: () => settle("saving", keep, "The take was not saved."),
     discard: () => settle("discarding", store.discard, "The take could not be discarded, and may have been saved."),
-    canUndo: saved.length > 0 && !removing && phase.name !== "saving",
+    canUndo: saved.length > 0,
+    undoing,
   };
 }
