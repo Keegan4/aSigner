@@ -1,17 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import type { ComponentProps } from "react";
 
 import { ButtonLink, TextLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
-import { Card } from "@/components/ui/Card";
+import { Card, cardLinkCover } from "@/components/ui/Card";
 import { IconArrowRight, IconHand, IconQuiz } from "@/components/ui/Icons";
 import { Demo, LessonFallback, Mastery, Shell } from "@/components/ui/Shell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SignInPrompt } from "@/components/ui/States";
 import { useLessonAhead } from "@/hooks/useLesson";
 import { useTrackingAhead } from "@/hooks/useTrackingAhead";
+import { cn } from "@/lib/cn";
 import { canScore, nextSigns } from "@/lib/guided";
 import type { LessonAhead } from "@/lib/lessonsAhead";
 import { scoredLetters } from "@/lib/spelling";
@@ -31,6 +33,10 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
   const todo = progress ? nextSigns(lesson, progress) : [];
   const begun = lesson.signs.some((s) => bySign.has(s.id));
   const letters = scoredLetters(lesson);
+  // Until a sign has something to show, a large card for each would only say 26 times that there is nothing.
+  const shown = lesson.signs.some((s) => s.demo_path || s.description);
+  // One page of the Sign Bank for the whole lesson, as for the letters.
+  const chart = lesson.signs.every((s) => s.sign_bank_url === lesson.signs[0].sign_bank_url) ? lesson.signs[0]?.sign_bank_url : null;
   const base = `/lessons/${encodeURIComponent(lesson.slug)}`;
 
   return (
@@ -45,6 +51,14 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
           <p className="mt-1 text-sm">
             {lesson.signs.length} {lesson.signs.length === 1 ? "sign" : "signs"}
             {progress && ` · ${progress.signs.filter((p) => p.category === lesson.slug).length} practised`}
+            {chart && (
+              <>
+                {" · "}
+                <TextLink href={chart} external>
+                  SgSL Sign Bank
+                </TextLink>
+              </>
+            )}
           </p>
         </>
       }
@@ -85,21 +99,51 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
           You have tried every sign here that can be scored. Each comes back for review when it is due.
         </Callout>
       )}
-      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <ul
+        className={
+          shown ? "grid gap-4 sm:grid-cols-2 lg:grid-cols-3" : "grid grid-cols-[repeat(auto-fill,minmax(min(100%,8.5rem),1fr))] gap-3"
+        }
+      >
         {lesson.signs.map((sign) => {
-          const mine = bySign.get(sign.id);
+          const mastery = progress && (canScore(sign) || bySign.has(sign.id)) && (
+            <Mastery level={bySign.get(sign.id)?.mastery ?? 0} max={progress.max_mastery} />
+          );
+          const practise = `${base}/practice?sign=${sign.id}`;
+          if (!shown) {
+            return (
+              <Card as="li" key={sign.id} padding="sm" interactive={canScore(sign)} className="flex flex-col items-start gap-2">
+                <h2 className="font-mono text-lg font-semibold tracking-tight break-all">{sign.gloss}</h2>
+                {mastery}
+                <div className="mt-auto flex flex-col items-start gap-1 text-sm">
+                  {canScore(sign) ? (
+                    <Link href={practise} className={cn("font-medium text-accent-fg", cardLinkCover)}>
+                      Practise<span className="sr-only"> {sign.gloss}</span>
+                    </Link>
+                  ) : (
+                    <span className="text-muted">Not scored yet</span>
+                  )}
+                  {!chart && sign.sign_bank_url && (
+                    // Above the link that covers the card.
+                    <TextLink href={sign.sign_bank_url} external className="relative z-10 pointer-coarse:min-h-11">
+                      Sign Bank<span className="sr-only"> entry for {sign.gloss}</span>
+                    </TextLink>
+                  )}
+                </div>
+              </Card>
+            );
+          }
           return (
             <Card as="li" key={sign.id} className="flex flex-col gap-4">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-mono text-2xl font-semibold tracking-tight break-all">{sign.gloss}</h2>
-                {progress && <Mastery level={mine?.mastery ?? 0} max={progress.max_mastery} />}
+                {mastery}
               </div>
               <Demo path={sign.demo_path} gloss={sign.gloss} />
               <p className="text-sm text-muted">
                 {sign.description ?? "Description awaiting review by an SgSL signer."}
               </p>
               <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-                <ButtonLink href={`${base}/practice?sign=${sign.id}`} size="sm" variant="secondary">
+                <ButtonLink href={practise} size="sm" variant="secondary">
                   Practise<span className="sr-only"> {sign.gloss}</span>
                 </ButtonLink>
                 {!canScore(sign) && <span className="text-muted">Not scored yet</span>}
@@ -113,6 +157,7 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
           );
         })}
       </ul>
+      {!shown && <p className="text-sm text-muted">There are no demonstrations or descriptions here yet.</p>}
     </Shell>
   );
 }
