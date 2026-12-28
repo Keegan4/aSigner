@@ -104,6 +104,7 @@ test("nothing jumps when what a page loads arrives", async ({ page }) => {
   });
   for (const [path, heading] of [
     ["/lessons/alphabet", "Fingerspelling A-Z"],
+    ["/lessons/alphabet/practice", "Practise: A"],
     ["/lessons/alphabet/quiz", "Quiz: Fingerspelling A-Z"],
     ["/account", "Your account"],
     ["/progress", "Your progress"],

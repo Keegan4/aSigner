@@ -41,6 +41,8 @@ services:
   web:
     build: ./web
     environment:
+      # For the lessons in the HTML, which the web server asks for itself. The proxy for /api has the
+      # address from the build (the argument of the same name in web/Dockerfile): change both.
       API_URL: http://server:8000
     ports:
       - "3000:3000"

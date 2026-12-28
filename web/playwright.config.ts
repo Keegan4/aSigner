@@ -27,6 +27,10 @@ export default defineConfig({
     command: `${worker === 0 ? "npm run build && " : ""}npm start -- -p ${new URL(webUrl(worker)).port}`,
     url: webUrl(worker),
     timeout: 180_000,
-    env: { E2E: "1", NEXT_PUBLIC_WS_URL: `ws://localhost:${FIRST_API_PORT}` },
+    env: {
+      E2E: "1",
+      NEXT_PUBLIC_WS_URL: `ws://localhost:${FIRST_API_PORT}`,
+      API_URL: `http://localhost:${FIRST_API_PORT + worker}`, // for the lessons in the HTML
+    },
   })),
 });

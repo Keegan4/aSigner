@@ -8,20 +8,25 @@ import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { IconArrowRight, IconHand, IconQuiz } from "@/components/ui/Icons";
 import { Demo, LessonFallback, Mastery, Shell } from "@/components/ui/Shell";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { SignInPrompt } from "@/components/ui/States";
-import { useLesson } from "@/hooks/useLesson";
+import { useLessonAhead } from "@/hooks/useLesson";
 import { useTrackingAhead } from "@/hooks/useTrackingAhead";
 import { canScore, nextSigns } from "@/lib/guided";
+import type { LessonAhead } from "@/lib/lessonsAhead";
 import { scoredLetters } from "@/lib/spelling";
 
-export function LessonView() {
+/** `ahead`: the lesson as it is in the HTML, until the browser has asked for itself. */
+export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
   const { slug } = useParams<{ slug: string }>();
-  const state = useLesson(slug);
+  const state = useLessonAhead(slug, ahead);
   // There is progress only for who is signed in, and without a sign the model knows no attempt is ever scored.
   useTrackingAhead(state.status === "ready" && state.progress !== null && state.lesson.signs.some((s) => s.can_score));
-  if (state.status !== "ready") return <LessonFallback state={state} />;
+  if (state.status !== "ready" && state.status !== "ahead") return <LessonFallback state={state} />;
 
-  const { lesson, progress } = state;
+  const { lesson } = state;
+  const progress = state.status === "ready" ? state.progress : null;
+  const signedIn = state.status === "ready" ? progress !== null : state.session;
   const bySign = new Map(progress?.signs.map((p) => [p.sign_id, p]));
   const todo = progress ? nextSigns(lesson, progress) : [];
   const begun = lesson.signs.some((s) => bySign.has(s.id));
@@ -46,6 +51,7 @@ export function LessonView() {
       actions={
         // Two beside each other until there is room for all, so that the second lines take no height from the signs below.
         <div className="grid grow grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2 sm:grid-cols-2 lg:flex">
+          {state.status === "ahead" && signedIn && <Skeleton className="min-h-11 lg:w-40" />}
           {todo.length > 0 && (
             <Way
               href={`${base}/learn`}
@@ -73,7 +79,7 @@ export function LessonView() {
         </div>
       }
     >
-      {!progress && <SignInPrompt to="practise and keep your progress" />}
+      {!signedIn && <SignInPrompt to="practise and keep your progress" />}
       {progress && begun && todo.length === 0 && lesson.signs.some(canScore) && (
         <Callout tone="success">
           You have tried every sign here that can be scored. Each comes back for review when it is due.

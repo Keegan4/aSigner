@@ -36,7 +36,8 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   // A link followed while offline waits for the connection. Without this the browser leaves
   // the app for an error page of its own, unless the page had been prefetched.
-  experimental: { useOffline: true },
+  // The servers of the browser tests share a build, which one of them would else write to while another reads.
+  experimental: { useOffline: true, ...(e2e && { isrFlushToDisk: false }) },
   partialPrefetching: true,
   turbopack: {
     ...(e2e && { resolveAlias: {

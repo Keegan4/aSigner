@@ -79,6 +79,8 @@ npm run e2e
 
 `docker compose up --build` starts Postgres, Ollama, the server and the web app. The `ollama` service has not been run yet.
 
+The web app needs the address of the API server twice (`API_URL`): when it is built, for passing on `/api`, and when it runs, for the lessons it puts into its pages. Without the second, pages work but show their lessons later.
+
 ## Training the sign model
 
 1. Add `DEV_LOGIN=true` to `.env` to sign in locally without Google (ignored unless `FRONTEND_URL` is localhost), or set up Google sign-in.

@@ -23,10 +23,11 @@ import { useTrackingAhead } from "@/hooks/useTrackingAhead";
 import { getJson, type LessonSummary, type Progress } from "@/lib/api";
 import { nextLesson } from "@/lib/guided";
 
-export function Home() {
+/** `ahead`: the lessons as they are in the HTML, until the browser has asked for itself. */
+export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
   const { me } = useSession();
   const { state, retry } = useLoad(() => getJson<LessonSummary[]>("/api/lessons"));
-  const lessons = state.status === "ready" ? (state.data ?? []) : null;
+  const lessons = state.status === "ready" ? (state.data ?? []) : state.status === "loading" ? ahead : null;
   // Read-only, for the per-lesson bars; without it the cards simply show no progress.
   const mine = useLoad(async () => (me ? getJson<Progress>("/api/progress") : null), { key: String(me?.id) });
   const progress = me && mine.state.status === "ready" ? mine.state.data : null;
@@ -132,7 +133,7 @@ export function Home() {
             ))}
           </ul>
         )}
-        {state.status === "loading" && (
+        {state.status === "loading" && !ahead && (
           <p role="status" className="sr-only">
             Loading lessons…
           </p>

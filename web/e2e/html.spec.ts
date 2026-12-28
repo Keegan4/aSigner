@@ -1,0 +1,164 @@
+import { createServer, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
+
+import type { APIRequestContext, Page } from "@playwright/test";
+
+import { API, API_PORT } from "./ports";
+import type { ApiServer } from "./server";
+import { expect, forgive, realPractice, test } from "./test";
+
+const LESSON = "/lessons/alphabet";
+const PAGES = [LESSON, `${LESSON}/practice`];
+
+/** The home page once it has the lessons: the first copies are from before there was an API server. */
+async function home(request: APIRequestContext) {
+  let html = "";
+  await expect
+    .poll(async () => (html = await (await request.get("/")).text()), { intervals: [500] })
+    .toContain("The one-handed manual alphabet");
+  return html;
+}
+
+/** Puts `listener` in the place of the API server while `run` runs. */
+async function inPlaceOf(api: ApiServer, listener: RequestListener, run: () => Promise<void>) {
+  await api.stop();
+  const other = createServer(listener);
+  await new Promise<void>((resolve) => other.listen(API_PORT, "localhost", resolve));
+  expect((other.address() as AddressInfo).port).toBe(API_PORT);
+  try {
+    await run();
+  } finally {
+    other.closeAllConnections();
+    await new Promise((resolve) => other.close(resolve));
+    await api.start();
+  }
+}
+
+/** Holds the page's code back until what it gives back is called. */
+async function withoutCode(page: Page) {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/_next/static/chunks/**/*.js*", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  return release;
+}
+
+test("nothing of whoever is signed in is in the HTML", async ({ page, api, playwright, baseURL }) => {
+  await api.reset({ due: ["A"], tried: ["B"] });
+  const nobody = await playwright.request.newContext({ baseURL });
+  try {
+    // One copy for everybody. It may be made again meanwhile, but not differently.
+    const theirs = await home(page.request);
+    expect(await home(nobody)).toBe(theirs);
+    for (const path of ["/", ...PAGES]) {
+      const answer = await page.request.get(path);
+      const html = await answer.text();
+      expect(html, path).toContain("Fingerspelling A-Z");
+      expect(html, path).not.toMatch(/Local developer|dev@localhost|next_review_at|max_mastery|Mastery \d/);
+      if (path !== "/") expect(answer.headers()["cache-control"], path).toMatch(/private.*no-store/);
+    }
+  } finally {
+    await nobody.dispose();
+  }
+});
+
+test("a lesson can be read, and its links used, before the page's code is there", async ({ page, consoleErrors }) => {
+  await home(page.request);
+  const main = page.getByRole("main");
+  const start = await withoutCode(page);
+  await page.goto("/", { waitUntil: "commit" });
+  await expect(main.getByRole("link", { name: "Start with Fingerspelling A-Z" })).toBeVisible();
+  await page.goto(LESSON, { waitUntil: "commit" });
+  await expect(main.getByRole("heading", { level: 2, name: "A", exact: true })).toBeVisible();
+  await expect(main.getByText("Sign in with Google")).toHaveCount(0);
+  await main.getByRole("link", { name: "Practise B" }).click();
+  await expect(main.getByRole("heading", { level: 1, name: "Practise: B" })).toBeVisible();
+  await expect(main.getByTestId("fake-camera")).toHaveCount(0);
+  await expect(main.getByLabel("Sign", { exact: true })).toBeDisabled();
+  start();
+  await expect(main.getByRole("button", { name: "Record" })).toBeEnabled();
+  await main.getByLabel("Sign", { exact: true }).selectOption({ label: "C" });
+  await expect(main.getByRole("heading", { level: 1, name: "Practise: C" })).toBeVisible();
+
+  await page.context().clearCookies();
+  await page.unroute("**/_next/static/chunks/**/*.js*");
+  const again = await withoutCode(page);
+  for (const path of PAGES) {
+    await page.goto(path, { waitUntil: "commit" });
+    await expect(main.getByRole("link", { name: "Sign in with Google" })).toBeVisible();
+  }
+  again();
+  forgive(consoleErrors, /401 \(Unauthorized\)|ERR_ABORTED/);
+});
+
+test("a session that is over does not start the camera", async ({ page, context, baseURL, consoleErrors }) => {
+  await realPractice(page);
+  await context.clearCookies();
+  await context.addCookies([{ name: "asigner_session", value: "over", url: baseURL! }]);
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = () => {
+      throw new Error("The camera was asked for.");
+    };
+  });
+  for (const path of PAGES) {
+    await page.goto(path);
+    await expect(page.getByRole("main").getByRole("link", { name: "Sign in with Google" })).toBeVisible();
+  }
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
+});
+
+test("a lesson's HTML is seconds old, is asked for with no cookie, and gives way to what the browser is told", async ({
+  page,
+  api,
+}) => {
+  const known = await (await page.request.get(`${API}/api/lessons/alphabet`)).json();
+  const cookies: (string | undefined)[] = [];
+  let learnt = false;
+  // As from a server whose model is changed while the page is open.
+  const answer: RequestListener = (request, response) => {
+    if (request.url !== "/api/lessons/alphabet") return void response.writeHead(500).end();
+    cookies.push(request.headers.cookie);
+    const signs = known.signs.map((sign: object) => ({ ...sign, can_score: learnt }));
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({ ...known, signs }));
+  };
+  await inPlaceOf(api, answer, async () => {
+    const html = async () => (await page.request.get(LESSON)).text();
+    learnt = true;
+    const scored = (html: string) => html.includes("Practise this lesson") && !html.includes("Not scored yet");
+    await expect.poll(async () => scored(await html())).toBe(true);
+    learnt = false;
+    await expect.poll(html).toContain("Not scored yet");
+    expect(new Set(cookies)).toEqual(new Set([undefined]));
+
+    await page.route("**/api/me", (route) => route.fulfill({ json: { id: 1, name: "Local developer", email: "" } }));
+    await page.route("**/api/auth/methods", (route) => route.fulfill({ json: { dev: false } }));
+    await page.route("**/api/progress", (route) => route.fulfill({ json: { max_mastery: 5, signs: [] } }));
+    const start = await withoutCode(page);
+    await page.goto(LESSON, { waitUntil: "commit" });
+    await expect(page.getByText("Not scored yet").first()).toBeVisible();
+    learnt = true;
+    start();
+    await expect(page.getByRole("link", { name: "Start The next 5 signs" })).toBeVisible();
+    await expect(page.getByText("Not scored yet")).toHaveCount(0);
+  });
+});
+
+test("a page does not wait long for an API server that is slow or gone", async ({ page, api, consoleErrors }) => {
+  await inPlaceOf(api, () => {}, async () => {
+    for (const path of ["/", ...PAGES]) {
+      const asked = Date.now();
+      expect((await page.request.get(path)).status()).toBe(200);
+      expect(Date.now() - asked, path).toBeLessThan(3000);
+    }
+  });
+  await api.stop();
+  await page.goto(LESSON);
+  await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
+  await api.start();
+  await page.getByRole("main").getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("link", { name: "Take a quiz" })).toBeVisible();
+  forgive(consoleErrors, /500 \(Internal Server Error\)/);
+});

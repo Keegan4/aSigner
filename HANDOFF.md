@@ -55,6 +55,14 @@ Loading (`useLoad`):
 - Lists of one's own things to delete from (`/translations`, `/record/clips`) share `useOwnList`.
 - `/review` and extra practice leave out a lesson that is gone (404); any other failure stops them with "Try again" (`loadLessons`).
 
+Lessons in the HTML (`web/src/lib/lessonsAhead.ts`), so that they can be read before the page's code has arrived, which takes a second longer on a slow phone:
+
+- The home page, a lesson and a sign's practice page have them. Next's server asks the API at `API_URL`, read when it runs, with no cookie. The browser asks again as it always did, and what it is told replaces them, a failure included.
+- The home page is one file for everybody, made again at most once a minute and never sent when older than five minutes. A lesson's page is put together for each visit (about 120 a second for one web process) from an answer at most ten seconds old. So the model or the lessons may change without a new web image. Put nothing of a user's into either (`web/e2e/html.spec.ts`).
+- An API that takes over 0.3 s, is down, or is not there while the image is built only means a page without lessons in its HTML. The home page then tries again a second later.
+- A lesson's page looks whether the browser has a session cookie, only to keep room for "Start" and the camera or to show the way to sign in at once.
+- On a page moved to inside the app the browser asks at once and does not wait for these (`useAhead`).
+
 Camera:
 
 - Signed out, a sign's practice page, the quiz's "Make the sign" and `/translate` ask to sign in and leave the camera alone, since nothing can be scored or translated. `/check` and the demo mode of practice work signed out.
