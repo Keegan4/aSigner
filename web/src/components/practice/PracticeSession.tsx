@@ -358,6 +358,8 @@ export function PracticeSession({
                 { kind: "result", passed: phase.result.passed, label: outcome(phase.result) }
               : { kind: "none" };
 
+  // One main button at a time: once the sign has been recognised that is the next one.
+  const recordIsMain = !running && !(phase.name === "result" && next?.primary);
   const nextButton = next && (
     <Button
       variant={next.primary ? "primary" : "secondary"}
@@ -401,7 +403,7 @@ export function PracticeSession({
             <div className="flex flex-col gap-3 rounded-card border border-line bg-surface p-3 shadow-card">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4 short:flex-col short:items-stretch short:gap-3">
                 <Button
-                  variant={running ? "secondary" : "primary"}
+                  variant={recordIsMain ? "primary" : "secondary"}
                   size="lg"
                   icon={running ? <IconClose size={20} /> : <IconRecord size={20} />}
                   onClick={recordOrStop}
@@ -411,7 +413,7 @@ export function PracticeSession({
                   className="sm:min-w-44"
                 >
                   {running ? "Stop" : phase.name === "result" ? "Try again" : "Record"}
-                  <KeyHint onAccent={!running}>Space</KeyHint>
+                  <KeyHint onAccent={recordIsMain}>Space</KeyHint>
                 </Button>
                 <div className="flex min-h-10 flex-col justify-center gap-1">
                   <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm font-medium text-foreground">

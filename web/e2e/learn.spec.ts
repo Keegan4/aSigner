@@ -13,6 +13,7 @@ async function skip(page: Page, ...glosses: string[]) {
 
 // The stand-in model has not learnt D, which the lesson has between C and E.
 test("a learner is led through a lesson, five signs at a time", async ({ page }) => {
+  const main = (name: string) => page.locator("main button.bg-accent").filter({ hasText: name });
   await realPractice(page);
   await page.goto("/");
   await page.getByRole("link", { name: "Start Fingerspelling A-Z" }).click();
@@ -21,9 +22,13 @@ test("a learner is led through a lesson, five signs at a time", async ({ page })
   await expect(heading(page, "Learn: A")).toBeVisible();
   await page.getByRole("button", { name: "Record" }).click();
   await expect(result(page)).toContainText("Recognised");
+  await expect(main("Next: B")).toBeVisible();
+  await expect(main("Try again")).toHaveCount(0);
   await page.getByRole("button", { name: "Next: B" }).click();
   await page.getByRole("button", { name: "Record" }).click();
   await expect(result(page)).toContainText("Not recognised yet"); // still showing A
+  await expect(main("Try again")).toBeVisible();
+  await expect(main("Next: C")).toHaveCount(0);
   await page.getByRole("button", { name: "Next: C" }).click();
   await skip(page, "C", "E", "F");
 
