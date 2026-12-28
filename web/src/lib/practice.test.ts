@@ -68,6 +68,9 @@ describe("practice socket", () => {
     link.score();
     expect(ws.sent).toEqual([JSON.stringify({ type: "start", sign_id: 7 }), frame, JSON.stringify({ type: "score" })]);
 
+    link.start(7, true);
+    expect(ws.sent.at(-1)).toBe(JSON.stringify({ type: "start", sign_id: 7, extra: true }));
+
     ws.serverSends({ type: "ready", sign_id: 7, gloss: "A", model: null });
     expect(events).toEqual([{ type: "open" }, { type: "ready", sign_id: 7, gloss: "A", model: null }]);
   });

@@ -7,7 +7,7 @@ export const SESSION_SIGNS = 5;
 const REPEATS = 2;
 
 /** False only for a sign the model is known not to have learnt. */
-export const canScore = (sign: Sign) => sign.can_score !== false;
+export const canScore = (sign: Pick<Sign, "can_score">) => sign.can_score !== false;
 
 /**
  * What to do next in a lesson: signs not tried yet, in the lesson's order, with

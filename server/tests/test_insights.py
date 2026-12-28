@@ -3,7 +3,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
+from app.main import app
 from app.models import Attempt, Sign, User, now
+from app.routes.deps import learnt_signs
 from app.services.insights import DAYS, MIN_ATTEMPTS, recent_practice, zone_for
 
 # 01:30 on 27 December in Singapore, but still the 26th in UTC.
@@ -104,6 +106,19 @@ def test_endpoint(signed_in, practise, db_factory, queries):
     assert sum("attempts" in q for q in queries) == 1
     assert (result["timezone"], result["attempts"], result["passed"]) == ("Asia/Singapore", 1, 1)
     assert (result["compared"], result["lowest"]) == (0, [])
+
+
+def test_the_signs_listed_say_whether_the_model_can_score_them(signed_in, practise):
+    for gloss in "AB":
+        practise(gloss, now(), *[False] * MIN_ATTEMPTS)
+
+    def can_score():
+        lowest = signed_in.get("/api/progress/recent").json()["lowest"]
+        return {s["gloss"]: s["can_score"] for s in lowest}
+
+    assert can_score() == {"A": None, "B": None}
+    app.dependency_overrides[learnt_signs] = lambda: frozenset("A")
+    assert can_score() == {"A": True, "B": False}
 
 
 def test_nothing_practised(signed_in):

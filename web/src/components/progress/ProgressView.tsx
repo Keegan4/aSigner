@@ -14,7 +14,7 @@ import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/S
 import { useLoad } from "@/hooks/useLoad";
 import { getJson, type LessonSummary, type Progress, type SignProgress } from "@/lib/api";
 import { practiceHref } from "@/lib/links";
-import { localZone, type RecentPractice as Recent } from "@/lib/recent";
+import { loadRecent } from "@/lib/recent";
 
 async function load() {
   const [progress, lessons] = await Promise.all([
@@ -23,7 +23,6 @@ async function load() {
   ]);
   return progress && { progress, lessons: lessons ?? [] };
 }
-const loadRecent = () => getJson<Recent>(`/api/progress/recent?timezone=${encodeURIComponent(localZone())}`);
 
 export function ProgressView() {
   const { state, retry } = useLoad(load);

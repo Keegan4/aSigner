@@ -38,6 +38,7 @@ export function SignSession({
   unit = "sign",
   header,
   moveOn,
+  extra,
 }: {
   /** In the page's title, before each sign. */
   name: string;
@@ -59,6 +60,8 @@ export function SignSession({
   header?: (session: Session) => ReactNode;
   /** Goes on by itself once a sign is recognised. */
   moveOn?: boolean;
+  /** As in PracticeSession. */
+  extra?: boolean;
 }) {
   const { state, setData, retry } = useLoad(
     async () => {
@@ -171,6 +174,7 @@ export function SignSession({
           sign={sign}
           turn={at}
           moveOn={moveOn}
+          extra={extra}
           onResult={(r) => record(r.passed)}
           next={{ label: last ? "Finish" : `Next: ${queue[at + 1].gloss}`, go: advance, primary: passed.get(at) }}
         />

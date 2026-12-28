@@ -1,6 +1,6 @@
 """Scoring one practice attempt and scheduling the next review."""
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 from sqlalchemy import select
@@ -67,10 +67,30 @@ def score_clip(recogniser: Recogniser, frames: list[np.ndarray], target: str) ->
     return Score(score=score, passed=passed, closest=closest)
 
 
+def is_due(progress: Progress, at: datetime) -> bool:
+    review = progress.next_review_at
+    if review is None:
+        return True
+    if review.tzinfo is None:  # SQLite drops the timezone
+        review = review.replace(tzinfo=timezone.utc)
+    return review <= at
+
+
 def record_attempt(
-    db: Session, user_id: int, sign_id: int, score: float, passed: bool, at: datetime | None = None
+    db: Session,
+    user_id: int,
+    sign_id: int,
+    score: float,
+    passed: bool,
+    at: datetime | None = None,
+    extra: bool = False,
 ) -> Progress:
-    """Store the attempt and move the sign's review date: out on success, back to now on failure."""
+    """Store the attempt and move the sign's review date: out on success, back to now on failure.
+
+    `extra` is practice besides the reviews. It stores the attempt, but leaves a
+    sign that is not due as it is: a few passes in a row would otherwise put off
+    its review by weeks, and one miss would undo the reviews it has passed.
+    """
     at = at or now()
     db.add(Attempt(user_id=user_id, sign_id=sign_id, score=score, passed=passed, created_at=at))
     progress = db.scalar(
@@ -81,6 +101,9 @@ def record_attempt(
     if progress is None:
         progress = Progress(user_id=user_id, sign_id=sign_id, mastery=0, streak=0)
         db.add(progress)
+    if extra and not is_due(progress, at):
+        db.commit()
+        return progress
     if passed:
         progress.streak += 1
         progress.mastery = min(progress.mastery + 1, MAX_MASTERY)
@@ -94,14 +117,19 @@ def record_attempt(
 
 
 def store_attempt(
-    sessions: sessionmaker[Session], user_id: int, sign_id: int, score: float, passed: bool
+    sessions: sessionmaker[Session],
+    user_id: int,
+    sign_id: int,
+    score: float,
+    passed: bool,
+    extra: bool = False,
 ) -> Progress:
     """`record_attempt` in a session of its own, for sockets to run in a thread."""
     try:
         with sessions() as db:
-            return record_attempt(db, user_id, sign_id, score, passed)
+            return record_attempt(db, user_id, sign_id, score, passed, extra=extra)
     except IntegrityError:
         # Another socket stored this user's first attempt at the sign in the
         # meantime, so there is a progress row to update now.
         with sessions() as db:
-            return record_attempt(db, user_id, sign_id, score, passed)
+            return record_attempt(db, user_id, sign_id, score, passed, extra=extra)

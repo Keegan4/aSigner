@@ -65,8 +65,8 @@ def sign_id(db_factory, gloss: str) -> int:
         return db.scalar(select(Sign.id).where(Sign.gloss == gloss))
 
 
-def attempt(ws, target_id: int, label_index: int, frames: int = 10) -> dict:
-    ws.send_json({"type": "start", "sign_id": target_id})
+def attempt(ws, target_id: int, label_index: int, frames: int = 10, **more) -> dict:
+    ws.send_json({"type": "start", "sign_id": target_id, **more})
     assert ws.receive_json()["type"] == "ready"
     for _ in range(frames):
         ws.send_bytes(recorded_frame(label_index))
@@ -209,6 +209,44 @@ def test_review_date_moves_out_on_success_and_resets_on_failure(user, db_factory
         progress = record_attempt(db, user.id, a, 0.1, False, at)
         assert (progress.mastery, progress.streak, progress.next_review_at) == (0, 0, at)
         assert len(db.scalars(select(Attempt)).all()) == MAX_MASTERY + 2
+
+
+def test_extra_practice_leaves_a_sign_that_is_not_due_as_it_is(user, db_factory, client):
+    a = sign_id(db_factory, "A")
+    at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    with db_factory() as db:
+        for _ in range(2):
+            progress = record_attempt(db, user.id, a, 0.9, True, at)
+        before = (2, 2, at + timedelta(days=REVIEW_DAYS[2]))
+    # A session of its own each time, so that the date comes from the database.
+    for passed in [True] * MAX_MASTERY + [False]:
+        with db_factory() as db:
+            progress = record_attempt(db, user.id, a, 0.5, passed, at + timedelta(days=1), extra=True)
+            review = progress.next_review_at.replace(tzinfo=timezone.utc)
+            assert (progress.mastery, progress.streak, review) == before
+    with db_factory() as db:
+        assert len(db.scalars(select(Attempt)).all()) == 2 + MAX_MASTERY + 1
+
+
+def test_extra_practice_of_a_due_or_new_sign_counts_once(user, db_factory, client):
+    a = sign_id(db_factory, "A")
+    at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    with db_factory() as db:
+        assert record_attempt(db, user.id, a, 0.1, False, at, extra=True).next_review_at == at  # new, now due
+        for _ in range(3):
+            progress = record_attempt(db, user.id, a, 0.9, True, at, extra=True)
+            assert (progress.mastery, progress.streak) == (1, 1)
+            assert progress.next_review_at == at + timedelta(days=REVIEW_DAYS[1])
+
+
+def test_a_client_asks_for_extra_practice_attempt_by_attempt(signed_in, user, db_factory, recogniser):
+    b = sign_id(db_factory, "B")
+    with signed_in.websocket_connect("/ws/practice", headers=ORIGIN) as ws:
+        masteries = [
+            attempt(ws, b, LABELS.index(label), **more)["mastery"]
+            for label, more in [("B", {}), ("B", {"extra": True}), ("C", {"extra": True}), ("B", {})]
+        ]
+    assert masteries == [1, 1, 1, 2]
 
 
 def test_progress_needs_a_session(client):

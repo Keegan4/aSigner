@@ -26,7 +26,8 @@ export type PracticeEvent =
   | { type: "closed"; why?: "signed-out" | "too-many" | "other-user" };
 
 export type PracticeLink = {
-  start(signId: number): void;
+  /** `extra` leaves the review date and mastery of a sign that is not due as they are. */
+  start(signId: number, extra?: boolean): void;
   frame(frame: Float32Array): void;
   score(): void;
   /** Connect again after a "closed" event. */
@@ -57,7 +58,7 @@ function openSocket(onEvent: (event: PracticeEvent) => void, user: number | null
     socket.expectAnswer();
   };
   return {
-    start: (signId) => ask({ type: "start", sign_id: signId }),
+    start: (signId, extra) => ask({ type: "start", sign_id: signId, extra }),
     frame: socket.send,
     score: () => ask({ type: "score" }),
     retry: socket.retry,

@@ -38,10 +38,11 @@ async def practice(
     """Score attempts at a named sign.
 
     Text messages are JSON. The client sends {"type": "start", "sign_id": n},
-    then binary landmark frames, then {"type": "score"}. The server answers
-    with "ready" (which says what the model was trained on), "result" or
-    "error". A result stores the attempt and updates progress; the client may
-    then start again on the same socket.
+    then binary landmark frames, then {"type": "score"}. With "extra": true in
+    the start, a sign that is not due keeps its schedule (`record_attempt`).
+    The server answers with "ready" (which says what the model was trained on),
+    "result" or "error". A result stores the attempt and updates progress; the
+    client may then start again on the same socket.
 
     An attempt is the last WINDOW_SECONDS of frames before "score": the length
     the model is trained on. The practice screen sends exactly that much.
@@ -53,6 +54,7 @@ async def practice(
         await ws.send_json({"type": "error", "code": code, "message": message})
 
     sign: Sign | None = None
+    extra = False
     frames: list[tuple[float, np.ndarray]] = []  # (arrival time, raw frame)
     try:
         while True:
@@ -93,6 +95,7 @@ async def practice(
                     await error("unsupported_sign", "The sign model has not learnt this sign yet.")
                 else:
                     sign, frames = target, []
+                    extra = command.get("extra") is True
                     await ws.send_json(
                         {
                             "type": "ready",
@@ -109,7 +112,7 @@ async def practice(
                 else:
                     result = await run_inference(score_clip, recogniser, attempt, sign.gloss)
                     progress = await run_in_threadpool(
-                        store_attempt, sessions, user_id, sign.id, result.score, result.passed
+                        store_attempt, sessions, user_id, sign.id, result.score, result.passed, extra
                     )
                     await ws.send_json(
                         {

@@ -1,3 +1,7 @@
+import { getJson, type Lesson, type Sign } from "@/lib/api";
+import { canScore } from "@/lib/guided";
+import { type ReviewSign, signsById } from "@/lib/review";
+
 /** What /api/progress/recent answers (server/app/services/insights.py). */
 export type RecentPractice = {
   /** The zone the days are in: the one asked for, or UTC if the server does not know it. */
@@ -9,12 +13,30 @@ export type RecentPractice = {
   /** Signs are compared from this many attempts on. */
   min_attempts: number;
   compared: number;
-  lowest: { sign_id: number; gloss: string; category: string; attempts: number; passed: number }[];
+  lowest: ({ sign_id: number; gloss: string; category: string; attempts: number; passed: number } & Pick<
+    Sign,
+    "can_score"
+  >)[];
 };
 export type PracticeDay = { /** YYYY-MM-DD */ date: string; attempts: number; passed: number };
 
 /** The learner's own time zone, which decides where their days begin. */
 export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+export const loadRecent = () =>
+  getJson<RecentPractice>(`/api/progress/recent?timezone=${encodeURIComponent(localZone())}`);
+
+/** Why no sign is listed as recognised least often. */
+export const whyNone = ({ compared, min_attempts, days }: RecentPractice) =>
+  compared > 0
+    ? `None: every sign with at least ${min_attempts} attempts was recognised each time.`
+    : `Signs are compared once they have ${min_attempts} attempts in these ${days.length} days.`;
+
+/** The signs recognised least often that can be scored, in the server's order. */
+export function hardestQueue(recent: RecentPractice, lessons: Lesson[]): ReviewSign[] {
+  const signs = signsById(lessons);
+  return recent.lowest.flatMap((s) => signs.get(s.sign_id) ?? []).filter(canScore);
+}
 
 /** A share in whole percent. Only none is 0% and only all is 100%. */
 export function percent(part: number, whole: number): number {

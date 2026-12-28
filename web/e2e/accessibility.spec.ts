@@ -13,6 +13,7 @@ const PAGES: [path: string, ready: (page: Page) => Promise<unknown>][] = [
   ["/lessons/alphabet/quiz", (p) => p.getByRole("button", { name: "Start" }).first().waitFor()],
   ["/review", (p) => p.getByText("Sign 1 of 2").waitFor()],
   ["/progress", (p) => p.getByRole("region", { name: "Last 14 days" }).waitFor()],
+  ["/progress/practice", (p) => p.getByText("Sign 1 of 1").waitFor()],
   ["/translate", (p) => p.getByRole("region", { name: "Signs so far" }).getByText("A", { exact: true }).waitFor()],
   ["/translate/video", (p) => p.getByRole("heading", { level: 1 }).waitFor()],
   ["/translations", (p) => p.getByText("Sentence 1.", { exact: true }).waitFor()],
@@ -123,7 +124,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expectAccessible(page, "phone menu");
 
       await page.context().clearCookies();
-      for (const path of ["/", "/progress", "/review", "/translations", "/account", "/record/clips"]) {
+      for (const path of ["/", "/progress", "/progress/practice", "/review", "/translations", "/account", "/record/clips"]) {
         await page.goto(path);
         await expect(page.getByRole("link", { name: /^Sign in/ }).first()).toBeVisible();
         await expectAccessible(page, `${path} signed out`);

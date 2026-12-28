@@ -140,6 +140,7 @@ test.describe("large text", () => {
       ["/lessons/alphabet/quiz", "Make the sign"],
       ["/review", "Sign 1 of 1"],
       ["/progress", "Due for review"],
+      ["/progress/practice", "Sign 1 of 1"],
       ["/translate", "Right hand"],
       ["/translate/video", "Translate a video"],
       ["/translations", "Sentence 1."],

@@ -14,6 +14,7 @@ const PAGES: [path: string, content: (page: Page) => ReturnType<Page["locator"]>
   ["/lessons/alphabet/quiz", (p) => p.getByRole("button", { name: "Start" }).first()],
   ["/review", (p) => p.getByText("Sign 1 of 1")],
   ["/progress", (p) => p.getByRole("region", { name: "Last 14 days" })],
+  ["/progress/practice", (p) => p.getByText("No signs to pick out for now.")],
   ["/translations", (p) => p.getByText("Sentence 1.", { exact: true })],
   ["/account", (p) => p.getByRole("button", { name: "Delete my account…" })],
   ["/train", (p) => p.getByRole("region", { name: "Sign to record" })],

@@ -85,6 +85,7 @@ export function PracticeSession({
   retryMisses = true,
   turn = 0,
   moveOn = false,
+  extra,
 }: {
   sign: Pick<Sign, "id" | "gloss" | "demo_path">;
   onResult?: (result: PracticeResult) => void;
@@ -95,6 +96,8 @@ export function PracticeSession({
   turn?: number;
   /** Goes on by itself once the sign is recognised, also without "Keep going". */
   moveOn?: boolean;
+  /** Practice besides the reviews: it leaves the schedule of a sign that is not due as it is. */
+  extra?: boolean;
 }) {
   const user = usePageUser();
   const link = useRef<PracticeLink | null>(null);
@@ -152,14 +155,14 @@ export function PracticeSession({
       if (left === 0) {
         setPhase({ name: "starting" });
         awaitingReady.current = true;
-        link.current?.start(signId);
+        link.current?.start(signId, extra);
         return;
       }
       setPhase({ name: "countdown", left });
       timer.current = setTimeout(() => tick(left - 1), 1000);
     };
     tick(COUNTDOWN_SECONDS);
-  }, [setPhase, signId]);
+  }, [extra, setPhase, signId]);
 
   const nextRef = useRef(next);
   useEffect(() => {

@@ -1,15 +1,18 @@
-import { TextLink } from "@/components/ui/Button";
+import { ButtonLink, TextLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DayBars } from "@/components/ui/DayBars";
 import { Meter } from "@/components/ui/Meter";
 import { SectionHeading } from "@/components/ui/SectionHeading";
+import { canScore } from "@/lib/guided";
 import { practiceHref } from "@/lib/links";
-import { localZone, percent, type RecentPractice as Recent } from "@/lib/recent";
+import { localZone, percent, type RecentPractice as Recent, whyNone } from "@/lib/recent";
 
 /** The last two weeks: how much was tried, how much of it was recognised, and which signs least. */
 export function RecentPractice({ recent }: { recent: Recent }) {
-  const { attempts, passed, days, lowest, compared, min_attempts } = recent;
+  const { attempts, passed, days, lowest, min_attempts } = recent;
   const practised = days.filter((d) => d.attempts > 0).length;
+  const left = lowest.filter((s) => !canScore(s)).map((s) => s.gloss);
+  const scored = lowest.length - left.length;
   return (
     <Card as="section" aria-labelledby="recent" className="flex flex-col gap-5">
       <SectionHeading
@@ -31,7 +34,15 @@ export function RecentPractice({ recent }: { recent: Recent }) {
         <>
           <DayBars days={days} />
           <div className="flex flex-col gap-3 border-t border-line pt-4">
-            <h3 className="text-sm font-semibold">Recognised least often</h3>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <h3 className="text-sm font-semibold">Recognised least often</h3>
+              {scored > 0 && (
+                <ButtonLink href="/progress/practice" size="sm">
+                  Practise{" "}
+                  {scored === 1 ? lowest.find(canScore)!.gloss : left.length > 0 ? `${scored} of these` : `these ${scored}`}
+                </ButtonLink>
+              )}
+            </div>
             {lowest.length > 0 ? (
               <>
                 <ul className="flex flex-col gap-2">
@@ -56,14 +67,13 @@ export function RecentPractice({ recent }: { recent: Recent }) {
                     </li>
                   ))}
                 </ul>
-                <p className="text-xs text-muted">Only signs with at least {min_attempts} attempts are compared.</p>
+                <p className="text-xs text-muted">
+                  Only signs with at least {min_attempts} attempts are compared.
+                  {left.length > 0 && ` The installed sign model cannot score ${left.join(", ")}.`}
+                </p>
               </>
             ) : (
-              <p className="text-sm text-muted">
-                {compared > 0
-                  ? `None: every sign with at least ${min_attempts} attempts was recognised each time.`
-                  : `Signs are compared once they have ${min_attempts} attempts in these ${days.length} days.`}
-              </p>
+              <p className="text-sm text-muted">{whyNone(recent)}</p>
             )}
           </div>
         </>
