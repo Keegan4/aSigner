@@ -121,4 +121,4 @@ if __name__ == "__main__":
     Base.metadata.create_all(engine)
     with SessionLocal() as session:
         load_seed(session)
-    uvicorn.run(app, port=int(sys.argv[1]), log_level="warning")
+    uvicorn.run(app, port=int(sys.argv[1]), log_level="warning", timeout_keep_alive=30)  # as in the Dockerfile
