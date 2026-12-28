@@ -159,11 +159,14 @@ test("the translator notices a connection that has died without a word", async (
   await page.clock.install();
   let dead = false;
   let connections = 0;
+  let answers = 0;
   await page.routeWebSocket("**/ws/translate", (ws) => {
     const first = ++connections === 1;
     const server = ws.connectToServer();
     server.onMessage((message) => {
-      if (!(first && dead)) ws.send(message);
+      if (first && dead) return;
+      ws.send(message);
+      answers++;
     });
   });
   await page.goto("/translate");
@@ -174,7 +177,12 @@ test("the translator notices a connection that has died without a word", async (
   await expect(page.getByText("Connected", { exact: true }).first()).toBeVisible();
   // From here on no time passes in the page but what is signed, however long that takes here.
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
-  await signing(1);
+  // The server answers at its own pace, and the question from before the clock was stopped must not be left open.
+  const before = answers;
+  await expect(async () => {
+    await signing(0.1);
+    expect(answers).toBeGreaterThan(before);
+  }).toPass({ intervals: [100] });
   dead = true;
   await signing(20); // the server may only be busy writing a sentence
   expect(connections).toBe(1);
