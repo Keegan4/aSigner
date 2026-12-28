@@ -75,6 +75,42 @@ test("all clips of a sign are deleted at once, after asking", async ({ page, api
   await expect(page.getByText("0 of 25 for this sign")).toBeVisible();
 });
 
+test("clips deleted while the lists are being loaded again stay away", async ({ page, api }) => {
+  await api.reset({ clips: { B: 1 } });
+  for (let i = 0; i < 2; i++) await saveClip(page, "A");
+  await page.goto("/record/clips");
+  await button(page, "Show clips of A").click();
+  await expect(clips(page)).toHaveCount(2);
+  await page.getByRole("link", { name: "Progress", exact: true }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Your progress" })).toBeVisible();
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => (arrive = resolve));
+  const asked: string[] = [];
+  let answered = 0;
+  for (const url of ["**/api/clips?*", "**/api/clips/counts"])
+    await page.route(url, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const response = await route.fetch(); // from before the deletions
+      asked.push(url);
+      await held;
+      await route.fulfill({ response });
+      answered++;
+    });
+  await page.goBack();
+  await expect.poll(() => asked.length).toBe(2);
+  await button(page, /^Delete clip of A/).first().click();
+  await button(page, /^Yes, delete clip of A/).click();
+  await expect(clips(page)).toHaveCount(1);
+  await button(page, "Delete all clips of B").click();
+  await button(page, "Yes, delete all clips of B").click();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText([/A.*1 clip$/]);
+  arrive();
+  await expect.poll(() => answered).toBeGreaterThan(1);
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText([/A.*1 clip$/]);
+  await expect(clips(page)).toHaveCount(1);
+});
+
 test("a take deleted here is not taken off the count again by going back and undoing it", async ({ page, consoleErrors }) => {
   await page.goto("/record");
   await button(page, /^Record/).click();
