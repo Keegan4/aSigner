@@ -119,6 +119,11 @@ def test_every_sign_is_listed_once_to_find_it_by_name(client, db_factory, querie
     assert [s["gloss"] for s in signs if s["can_score"]] == ["B", "GOOD"]
 
 
+def test_every_letter_links_to_the_sign_banks_one_page_of_them(client):
+    signs = client.get("/api/lessons/alphabet").json()["signs"]
+    assert {sign["sign_bank_url"] for sign in signs} == {"https://blogs.ntu.edu.sg/sgslsignbank/alphabet/"}
+
+
 def test_basic_words_link_to_the_sign_bank_and_describe_nothing(client):
     lessons = client.get("/api/lessons").json()
     assert [l["slug"] for l in lessons] == ["alphabet", "basic-words"]
