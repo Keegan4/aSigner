@@ -25,8 +25,8 @@ const SessionContext = createContext<Session | null>(null);
 
 /**
  * Asks the server who is signed in and which sign-in methods it offers, for the
- * header and the home page. Another tab may sign in as somebody else, so it asks
- * again when the tab is come back to, and when the server says so to a page.
+ * header and the home page. Another tab may sign in, also as somebody else, so it
+ * asks again when the tab is come back to, and when the server says so to a page.
  */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { state, setData, retry } = useLoad(() =>
@@ -39,7 +39,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   // Nothing but the name changes here: what a page holds, such as takes not yet saved, is not to be lost.
   useEffect(() => {
-    if (openedFor === null) return; // a page opened signed out has nobody's things on it
     let asking = false;
     let again = false;
     const check = async () => {
@@ -65,7 +64,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("focus", check);
     };
-  }, [openedFor, setData]);
+  }, [setData]);
 
   const signOut = useCallback(async () => {
     const res = await request("/api/auth/logout", { method: "POST" }).catch(() => null);

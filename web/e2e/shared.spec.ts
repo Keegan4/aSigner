@@ -196,6 +196,18 @@ test("the header says who is signed in once the page is come back to, and asks n
   await expect(named(page, "Somebody else")).toBeVisible();
 });
 
+test("a tab opened signed out hears of a sign-in in another one", async ({ page, context, consoleErrors }) => {
+  await context.clearCookies();
+  await page.goto("/translate");
+  await expect(page.getByRole("main")).toContainText("Sign in with Google to translate.");
+  await signIn(page, "developer");
+  await comeBack(page);
+  await expect(named(page, "Local developer")).toBeVisible();
+  await expect(page.getByRole("button", { name: "End sentence" })).toBeEnabled();
+  expect(consoleErrors.filter((e) => !/401 \(Unauthorized\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
 test("the header asks again when somebody signed in while it was asking", async ({ page }) => {
   await page.goto("/");
   await expect(named(page, "Local developer")).toBeVisible();
