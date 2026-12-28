@@ -49,7 +49,7 @@ async function ask(path: string, init: RequestInit, timeoutMs?: number) {
 
 /** Records short labelled landmark clips for training. Nothing but landmarks is uploaded. */
 export function Recorder() {
-  const { state, setData, retry } = useLoad(load);
+  const { state, setData, retry } = useLoad(load, { stay: true }); // with the takes that wait to be saved
   const loaded = state.status === "ready" ? state.data : null;
   const user = loaded?.user ?? 0;
   const [selected, setSelected] = useState<string | null>(null);

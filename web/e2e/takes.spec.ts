@@ -279,6 +279,30 @@ for (const { path, url, ofYours, stored } of [
     consoleErrors.length = 0;
   });
 
+for (const [path, list] of [["/record", "**/api/lessons"], ["/train", "**/api/training/signs"]] as const)
+  test(`${path}: a take that waits is still there when the page could not be loaded again on coming back`, async ({ page, consoleErrors }) => {
+    await page.goto(path);
+    await page.route(/\/api\/(clips|training\/samples)\?/, (route) => route.abort(), { times: 1 });
+    await button(page, "Record").click();
+    await expect(waiting(page)).toBeVisible();
+    await page.getByRole("link", { name: "Camera check" }).first().click();
+    await expect(page).toHaveURL(/check/);
+    await page.route(list, (route) => route.abort());
+    const failed = page.waitForEvent("requestfailed", (r) => /api\/(lessons|training\/signs)$/.test(r.url()));
+    await page.goBack();
+    await failed;
+    await page.waitForTimeout(500);
+    await expect(waiting(page)).toBeVisible();
+    await page.unroute(list);
+    await page.evaluate(() => window.dispatchEvent(new Event("online"))); // which asks again for what failed
+    await page.waitForTimeout(500);
+    await button(page, "Save again").click();
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(target(page)).toContainText("1 of 25");
+    expect(consoleErrors.filter((e) => !/ERR_FAILED/.test(e))).toEqual([]);
+    consoleErrors.length = 0;
+  });
+
 test("takes on a page left open are never stored under whoever signs in since", async ({ page, consoleErrors }) => {
   const stored = async () => (await page.request.get("/api/clips/counts")).json();
   await page.route("**/api/clips?*", async (route) => {
