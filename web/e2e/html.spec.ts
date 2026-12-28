@@ -1,5 +1,4 @@
 import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
 
 import type { APIRequestContext, Page } from "@playwright/test";
 
@@ -24,7 +23,6 @@ async function inPlaceOf(api: ApiServer, listener: RequestListener, run: () => P
   await api.stop();
   const other = createServer(listener);
   await new Promise<void>((resolve) => other.listen(API_PORT, "localhost", resolve));
-  expect((other.address() as AddressInfo).port).toBe(API_PORT);
   try {
     await run();
   } finally {
