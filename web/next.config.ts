@@ -66,6 +66,14 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
+    if (e2e) {
+      // Each worker of the browser tests has an API server of its own (e2e/ports.ts).
+      return Array.from({ length: 10 }, (_, worker) => ({
+        source: "/api/:path*",
+        has: [{ type: "header" as const, key: "host", value: `[^:]+:310${worker}` }],
+        destination: `http://localhost:810${worker}/api/:path*`,
+      }));
+    }
     return [{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }];
   },
 };

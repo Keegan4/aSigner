@@ -98,7 +98,7 @@ test("past translations are neither said to be deleted nor mixed with those of w
 /** Goes to the lessons and back, with no page load. */
 async function leaveAndReturn(page: Page) {
   await page.getByRole("link", { name: "Lessons", exact: true }).first().click();
-  await expect(page).toHaveURL(/3100\/$/);
+  await expect(page).toHaveURL("/");
   const listed = page.waitForResponse(/api\/(translations\?limit=50|clips\/counts)$/);
   await page.goBack();
   await listed;

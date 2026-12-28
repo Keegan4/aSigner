@@ -148,6 +148,9 @@ test("the translator notices a connection that has died without a word", async (
   };
   await signing(1);
   await expect(page.getByText("Connected", { exact: true }).first()).toBeVisible();
+  // From here on no time passes in the page but what is signed, however long that takes here.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
+  await signing(1);
   dead = true;
   await signing(20); // the server may only be busy writing a sentence
   expect(connections).toBe(1);

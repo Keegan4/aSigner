@@ -10,13 +10,22 @@ const see = (page: Page) => button(page, "See your attempt");
 const replay = (page: Page) => page.getByRole("region", { name: "Your attempt" });
 const drawing = (page: Page) => replay(page).getByRole("img");
 
+/** No hand from now on, until 0.6 s into the next recording. Timed in the page, where the recording is timed too. */
+const handComesLate = (page: Page) =>
+  page.evaluate(() => {
+    window.e2eSign = null;
+    const watch = new MutationObserver(() => {
+      if (!document.body.innerText.includes("Recording: keep signing.")) return;
+      watch.disconnect();
+      setTimeout(() => (window.e2eSign = "A"), 600);
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+
 /** Demo mode scores by the share of frames with a hand, so this is a miss with some. */
 async function miss(page: Page) {
-  await show(page, null);
+  await handComesLate(page);
   await button(page, /^(Record|Try again)/).click();
-  await expect(page.getByText("Recording: keep signing.")).toBeVisible();
-  await page.waitForTimeout(600);
-  await show(page, "A");
   await expect(result(page)).toContainText("Not recognised yet");
 }
 
@@ -94,11 +103,8 @@ test("the demonstration is shown beside the attempt where there is one", async (
 test("a run is not held up by it, and offers it once it has stopped", async ({ page }) => {
   await page.goto("/lessons/alphabet/practice");
   await page.getByRole("switch", { name: "Keep going" }).press("Space");
-  await show(page, null);
+  await handComesLate(page);
   await button(page, /^Record/).click();
-  await expect(page.getByText("Recording: keep signing.")).toBeVisible();
-  await page.waitForTimeout(600);
-  await show(page, "A");
   await expect(page.getByText("Trying again in a moment…")).toBeVisible();
   await expect(result(page)).toContainText("A hand was seen in");
   await expect(see(page)).toHaveCount(0);

@@ -161,7 +161,7 @@ test("a page left open gives nobody the data of whoever signs in since", async (
 
 test("another origin cannot delete the account, on this site or off it", async ({ page, consoleErrors }) => {
   for (const [from, to] of [
-    ["http://127.0.0.1:3100/", `${WEB}/api/me`], // another site
+    [`${WEB.replace("localhost", "127.0.0.1")}/`, `${WEB}/api/me`], // another site
     [`${API}/api/health`, `${WEB}/api/me`], // the same site, so the cookie would go along
     [`${WEB}/check`, `${API}/api/me`],
   ]) {
