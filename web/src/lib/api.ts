@@ -37,6 +37,9 @@ export type SignProgress = {
   mastery: number;
   streak: number;
   next_review_at: string | null;
+  /** As in Sign. */
+  can_score: boolean | null;
+  /** Never of a sign that the model has not learnt. */
   due: boolean;
 };
 export type Translation = { id: number; glosses: string[]; sentence: string; created_at: string };

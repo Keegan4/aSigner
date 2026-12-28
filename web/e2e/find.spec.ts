@@ -7,7 +7,7 @@ const found = (page: Page) => page.getByRole("list", { name: "Signs found" }).ge
 const said = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
 
 test("a sign is found by its name, whichever lesson it is in, and leads to its practice", async ({ page, api }) => {
-  await api.reset({ due: ["WATER"], tried: ["WHAT"] });
+  await api.reset({ due: ["WATER", "A"], tried: ["WHAT"] });
   let asked = 0;
   page.on("request", (r) => void (/\/api\/(signs|lessons\/)/.test(r.url()) && asked++));
   await page.goto("/");
@@ -16,12 +16,14 @@ test("a sign is found by its name, whichever lesson it is in, and leads to its p
 
   await field(page).pressSequentially("wat");
   await expect(said(page, "1 sign matches “wat”.")).toBeVisible();
-  await expect(found(page)).toHaveText([/^WATER.*Basic words.*Due for review.*Not scored yet$/]);
+  await expect(found(page)).toHaveText([/^WATER.*Basic wordsNot scored yet$/]);
   await expect(found(page).getByRole("img", { name: "Mastery 1 of 5" })).toBeVisible();
   await field(page).fill("W");
   await expect(said(page, "5 signs match “W”.")).toBeVisible();
   await expect(found(page)).toContainText(["W", "WANT", "WATER", "WHAT", "WHERE"]); // the letter first
   await expect(found(page).first()).toContainText("Fingerspelling A-Z");
+  await field(page).fill("A");
+  await expect(found(page).first()).toHaveText(/^A.*Fingerspelling A-ZDue for review$/);
   await field(page).fill("zebra crossing");
   await expect(said(page, "No sign matches “zebra crossing”.")).toBeVisible();
   await expect(found(page)).toHaveCount(0);

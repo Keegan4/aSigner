@@ -61,7 +61,7 @@ test("when nothing is due it says when to come back", async ({ page, api }) => {
 });
 
 test("a long review says that one may stop, and goes on with the rest", async ({ page, api }) => {
-  await api.reset({ due: [..."ABCEFGHIJK"] });
+  await api.reset({ due: [..."ABCEFGHIJK"], learnt: ["K"] });
   await realPractice(page);
   await page.goto("/review");
   await expect(main(page)).toContainText("Stop at any time. Each result is saved.");
@@ -155,6 +155,31 @@ test("a sign skipped while its attempt is checked and then made again moves its 
   await expect(result(page)).toContainText("Recognised");
   expect(await attempts(page)).toBe(2);
   expect(await schedule(page, "A")).toEqual(once);
+});
+
+test("signs that a new model cannot score are not due, and their reviews wait", async ({ page, api }) => {
+  await api.reset({ due: ["D", "GOOD"], tried: ["A"], learnt: ["D", "GOOD"] });
+  await page.goto("/");
+  await expect(main(page).getByRole("link", { name: "2 signs due for review" })).toBeVisible();
+  await api.reset({ due: ["D", "GOOD"], tried: ["A"] });
+  const next = /1 sign comes back on \w+ \w+\./;
+  await page.goto("/");
+  await expect(main(page)).toContainText("1 of 24 practised");
+  await expect(main(page).getByRole("link", { name: /due/ })).toHaveCount(0);
+  await expect(main(page)).toContainText(next);
+  await page.goto("/progress");
+  await expect(main(page)).toContainText("Nothing is due now.");
+  await expect(main(page)).toContainText(next);
+  await expect(main(page)).toContainText("The installed sign model cannot score 2 of the signs you have practised.");
+  await expect(main(page).getByRole("row", { name: /^D\b/ })).toContainText("Not scored yet");
+  await page.goto("/review");
+  await expect(main(page)).toContainText("Nothing is due for review.");
+
+  await api.reset({ due: ["D", "A"] });
+  await page.goto("/");
+  await expect(main(page).getByRole("link", { name: "1 sign due for review" })).toBeVisible();
+  await page.goto("/review");
+  await expect(main(page)).toContainText("Sign 1 of 1");
 });
 
 for (const [when, sign] of [["while it is recorded", "Recording: keep signing."], ["in its countdown", "Get the sign ready"]])

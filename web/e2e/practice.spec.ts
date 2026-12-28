@@ -22,9 +22,11 @@ test("the server scores attempts, and they show up on the progress page", async 
 });
 
 test("a sign the model has not learnt is said to be so, and nothing is stored", async ({ page, api }) => {
-  await api.reset({ due: ["D"] });
+  await api.reset({ due: ["D"], learnt: ["D"] });
   await realPractice(page);
   await page.goto("/review");
+  await expect(page.getByText("Sign 1 of 1")).toBeVisible();
+  await api.reset({ due: ["D"] }); // a new model that does not know it, while the review is open
   await page.getByRole("button", { name: "Record" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "The sign model has not learnt this sign yet." })).toBeVisible();
   await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();

@@ -60,7 +60,7 @@ test("a lesson that is gone does not take the others along, but one that could n
   consoleErrors,
 }) => {
   const missed = (gloss: string) => Array.from({ length: 5 }, (): [string, number, boolean] => [gloss, 1, false]);
-  await api.reset({ due: ["GOOD", "A"], attempts: [...missed("GOOD"), ...missed("A")] });
+  await api.reset({ due: ["GOOD", "A"], attempts: [...missed("GOOD"), ...missed("A")], learnt: ["GOOD"] });
   const words = "**/api/lessons/basic-words";
   for (const [path, heading] of [["/review", "Review: A"], ["/progress/practice", "Extra practice: A"]]) {
     await page.route(words, (route) => route.fulfill({ status: 404, json: { detail: "Lesson not found" } }));

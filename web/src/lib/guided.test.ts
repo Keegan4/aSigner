@@ -78,4 +78,11 @@ describe("nextLesson", () => {
     expect(next([summary("words", 9, null)], progress({ 1: 1, 2: 1 }))).toEqual(["words", true]);
     expect(next([summary("none", 9, 0)], progress({}))).toBeNull();
   });
+
+  it("does not count signs tried that the model cannot score any more", () => {
+    const tried = progress({ 1: 1, 2: 1, 3: 1 });
+    tried.signs[0].can_score = tried.signs[1].can_score = false;
+    expect(next([summary("words", 9, 2)], tried)).toEqual(["words", true]);
+    expect(next([summary("words", 9, 1)], tried)).toBeNull();
+  });
 });

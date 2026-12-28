@@ -1,4 +1,5 @@
 import type { Lesson, Progress, Sign } from "@/lib/api";
+import { canScore } from "@/lib/guided";
 import { getJson, RequestError } from "@/lib/request";
 
 export type ReviewSign = Sign & { lesson: string; lessonTitle: string };
@@ -64,9 +65,9 @@ export function reviewDay(next: string, now = new Date(), locale?: string): stri
   return isDay(at, now) ? `Today ${timeOf(at, locale)}` : at.toLocaleDateString(locale);
 }
 
-/** When the next signs that are not due yet come back, and how many that day. Null when there are none. */
+/** When the next signs that are not due yet come back, and how many that day. Null when there are none that can be scored. */
 export function comeBack(progress: Progress, now = new Date(), locale?: string): string | null {
-  const times = progress.signs.flatMap((s) => (!s.due && s.next_review_at ? minuteOf(s.next_review_at) : []));
+  const times = progress.signs.flatMap((s) => (!s.due && canScore(s) && s.next_review_at ? minuteOf(s.next_review_at) : []));
   if (times.length === 0) return null;
   const first = new Date(Math.min(...times.map(Number)));
   const many = times.filter((t) => isDay(t, first)).length;

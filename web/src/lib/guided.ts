@@ -39,8 +39,9 @@ export function nextLesson(
   progress: Progress,
 ): { lesson: LessonSummary; begun: boolean } | null {
   const open = lessons
-    .map((lesson) => ({ lesson, tried: progress.signs.filter((s) => s.category === lesson.slug).length }))
-    .filter(({ lesson, tried }) => tried < (lesson.can_score_count ?? lesson.sign_count));
-  const next = open.find(({ tried }) => tried > 0) ?? open[0];
-  return next ? { lesson: next.lesson, begun: next.tried > 0 } : null;
+    .map((lesson) => ({ lesson, tried: progress.signs.filter((s) => s.category === lesson.slug) }))
+    // Signs tried with an earlier model may be among those that cannot be scored any more.
+    .filter(({ lesson, tried }) => tried.filter(canScore).length < (lesson.can_score_count ?? lesson.sign_count));
+  const next = open.find(({ tried }) => tried.length > 0) ?? open[0];
+  return next ? { lesson: next.lesson, begun: next.tried.length > 0 } : null;
 }

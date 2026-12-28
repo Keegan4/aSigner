@@ -80,14 +80,14 @@ test("nothing is fetched ahead for somebody who is signed out", async ({ page, c
 
 test("nothing is fetched ahead where no attempt could be scored", async ({ page, api }) => {
   const { asked } = await trackingFiles(page);
-  // The stand-in model knows no word. The only sign due is one, and every letter it knows has been tried.
+  // The stand-in model knows no word, so the one that would be due is not, and every letter it knows has been tried.
   await api.reset({ due: ["GOOD"], tried: [..."ABCEFGHIJ"] });
   const tried: Promise<{ signs: { sign_id: number }[] }> = page.waitForResponse("**/api/progress").then((r) => r.json());
   await page.goto("/lessons/basic-words");
   await expect(page.getByRole("link", { name: "Practise this lesson" })).toBeVisible();
   await wait(page);
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "1 sign due for review" })).toBeVisible();
+  await expect(page.getByRole("main")).toContainText("Nothing is due now. 9 signs come back");
   await wait(page);
   expect(asked).toEqual([]);
 

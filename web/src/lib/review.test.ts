@@ -9,6 +9,7 @@ const row = (sign_id: number, category: string, due: boolean, next_review_at: st
   mastery: 1,
   streak: 1,
   next_review_at,
+  can_score: true,
   due,
 });
 const lesson = (slug: string, ...ids: number[]) =>
@@ -92,5 +93,12 @@ describe("when to come back", () => {
     expect(next("2026-12-01T00:00:00Z", "2026-12-29T09:30:00Z")).toBe("1 sign comes back tomorrow at 9:30.");
     expect(next("2026-12-01T00:00:00Z")).toBeNull();
     expect(next()).toBeNull();
+  });
+
+  it("leaves out signs that the model cannot score", () => {
+    const at = "2027-01-04T02:00:00Z";
+    const forgotten = { ...row(1, "alphabet", false, at), can_score: false };
+    expect(comeBack({ max_mastery: 5, signs: [forgotten] }, now, "en-GB")).toBeNull();
+    expect(comeBack({ max_mastery: 5, signs: [forgotten, row(2, "alphabet", false, at)] }, now, "en-GB")).toMatch(/^1 sign /);
   });
 });

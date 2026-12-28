@@ -37,10 +37,12 @@ class StandIn(FakeRecogniser):
     """Reads the frames e2e/FakeTracker.tsx makes: A, B, C or nothing. It has learnt
     E to J as well but never sees them, and has not learnt D."""
 
-    labels = [*FakeRecogniser.labels, *"EFGHIJ"]
+    letters = [*FakeRecogniser.labels, *"EFGHIJ"]
+    labels = letters
 
     def predict(self, frames):
-        return np.append(super().predict(frames), np.zeros(6))
+        seen = super().predict(frames)
+        return np.append(seen, np.zeros(len(self.labels) - len(seen)))
 
 
 recogniser = StandIn()
@@ -66,11 +68,14 @@ def reset(
     tried: list[str] = Body([]),
     attempts: list[tuple[str, float, bool]] = Body([]),
     clips: dict[str, int] = Body({}),
+    learnt: list[str] = Body([]),
 ):
     """Leave the dev user with exactly this: so many translations, these signs
     due, these practised but not due, these attempts (sign, days ago, passed) and
-    so many takes by sign, "*" being every other sign."""
+    so many takes by sign, "*" being every other sign. The model has learnt the
+    signs in `learnt` as well, which it never sees."""
     write.set()
+    recogniser.labels = [*StandIn.letters, *learnt]
     shutil.rmtree(get_clips_dir(), ignore_errors=True)
     with SessionLocal() as db:
         # Not the user: the test is signed in as them, and a new one would have another id.

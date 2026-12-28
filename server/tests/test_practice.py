@@ -15,6 +15,7 @@ from app.recognition.features import (
     RIGHT_HAND,
 )
 from app.recognition.recogniser import get_recogniser
+from app.routes.deps import learnt_signs
 from app.services.practice import MAX_MASTERY, REVIEW_DAYS, record_attempt, score_clip
 from app.ws import practice as ws_module
 
@@ -250,6 +251,22 @@ def test_a_client_asks_for_extra_practice_attempt_by_attempt(signed_in, user, db
             for label, more in [("B", {}), ("B", {"extra": True}), ("C", {"extra": True}), ("B", {})]
         ]
     assert masteries == [1, 1, 1, 2]
+
+
+def test_a_sign_the_model_has_not_learnt_is_not_due_until_one_has(signed_in, user, db_factory):
+    a, z = sign_id(db_factory, "A"), sign_id(db_factory, "Z")
+    with db_factory() as db:
+        for sign in (a, z):
+            record_attempt(db, user.id, sign, 0.1, False)
+
+    def listed():
+        return {s["gloss"]: (s["can_score"], s["due"]) for s in signed_in.get("/api/progress").json()["signs"]}
+
+    assert listed() == {"A": (None, True), "Z": (None, True)}  # no model
+    app.dependency_overrides[learnt_signs] = lambda: frozenset("A")
+    assert listed() == {"A": (True, True), "Z": (False, False)}
+    app.dependency_overrides[learnt_signs] = lambda: frozenset("AZ")
+    assert listed() == {"A": (True, True), "Z": (True, True)}
 
 
 def test_progress_needs_a_session(client):

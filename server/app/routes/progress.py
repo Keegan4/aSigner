@@ -13,8 +13,17 @@ router = APIRouter(prefix="/api/progress", tags=["progress"])
 
 
 @router.get("")
-def list_progress(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """Every sign the user has attempted, with whether it is due for review."""
+def list_progress(
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    learnt: frozenset[str] | None = Depends(learnt_signs),
+):
+    """Every sign the user has attempted, with whether it is due for review.
+
+    `can_score` says whether the model has learnt the sign, null without a model. One that it
+    has not learnt, as after a retraining on fewer signs, is never due: no attempt could clear
+    it. Its review date is kept for a model that knows it again.
+    """
     rows = db.execute(
         select(Sign.id, Sign.gloss, Sign.category, Progress.mastery, Progress.streak, Progress.next_review_at)
         .join(Sign, Sign.id == Progress.sign_id)
@@ -36,7 +45,8 @@ def list_progress(user: User = Depends(current_user), db: Session = Depends(get_
                     "mastery": row.mastery,
                     "streak": row.streak,
                     "next_review_at": row.next_review_at and in_utc(row.next_review_at).isoformat(),
-                    "due": is_due(row.next_review_at, at),
+                    "can_score": None if learnt is None else row.gloss in learnt,
+                    "due": (learnt is None or row.gloss in learnt) and is_due(row.next_review_at, at),
                 }
                 for row in rows
             ],

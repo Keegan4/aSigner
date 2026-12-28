@@ -13,6 +13,7 @@ import { Stat, StatGrid } from "@/components/ui/Stat";
 import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
 import { getJson, type LessonSummary, type Progress, type SignProgress } from "@/lib/api";
+import { canScore } from "@/lib/guided";
 import { practiceHref } from "@/lib/links";
 import { loadRecent } from "@/lib/recent";
 import { comeBack, reviewDay } from "@/lib/review";
@@ -47,6 +48,7 @@ export function ProgressView() {
   const { progress, lessons } = state.data;
   const max = progress.max_mastery;
   const due = progress.signs.filter((s) => s.due);
+  const unscored = progress.signs.filter((s) => !canScore(s)).length;
   const mastered = progress.signs.filter((s) => s.mastery === max).length;
   const total = lessons.reduce((sum, l) => sum + l.sign_count, 0);
   const practise = (s: SignProgress) => practiceHref({ id: s.sign_id, lesson: s.category });
@@ -60,6 +62,12 @@ export function ProgressView() {
       </StatGrid>
       {due.length === 0 && progress.signs.length > 0 && (
         <p className="font-medium">Nothing is due now. {comeBack(progress)}</p>
+      )}
+      {unscored > 0 && (
+        <p className="text-sm text-muted">
+          The installed sign model cannot score {unscored} of the signs you have practised.{" "}
+          {unscored === 1 ? "Its review waits" : "Their reviews wait"} until it can.
+        </p>
       )}
       {progress.signs.length > 0 && (
         // As in server/app/services/practice.py.
@@ -158,7 +166,9 @@ export function ProgressView() {
                       </td>
                       <td className="px-2 py-2.5 tabular-nums">{s.streak}</td>
                       <td className="py-2.5 pr-4 pl-2 whitespace-nowrap sm:pr-5">
-                        {s.due || !s.next_review_at ? (
+                        {!canScore(s) ? (
+                          <span className="text-muted">Not scored yet</span>
+                        ) : s.due || !s.next_review_at ? (
                           <Badge tone="warning">Now</Badge>
                         ) : (
                           <span className="tabular-nums">{reviewDay(s.next_review_at)}</span>

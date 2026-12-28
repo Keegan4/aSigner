@@ -15,6 +15,8 @@ export type Seed = {
   attempts?: [string, number, boolean][];
   /** Takes on /record by sign; "*" is for every sign not named. */
   clips?: Record<string, number>;
+  /** Signs the model knows besides A to C and E to J. It never sees them. */
+  learnt?: string[];
 };
 
 /** The Python server (server.py), which a test may stop and start again. */
