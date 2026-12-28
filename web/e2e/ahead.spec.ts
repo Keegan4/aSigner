@@ -79,6 +79,37 @@ test("nothing is fetched ahead for somebody who is signed out", async ({ page, c
   consoleErrors.length = 0;
 });
 
+test("nothing is fetched ahead where no attempt could be scored", async ({ page, api }) => {
+  const { asked } = await trackingFiles(page);
+  // The stand-in model knows no word. The only sign due is one, and every letter it knows has been tried.
+  await api.reset({ due: ["GOOD"], tried: [..."ABCEFGHIJ"] });
+  const tried: Promise<{ signs: { sign_id: number }[] }> = page.waitForResponse("**/api/progress").then((r) => r.json());
+  await page.goto("/lessons/basic-words");
+  await expect(page.getByRole("link", { name: "Practise this lesson" })).toBeVisible();
+  await wait(page);
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "1 sign due for review" })).toBeVisible();
+  await wait(page);
+  expect(asked).toEqual([]);
+
+  // As from a server that has no model. Made up, because a request from here may meet a connection that has just gone idle.
+  const lesson = { slug: "alphabet", title: "Fingerspelling A-Z", summary: "" };
+  const sign = { description: null, demo_path: null, sign_bank_url: null, can_score: null };
+  const { signs } = await tried;
+  await page.route("**/api/lessons", (route) =>
+    route.fulfill({ json: [{ ...lesson, sign_count: 26, can_score_count: null }] }),
+  );
+  await page.route("**/api/lessons/alphabet", (route) =>
+    route.fulfill({ json: { ...lesson, signs: [{ ...sign, id: signs[0].sign_id, gloss: "A" }, { ...sign, id: -1, gloss: "D" }] } }),
+  );
+  for (const path of ["/", "/lessons/alphabet"]) {
+    await page.goto(path);
+    await expect(page.getByRole("link", { name: /^Continue/ })).toBeVisible();
+    await wait(page);
+  }
+  expect(asked).toEqual([]);
+});
+
 test.describe("with data saver on", () => {
   test.use({ saveData: true });
 

@@ -16,8 +16,8 @@ import { scoredLetters } from "@/lib/spelling";
 export function LessonView() {
   const { slug } = useParams<{ slug: string }>();
   const state = useLesson(slug);
-  // There is progress only for who is signed in.
-  useTrackingAhead(state.status === "ready" && state.progress !== null);
+  // There is progress only for who is signed in, and without a sign the model knows no attempt is ever scored.
+  useTrackingAhead(state.status === "ready" && state.progress !== null && state.lesson.signs.some((s) => s.can_score));
   if (state.status !== "ready") return <LessonFallback state={state} />;
 
   const { lesson, progress } = state;

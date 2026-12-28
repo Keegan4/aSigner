@@ -33,8 +33,13 @@ export function Home() {
   const first = lessons?.[0];
   const due = me ? (progress?.signs.filter((s) => s.due).length ?? 0) : 0;
   const next = lessons && progress ? nextLesson(lessons, progress) : null;
-  // Both buttons open the camera; there is progress only for who is signed in.
-  useTrackingAhead(next !== null || due > 0);
+  // Both buttons open the camera, but not for an attempt that can be scored where the model knows none
+  // of the lesson's signs or there is no model. There is progress only for who is signed in.
+  const scored = new Set(lessons?.filter((l) => l.can_score_count).map((l) => l.slug));
+  useTrackingAhead(
+    (next !== null && scored.has(next.lesson.slug)) ||
+      Boolean(me && progress?.signs.some((s) => s.due && scored.has(s.category))),
+  );
   const tools = NAV_ITEMS.filter((item) => item.href !== "/" && (!item.signedIn || me));
 
   return (
