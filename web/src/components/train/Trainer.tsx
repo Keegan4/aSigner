@@ -47,6 +47,7 @@ export function Trainer() {
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [offline, setOffline] = useState("");
   const [adding, setAdding] = useState(false);
 
   const load = useCallback(async (tryCode: string) => {
@@ -63,8 +64,9 @@ export function Trainer() {
       else if (status === 503) setAccess("closed");
       else if (status === 404) setAccess("outdated");
       else {
-        setMessage(problem(err));
-        setAccess("offline");
+        setOffline(problem(err));
+        // Come back to, the page keeps what it had, and with it the takes that wait to be saved.
+        setAccess((now) => (now === "open" ? now : "offline"));
       }
       return false;
     }
@@ -109,10 +111,9 @@ export function Trainer() {
     return (
       <Frame>
         <ServerUnreachable
-          message={message}
+          message={offline}
           onRetry={() => {
             retryAll();
-            setMessage(null);
             setAccess("loading");
             void load(savedAccessCode());
           }}

@@ -25,22 +25,24 @@ export const retryAll = () => [...failed].forEach((again) => again());
  * stay as it is when the page is shown again. An answer on its way while
  * `setData` changes what is there is not used, since it may be from before the
  * change, and asked for once more. If that is overtaken as well, it is asked
- * for again only when nothing has changed for a while.
+ * for again only when nothing has changed for a while. With `stay`, what is
+ * there also outlasts a later load that fails: for a page that holds more than
+ * what it loaded.
  *
  * `load` must end by itself, as `request` does.
  */
 export function useLoad<T>(
   load: () => Promise<T>,
-  { key = "", keep }: { key?: string; keep?: (data: T) => boolean } = {},
+  { key = "", keep, stay = false }: { key?: string; keep?: (data: T) => boolean; stay?: boolean } = {},
 ): { state: Loaded<T>; setData: Dispatch<SetStateAction<T>>; retry: () => void } {
   const [state, setState] = useState<Loaded<T>>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const latest = useRef({ load, keep, state });
+  const latest = useRef({ load, keep, stay, state });
   const changes = useRef(0);
   /** Answers in a row that a change overtook. */
   const overtaken = useRef(0);
   useEffect(() => {
-    latest.current = { load, keep, state };
+    latest.current = { load, keep, stay, state };
   });
 
   useEffect(() => {
@@ -56,8 +58,9 @@ export function useLoad<T>(
       if (wrong) again();
       else cameBack = true;
     };
+    const stays = () => latest.current.stay && latest.current.state.status === "ready";
     const again = () => {
-      setState({ status: "loading" });
+      if (!stays()) setState({ status: "loading" });
       setAttempt((n) => n + 1);
     };
     const onceSettled = () => {
@@ -83,7 +86,7 @@ export function useLoad<T>(
           else onceSettled();
         } else {
           overtaken.current = 0;
-          setState(next);
+          if (!wrong || !stays()) setState(next);
         }
       });
     return () => {
