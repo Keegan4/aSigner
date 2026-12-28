@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, result, test } from "./test";
+import { expect, forgive, result, test } from "./test";
 
 // What other browsers do, made up in Chromium. HANDOFF.md says what was run in the browsers themselves.
 
@@ -28,3 +28,27 @@ for (const path of ["/lessons/alphabet/practice", "/record"]) {
     else await expect(result(page)).toContainText("Recognised");
   });
 }
+
+test("a page out of the back/forward cache does not show what is somebody's who has signed out since", async ({
+  page,
+  api,
+  consoleErrors,
+}) => {
+  await api.reset({ translations: 1 });
+  await page.goto("/translations");
+  const mine = page.getByText("Sentence 1.");
+  await expect(mine).toBeVisible();
+  await page.evaluate(() => Object.assign(window, { kept: true }));
+  const kept = () => page.evaluate(() => "kept" in window);
+
+  await Promise.all([page.waitForResponse("**/api/me"), broughtBack(page)]);
+  await page.waitForTimeout(300);
+  expect(await kept()).toBe(true); // still the same person
+
+  await page.request.post("/api/auth/logout");
+  await broughtBack(page);
+  await expect(page.getByRole("main")).toContainText("Sign in with Google to see your translations.");
+  await expect(mine).toHaveCount(0);
+  expect(await kept()).toBe(false);
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
+});

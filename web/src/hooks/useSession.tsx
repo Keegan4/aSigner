@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 
+import { useBroughtBack } from "@/hooks/useBroughtBack";
 import { useLoad } from "@/hooks/useLoad";
 import { getJson, type Me } from "@/lib/api";
 import { onOtherUser } from "@/lib/otherUser";
@@ -66,9 +67,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [setData]);
 
+  // A page out of the back/forward cache may be from before a sign-out, and still show what is that user's.
+  // Nothing is lost by loading it again: whatever it held was given up when it was left (hooks/useTakes.ts asks).
+  const signedOut = useRef(false);
+  useBroughtBack(async () => {
+    if (openedFor === null) return;
+    const now = signedOut.current ? null : await getJson<Me>("/api/me").catch(() => undefined);
+    if (now !== undefined && now?.id !== openedFor) window.location.reload();
+  });
+
   const signOut = useCallback(async () => {
     const res = await request("/api/auth/logout", { method: "POST" }).catch(() => null);
     if (!res?.ok) return false;
+    signedOut.current = true;
     // A full page load of the home page (not a client-side navigation), so nothing personal stays on screen.
     window.location.assign(new URL("/", window.location.href));
     return true;
