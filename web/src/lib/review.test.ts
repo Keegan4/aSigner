@@ -76,6 +76,8 @@ describe("when to come back", () => {
   it("names a time at which the sign is due, not one just before", () => {
     vi.stubEnv("TZ", "UTC");
     expect(day("2026-12-28T17:00:01Z")).toBe("Today 17:01");
+    expect(day("2026-12-28T23:59:30Z")).toBe("29/12/2026");
+    expect(next("2026-12-28T23:59:30Z")).toBe("1 sign comes back tomorrow at 0:00.");
   });
 
   it("gives a date further off, and across a new year", () => {
