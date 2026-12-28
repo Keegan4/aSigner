@@ -3,7 +3,9 @@
 There is no external LLM API. When SENTENCE_MODEL is unset, Ollama is down or
 it answers with nothing useful, the glosses themselves are the sentence.
 """
+import asyncio
 from itertools import groupby
+from weakref import WeakValueDictionary
 
 import httpx
 
@@ -28,6 +30,9 @@ SPELLING = (
 transport: httpx.AsyncBaseTransport | None = None
 
 _client: httpx.AsyncClient | None = None
+
+# Whose turn it is among the sentences of one user, for as long as there are any.
+_turns: WeakValueDictionary[int, asyncio.Lock] = WeakValueDictionary()
 
 
 def _shared_client() -> httpx.AsyncClient:
@@ -69,11 +74,21 @@ def make_prompt(glosses: list[str]) -> str:
     return PROMPT.format(glosses=plain(glosses, "-"), spelling=SPELLING if spelled else "")
 
 
-async def make_sentence(glosses: list[str]) -> tuple[str, bool]:
-    """Return the sentence and whether the model wrote it."""
-    settings = get_settings()
-    if not settings.sentence_model:
+async def make_sentence(glosses: list[str], user_id: int) -> tuple[str, bool]:
+    """Return the sentence and whether the model wrote it.
+
+    The model is asked for one sentence of a user at a time, whatever they have open. Ollama lets
+    the rest wait, and with many of one user before them, everyone else's would time out.
+    """
+    if not get_settings().sentence_model:
         return plain(glosses), False
+    turn = _turns.setdefault(user_id, asyncio.Lock())
+    async with turn:
+        return await _ask_model(glosses)
+
+
+async def _ask_model(glosses: list[str]) -> tuple[str, bool]:
+    settings = get_settings()
     try:
         response = await _shared_client().post(
             f"{settings.ollama_url}/api/generate",

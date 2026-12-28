@@ -10,7 +10,7 @@ import { useLoad } from "@/hooks/useLoad";
 import type { TakeStore } from "@/hooks/useTakes";
 import { getJson, type Lesson, type LessonSummary, type Me } from "@/lib/api";
 import { actingAs, request, RequestError, SOMEBODY_ELSE, UPLOAD_TIMEOUT_MS } from "@/lib/request";
-import { IDLE_LABEL, type SavedTake, type TakeSign, TARGET_PER_SIGN } from "@/lib/takes";
+import { IDLE_LABEL, type SavedTake, type TakeSign, TARGET_PER_SIGN, TOO_MANY_TAKES } from "@/lib/takes";
 
 /** The signed-in user, every sign there is and how many takes they have of each; null when signed out. */
 async function load(): Promise<{ user: number; signs: TakeSign[] } | null> {
@@ -38,9 +38,12 @@ async function load(): Promise<{ user: number; signs: TakeSign[] } | null> {
   );
 }
 
+const TOO_MANY_TEXT = "You have as many takes of this sign as can be kept. Record another sign, or delete some first.";
+
 async function ask(path: string, init: RequestInit, timeoutMs?: number) {
   const answer = await request(`/api/clips${path}`, init, timeoutMs);
   if (answer.status === 409) throw new RequestError(SOMEBODY_ELSE, 409);
+  if (answer.status === TOO_MANY_TAKES) throw new RequestError(TOO_MANY_TEXT, TOO_MANY_TAKES);
   if (!answer.ok) throw new RequestError(`The server answered ${answer.status}.`, answer.status);
   return answer;
 }

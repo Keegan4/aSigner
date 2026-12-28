@@ -43,6 +43,11 @@ def count_clips(clips_dir: Path, signer: str) -> dict[str, int]:
     return {label: n for label, n in counts.items() if n}
 
 
+def count_clips_of(clips_dir: Path, signer: str, label: str) -> int:
+    with _counting:
+        return sum(1 for _ in (clips_dir / label).glob(f"{signer}_*.npz"))
+
+
 def list_clips(
     clips_dir: Path, signer: str, label: str, limit: int, before: tuple[int, str] | None = None
 ) -> tuple[list[dict], tuple[int, str] | None]:

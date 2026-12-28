@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import get_db
-from app.routes.deps import TakeId, learnt_signs, read_take
+from app.routes.deps import TAKE_ROUTE_MAX_BODY, TakeId, learnt_signs, read_take
 from app.services import training
 from app.services.training import TrainingError
 
@@ -70,7 +70,12 @@ def remove_sign(label: str, db: Session = Depends(get_db)):
     _run(training.remove_sign, db, label)
 
 
-@router.post("/samples", status_code=201, dependencies=[Depends(require_access)])
+@router.post(
+    "/samples",
+    status_code=201,
+    dependencies=[Depends(require_access)],
+    max_body_size=TAKE_ROUTE_MAX_BODY,
+)
 async def save_sample(
     request: Request,
     label: str = Query(max_length=training.MAX_LABEL),

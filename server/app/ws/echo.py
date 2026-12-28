@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 
 from app.ws.session import socket_user
@@ -13,6 +15,7 @@ async def echo(ws: WebSocket, user_id: int | None = Depends(socket_user)):
     frames = 0
     try:
         while True:
+            await asyncio.sleep(0)  # receiving a queued message does not yield, so a flood would starve others
             data = await ws.receive_bytes()
             frames += 1
             await ws.send_json({"frames": frames, "bytes": len(data)})

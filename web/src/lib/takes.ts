@@ -11,6 +11,8 @@ import { FRAME_SIZE } from "@/lib/tracking/features";
 export const COUNTDOWN_SECONDS = 3;
 /** Takes to aim for, per sign and signer. */
 export const TARGET_PER_SIGN = 25;
+/** The status of a take refused because there are so many of its sign (MAX_CLIPS_PER_SIGN in server/app/core/config.py). */
+export const TOO_MANY_TAKES = 429;
 /** How long a hands-free run shows that a take was saved before the next countdown. */
 export const TAKE_PAUSE_MS = 1500;
 /** The same before a new sign, which has to be read and remembered. */

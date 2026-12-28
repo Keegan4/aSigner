@@ -187,13 +187,14 @@ async def translate_video(
             sentence = await save_translation(sessions, user_id, glosses)
             sentence["created_at"] = sentence["created_at"].isoformat()
         else:
-            text, from_model = await make_sentence(glosses)
+            text, from_model = await make_sentence(glosses, user_id)
             sentence = {"glosses": glosses, "sentence": text, "from_model": from_model}
         await ws.send_json({"type": "sentence", "t": at, **sentence})
 
     await ws.send_json({"type": "ready", "model": describe(recogniser)})
     try:
         while True:
+            await asyncio.sleep(0)  # as in ws/practice.py
             message = await ws.receive()
             if message["type"] == "websocket.disconnect":
                 return

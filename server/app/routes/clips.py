@@ -14,12 +14,14 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.models import Sign, User
 from app.recognition.features import IDLE_LABEL, decode_take
-from app.routes.deps import TakeId, current_user, read_take
+from app.routes.deps import TAKE_ROUTE_MAX_BODY, TakeId, current_user, read_take
 from app.services.clips import (
     count_clips,
+    count_clips_of,
     delete_clips_of,
     find_clips,
     get_clips_dir,
@@ -40,7 +42,7 @@ _CURSOR = re.compile(r"([0-9]{1,20})-([A-Za-z0-9_-]{1,80})")
 MAX_PAGE = 100
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, max_body_size=TAKE_ROUTE_MAX_BODY)
 async def save_clip(
     request: Request,
     label: str = Query(max_length=80),
@@ -75,6 +77,8 @@ def _store_clip(
         frames = decode_take(body)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+    if count_clips_of(clips_dir, signer, label) >= get_settings().max_clips_per_sign:
+        raise HTTPException(429, "There are too many clips of this sign already.")
     clip_id = f"{signer}_{take or uuid.uuid4().hex}"
     path = clips_dir / label / f"{clip_id}.npz"
     write_clip(path, frames, label, signer, fps)

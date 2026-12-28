@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 
@@ -58,6 +59,7 @@ async def practice(
     frames: list[tuple[float, np.ndarray]] = []  # (arrival time, raw frame)
     try:
         while True:
+            await asyncio.sleep(0)  # receiving a queued message does not yield, so a flood would starve others
             message = await ws.receive()
             if message["type"] == "websocket.disconnect":
                 return

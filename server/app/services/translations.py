@@ -17,7 +17,7 @@ async def save_translation(
     seconds, and no connection should be held while it is thinking.
     """
     try:
-        sentence, from_model = await make_sentence(glosses)
+        sentence, from_model = await make_sentence(glosses, user_id)
     except asyncio.CancelledError:
         store_unwritten(sessions, user_id, glosses)
         raise

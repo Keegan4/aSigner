@@ -62,6 +62,35 @@ An attempt being scored at that moment is stored too, but its result may not be 
 The pages come back at random moments, at most 29 connections in one second with one process and
 59 with two. They try for about a minute, so a restart that takes longer leaves them with "Try again".
 
+## One user against the others
+
+Measured on 28 December 2026: one process on 2 cores, 20 people practising, 10 page loads a second,
+and one user who repeats something 20 times in parallel (10 sockets, which is all one user may
+have). Alone, a score takes 10 ms and a page 7 ms (median; 95%: 14 and 11 ms). Runs of about 9 s,
+one each unless a range is given.
+
+| One user repeats | Score, median / 95% | Page, median / 95% |
+|---|---|---|
+| Any one of the usual pages | 14-89 / 19-126 ms | 8-116 / 14-171 ms |
+| The history of 3,000 translations | 189 / 299 ms | 277 / 398 ms |
+| The download of 20,000 attempts | 148 / 215 ms | 205 / 339 ms |
+| Lists and counts of clips (5,200 stored) | 17-60 / 23-87 ms | 11-66 / 19-107 ms |
+| Uploads of takes | 63-74 / 92-109 ms | 79-100 / 118-141 ms |
+| Attempts or video frames as fast as they go, 10 sockets | 39-47 / 52-64 ms | 35-59 / 66-79 ms |
+| Messages of one byte, 10 sockets | 63-84 / 158-250 ms (was over 5 s) | 59-91 / 165-219 ms (was none in time) |
+| Requests of 24 MB, signed in or not | 24-180 / 49-234 ms (was over 3 s, and 1.7 GB of memory) | 17-575 / 412-641 ms |
+
+None of these needs a limit of its own: nobody notices a quarter of a second. What does have one:
+
+- Sockets: `MAX_SOCKETS_PER_USER`. A request's body: 16 KB, or 300 frames for a take.
+- Sentences: the model writes one at a time for each user. With a model that takes 1 s and writes one at
+  a time, 20 requests of one user made everybody else wait for the full 15 s, and they got the glosses;
+  now they wait 1.4 s.
+- Clips on `/record`: `MAX_CLIPS_PER_SIGN`, 200. One user could otherwise store about 30 MB a second.
+
+Without a limit: rows in the history (`POST /api/translations`, about 200 a second) and the attempts,
+which are small, and takes on `/train`, which anyone with the access code can send under any number of names.
+
 ## What each process has of its own
 
 | | With W processes |
@@ -69,6 +98,6 @@ The pages come back at random moments, at most 29 connections in one second with
 | Database connections | Up to W x (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`), 15 each by default. Postgres allows 100, so change one of them from 6 processes on. No run was seen to use more than 7 in all. |
 | Sign model and app | About 135 MB more memory for each |
 | `INFERENCE_THREADS` | Each has its own, two by default |
-| `MAX_SOCKETS_PER_USER` | Counted by each, so one user may get up to W times as many |
+| `MAX_SOCKETS_PER_USER`, sentences | Counted by each, so one user may get up to W times as many |
 | A replaced model file | Each loads it at the next connection it gets |
 | Migrations and seed | Run once, before the processes start (`server/Dockerfile`). Start one container at a time: two starting together would both run them. |

@@ -1,5 +1,8 @@
+import asyncio
 import json
+import re
 import threading
+from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
@@ -81,6 +84,34 @@ def test_translation_without_a_model_does_not_call_ollama(signed_in, monkeypatch
     monkeypatch.setattr(sentence, "transport", httpx.MockTransport(fail))
     row = signed_in.post("/api/translations", json={"glosses": ["A"]}).json()
     assert (row["sentence"], row["from_model"]) == ("A", False)
+
+
+def test_the_model_writes_for_each_user_one_sentence_at_a_time(monkeypatch):
+    """Ollama has a queue, and one user must not fill it: the others' sentences would come too late."""
+    asked, writing, most = [], Counter(), Counter()
+
+    async def answer(request):
+        # The gloss says who is asking.
+        who = re.search(r"USER-\d", json.loads(request.content)["prompt"])[0]
+        asked.append(who)
+        writing[who] += 1
+        most[who] = max(most[who], writing[who])
+        await asyncio.sleep(0.01)
+        writing[who] -= 1
+        return httpx.Response(200, json={"response": who})
+
+    async def main():
+        try:
+            return await asyncio.gather(*(sentence.make_sentence([f"USER-{i}"], i) for i in [1] * 5 + [2]))
+        finally:
+            await sentence.close_client()
+
+    monkeypatch.setattr(get_settings(), "sentence_model", "tiny-model")
+    monkeypatch.setattr(sentence, "transport", httpx.MockTransport(answer))
+    assert asyncio.run(main()) == [("USER-1", True)] * 5 + [("USER-2", True)]
+    assert most == {"USER-1": 1, "USER-2": 1}
+    assert "USER-2" in asked[:2]
+    assert not sentence._turns
 
 
 def test_translation_rejects_unknown_glosses_and_anonymous_users(signed_in, client):
