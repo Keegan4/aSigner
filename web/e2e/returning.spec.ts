@@ -1,11 +1,18 @@
 import type { Page } from "@playwright/test";
 
-import { comeBack, expect, forgive, realPractice, test } from "./test";
+import { comeBack, expect, forgive, realPractice, result, test } from "./test";
 
 // Somebody who knows the app and comes back to it.
 
 const record = (page: Page) => page.getByRole("button", { name: /^(Record|Try again)/ });
 const main = (page: Page) => page.getByRole("main").filter({ visible: true });
+
+async function schedule(page: Page, gloss: string) {
+  const { signs } = await (await page.request.get("/api/progress")).json();
+  const { mastery, next_review_at } = signs.find((s: { gloss: string }) => s.gloss === gloss);
+  return { mastery, next_review_at };
+}
+const attempts = async (page: Page) => (await (await page.request.get("/api/me/stored")).json()).attempts;
 
 test("an app left open says what has fallen due since", async ({ page, api, consoleErrors }) => {
   for (const [path, before, after] of [
@@ -49,4 +56,33 @@ test("when nothing is due it says when to come back", async ({ page, api }) => {
   await record(page).click();
   await page.getByRole("button", { name: "Finish" }).click();
   await expect(main(page)).toContainText(/1 sign comes back on \w+ \w+\./);
+});
+
+test("an attempt whose result is lost and that is made again moves the review once", async ({ page, api }) => {
+  await api.reset({ due: ["A"] });
+  await realPractice(page);
+  let lose = true;
+  await page.routeWebSocket(/\/ws\/practice/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((message) => {
+      if (lose && String(message).includes('"type":"result"')) {
+        lose = false;
+        void ws.close({ code: 1012 });
+      } else ws.send(message);
+    });
+  });
+  await page.goto("/review");
+  await record(page).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("The connection dropped before the result came.");
+  const once = await schedule(page, "A");
+  expect(once.mastery).toBe(2);
+  await record(page).click();
+  await expect(result(page)).toContainText("Recognised");
+  expect(await attempts(page)).toBe(2);
+  expect(await schedule(page, "A")).toEqual(once);
+
+  // From then on they count as they always do.
+  await record(page).click();
+  await expect.poll(() => attempts(page)).toBe(3);
+  expect((await schedule(page, "A")).mastery).toBe(3);
 });

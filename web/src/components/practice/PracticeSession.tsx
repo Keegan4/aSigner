@@ -112,6 +112,8 @@ export function PracticeSession({
   const seconds = useRef(0);
   const awaitingReady = useRef(false);
   const awaitingResult = useRef(false);
+  /** The sign whose last result was lost on the way: that attempt may be stored. */
+  const unsure = useRef<number>(undefined);
   const sawHand = useRef(false);
   const misses = useRef(0);
   const onResultRef = useRef(onResult);
@@ -155,7 +157,8 @@ export function PracticeSession({
       if (left === 0) {
         setPhase({ name: "starting" });
         awaitingReady.current = true;
-        link.current?.start(signId, extra);
+        // If the lost one is stored, this one must not move the review a second time. A sign that is still due counts.
+        link.current?.start(signId, extra || unsure.current === signId);
         return;
       }
       setPhase({ name: "countdown", left });
@@ -180,7 +183,10 @@ export function PracticeSession({
         case "reconnecting":
         case "closed":
           setStatus(event.type === "reconnecting" ? "reconnecting" : (event.why ?? "closed"));
-          abandon("The connection dropped during that attempt. Try it again.");
+          if (awaitingResult.current) {
+            unsure.current = signId;
+            abandon("The connection dropped before the result came. Try it again: it moves the sign's next review only once.");
+          } else abandon("The connection dropped during that attempt. Try it again.");
           break;
         case "ready":
           // Not the answer to a sign that has been left, or an attempt that was stopped, since.
@@ -203,6 +209,7 @@ export function PracticeSession({
         case "result": {
           if (event.sign_id !== signId || !awaitingResult.current) break;
           awaitingResult.current = false;
+          unsure.current = undefined;
           const attempt = {
             frames: frames.current,
             fps: frames.current.length / seconds.current,
