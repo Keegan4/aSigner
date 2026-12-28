@@ -23,7 +23,7 @@ import { Demo, Mastery, Shell } from "@/components/ui/Shell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Stat, StatGrid } from "@/components/ui/Stat";
 import { Deletable } from "@/components/ui/Deletable";
-import { LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
+import { Announced, InSight, LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 
 // Tokens as they are named in globals.css; each swatch reads its colour from the CSS variable.
@@ -75,6 +75,7 @@ export function StyleGuide() {
   const [on, setOn] = useState(true);
   const [chip, setChip] = useState("B");
   const [stage, setStage] = useState(1);
+  const [said, setSaid] = useState(false);
   const icons = Object.entries(Icons) as [string, (p: { size?: number }) => ReactNode][];
 
   return (
@@ -212,6 +213,28 @@ export function StyleGuide() {
         <ServerUnreachable message="You are offline. Check your connection." onRetry={() => {}} />
         <ServerUnreachable onRetry={() => {}} />
         <SomebodyElse />
+        <Row label="Said when it comes up (Announced)">
+          <Button size="sm" onClick={() => setSaid((on) => !on)}>
+            {said ? "Take it away" : "Save something"}
+          </Button>
+        </Row>
+        <Announced>{said && <Callout tone="success">It was saved.</Callout>}</Announced>
+        <Row label="Kept in sight while a long list scrolls (InSight)">
+          {/* A frame that can be scrolled needs the keyboard's focus and a name. */}
+          <div
+            tabIndex={0}
+            role="group"
+            aria-label="A list that scrolls"
+            className="flex h-48 w-full flex-col gap-3 overflow-y-auto rounded-control border border-line p-4"
+          >
+            <InSight>
+              <Callout tone="danger">Row 3 could not be deleted.</Callout>
+            </InSight>
+            {Array.from({ length: 12 }, (_, i) => (
+              <p key={i}>Row {i + 1}</p>
+            ))}
+          </div>
+        </Row>
         <Deletable name="an example" onDelete={async () => false} />
         <LoadingBlock lines={2} />
         <EmptyState
