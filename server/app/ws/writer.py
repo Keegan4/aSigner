@@ -1,5 +1,6 @@
 """Writes the sentences of a live socket in the background, so that signing can go on."""
 import asyncio
+from collections import deque
 from collections.abc import Awaitable, Callable
 from types import TracebackType
 
@@ -8,18 +9,21 @@ from types import TracebackType
 MAX_PENDING = 4
 
 Write = Callable[[int, list[str]], Awaitable[None]]
+Keep = Callable[[list[str]], None]
 
 
 class SentenceWriter:
     """Calls `write(number, glosses)` for one sentence at a time, in the order they ended.
 
     It works for as long as the `async with` block lasts and then finishes what
-    is left, so a sentence is stored even if its signer has gone. Only a
-    cancelled handler (the server is stopping) drops them.
+    is left, so a sentence is stored even if its signer has gone. When the
+    handler is cancelled (the server is stopping), `write` is cancelled too, and
+    `keep(glosses)` is called at once for each sentence it had not begun.
     """
 
-    def __init__(self, write: Write):
-        self._write = write
+    def __init__(self, write: Write, keep: Keep):
+        self._write, self._keep = write, keep
+        self._not_begun: deque[list[str]] = deque()
         # One more is in hand, outside the queue.
         self._queue: asyncio.Queue[tuple[int, list[str]] | None] = asyncio.Queue(MAX_PENDING - 1)
         self._count = 0
@@ -47,6 +51,7 @@ class SentenceWriter:
 
     async def add(self, number: int, glosses: list[str]) -> None:
         """Hand over a finished sentence. Waits only while MAX_PENDING others are unwritten."""
+        self._not_begun.append(glosses)
         await self._put((number, glosses))
 
     def check(self) -> None:
@@ -63,5 +68,11 @@ class SentenceWriter:
         self.check()
 
     async def _run(self) -> None:
-        while (item := await self._queue.get()) is not None:
-            await self._write(*item)
+        try:
+            while (item := await self._queue.get()) is not None:
+                self._not_begun.popleft()
+                await self._write(*item)
+        except asyncio.CancelledError:
+            for glosses in self._not_begun:
+                self._keep(glosses)
+            raise

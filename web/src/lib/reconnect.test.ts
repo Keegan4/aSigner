@@ -66,11 +66,12 @@ describe("retryDelay", () => {
 });
 
 describe("openReconnecting", () => {
-  it("comes back after a drop and carries messages both ways", () => {
+  // 1012 is what uvicorn closes with when it stops, as for every deployment.
+  it.each([1006, 1012])("comes back after a drop (%i) and carries messages both ways", (code) => {
     const { socket, states, messages } = open();
     socket.send("too early");
     FakeSocket.last.opens();
-    FakeSocket.last.drops();
+    FakeSocket.last.drops(code);
     socket.send("while down");
     expect(FakeSocket.all).toHaveLength(1);
     vi.advanceTimersByTime(1000);

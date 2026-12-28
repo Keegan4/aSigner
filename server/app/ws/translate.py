@@ -17,7 +17,7 @@ from app.services.inference import run_inference
 from app.services.model_info import describe
 from app.services.segmentation import Segmenter, Update
 from app.services.sentence import make_sentence
-from app.services.translations import save_translation
+from app.services.translations import save_translation, store_unwritten
 from app.ws.inbox import Inbox
 from app.ws.practice import BAD_MODEL
 from app.ws.session import socket_user
@@ -104,6 +104,9 @@ async def translate(
         saved["created_at"] = saved["created_at"].isoformat()
         await tell({"type": "sentence", "number": number, **saved})
 
+    def keep(glosses: list[str]):
+        store_unwritten(sessions, user_id, glosses)
+
     async def finish(glosses: list[str]):
         if glosses:
             number = writer.next_number()
@@ -112,7 +115,7 @@ async def translate(
 
     await ws.send_json({"type": "ready", "model": describe(recogniser)})
     try:
-        async with SentenceWriter(write) as writer, Inbox(ws, clock) as inbox:
+        async with SentenceWriter(write, keep) as writer, Inbox(ws, clock) as inbox:
             while True:
                 message, at = await inbox.next()
                 writer.check()

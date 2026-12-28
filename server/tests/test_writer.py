@@ -1,11 +1,16 @@
 """Sentences are written behind the signing, in order, and never forgotten."""
 import asyncio
 import itertools
+import json
+import re
 import threading
 import time
+from pathlib import Path
 
 import httpx
 import pytest
+import uvicorn
+import websockets
 from sqlalchemy import select
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
@@ -37,7 +42,8 @@ class Pen:
 
     def __init__(self):
         self.go = asyncio.Event()
-        self.written = []
+        self.written, self.kept = [], []
+        self.keep = self.kept.append
         self.at_once = self.most_at_once = 0
 
     async def __call__(self, number, glosses):
@@ -57,7 +63,7 @@ async def add(writer, *glosses):
 def test_sentences_are_written_one_at_a_time_in_order_and_finished_on_leaving():
     async def main():
         pen = Pen()
-        async with SentenceWriter(pen) as writer:
+        async with SentenceWriter(pen, pen.keep) as writer:
             await add(writer, "A", "B", "C")
             assert pen.written == []  # adding did not wait
             pen.go.set()
@@ -71,7 +77,7 @@ def test_sentences_are_written_one_at_a_time_in_order_and_finished_on_leaving():
 def test_only_so_many_may_be_put_off():
     async def main():
         pen = Pen()
-        async with SentenceWriter(pen) as writer:
+        async with SentenceWriter(pen, pen.keep) as writer:
             await add(writer, "A")
             await asyncio.sleep(0)  # in hand
             await add(writer, *"BCDEFGH"[: MAX_PENDING - 1])
@@ -90,17 +96,17 @@ def test_a_failure_to_write_stops_the_socket_instead_of_going_unnoticed():
         raise OSError("database")
 
     async def noticed_while_signing():
-        async with SentenceWriter(fail) as writer:
+        async with SentenceWriter(fail, list) as writer:
             await add(writer, "A")
             await asyncio.sleep(0.01)
             writer.check()
 
     async def noticed_when_full():
-        async with SentenceWriter(fail) as writer:
+        async with SentenceWriter(fail, list) as writer:
             await add(writer, *"ABCDEFGH")
 
     async def noticed_on_leaving():
-        async with SentenceWriter(fail) as writer:
+        async with SentenceWriter(fail, list) as writer:
             await add(writer, "A")
 
     for main in (noticed_while_signing, noticed_when_full, noticed_on_leaving):
@@ -108,22 +114,22 @@ def test_a_failure_to_write_stops_the_socket_instead_of_going_unnoticed():
             run(main)
 
 
-def test_sentences_are_written_when_the_client_goes_but_not_when_the_server_stops():
+def test_sentences_are_written_when_the_client_goes_but_only_kept_when_the_server_stops():
     async def client_goes():
         pen = Pen()
         with pytest.raises(WebSocketDisconnect):
-            async with SentenceWriter(pen) as writer:
+            async with SentenceWriter(pen, pen.keep) as writer:
                 await add(writer, "A")
                 pen.go.set()
                 raise WebSocketDisconnect
         return pen.written
 
-    async def server_stops(at_the_end):
+    async def server_stops(at_the_end, behind=()):
         pen = Pen()
 
         async def handler():
-            async with SentenceWriter(pen) as writer:
-                await add(writer, "A")
+            async with SentenceWriter(pen, pen.keep) as writer:
+                await add(writer, "A", *behind)
                 if not at_the_end:
                     await asyncio.Event().wait()
 
@@ -132,11 +138,17 @@ def test_sentences_are_written_when_the_client_goes_but_not_when_the_server_stop
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+        await asyncio.sleep(0)
+        # The one in hand is left to `write`, which is cancelled.
+        assert pen.kept == [[gloss] for gloss in behind]
         return pen.written
 
     assert run(client_goes) == [(1, ["A"])]
     assert run(lambda: server_stops(False)) == []
     assert run(lambda: server_stops(True)) == []
+    assert run(lambda: server_stops(False, "BC")) == []
+    assert run(lambda: server_stops(True, "BC")) == []
+    assert run(lambda: server_stops(True, "BCDE")) == []  # E did not fit in the queue any more
 
 
 @pytest.fixture
@@ -244,6 +256,52 @@ def test_what_arrived_before_the_client_went_is_still_read(user, db_factory, mon
     asyncio.run(leave())
     with db_factory() as db:
         assert db.scalars(select(Translation.glosses)).all() == [["A"]]
+
+
+def test_sentences_not_written_when_the_server_stops_are_stored_as_glosses(
+    signed_in, db_factory, slow_sentence, monkeypatch
+):
+    app.dependency_overrides[get_recogniser] = lambda: FakeRecogniser()
+    ticks = itertools.count()
+    monkeypatch.setattr(ws_module, "clock", lambda: next(ticks) / FPS)
+    cookie = f"asigner_session={signed_in.cookies['asigner_session']}"
+
+    async def main():
+        config = uvicorn.Config(app, port=0, log_level="critical", timeout_graceful_shutdown=0.2)
+        server = uvicorn.Server(config)
+        serving = asyncio.create_task(server.serve())
+        while not server.started:
+            await asyncio.sleep(0.01)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        async with websockets.connect(
+            f"ws://127.0.0.1:{port}/ws/translate",
+            origin=ORIGIN["origin"],
+            additional_headers={"Cookie": cookie},
+            proxy=None,
+        ) as ws:
+            for label in "AB":
+                for _ in range(2 * FPS):
+                    await ws.send(frame(label).tobytes())
+                await ws.send('{"type": "flush"}')
+            ended = 0
+            while ended < 2:
+                ended += json.loads(await ws.recv())["type"] == "writing"
+            server.should_exit = True
+            with pytest.raises(websockets.ConnectionClosed):
+                while True:
+                    await ws.recv()
+            code = ws.close_code
+        await serving
+        return code
+
+    assert asyncio.run(asyncio.wait_for(main(), 20)) == 1012  # the page comes back after that
+    with db_factory() as db:
+        assert db.execute(select(Translation.glosses, Translation.sentence)).all() == [(["A"], "A"), (["B"], "B")]
+
+
+def test_the_server_stops_before_docker_kills_it():
+    dockerfile = (Path(__file__).parent.parent / "Dockerfile").read_text()
+    assert int(re.search(r"--timeout-graceful-shutdown (\d+)", dockerfile)[1]) < 10
 
 
 def test_a_video_is_done_only_after_its_last_sentence(signed_in, slow_sentence):
