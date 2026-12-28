@@ -1,7 +1,6 @@
 "use client";
 
 import { useParams, useSearchParams } from "next/navigation";
-import { useState } from "react";
 
 import { PracticeLayout } from "@/components/practice/PracticeLayout";
 import { PracticeSession } from "@/components/practice/PracticeSession";
@@ -14,7 +13,6 @@ export function PracticeView() {
   const { slug } = useParams<{ slug: string }>();
   const wanted = Number(useSearchParams().get("sign"));
   const state = useLesson(slug);
-  const [picked, setPicked] = useState<number | null>(null);
   if (state.status !== "ready") return <LessonFallback state={state} />;
 
   const { lesson } = state;
@@ -28,10 +26,12 @@ export function PracticeView() {
   }
   const index = Math.max(
     0,
-    lesson.signs.findIndex((s) => s.id === (picked ?? wanted)),
+    lesson.signs.findIndex((s) => s.id === wanted),
   );
   const sign = lesson.signs[index];
   const next = lesson.signs[(index + 1) % lesson.signs.length];
+  // Kept in the address alone: leaving the page only hides it, and a link to another sign must then show that one.
+  const pick = (id: number) => window.history.replaceState(null, "", `?sign=${id}`);
 
   return (
     <Shell
@@ -45,7 +45,7 @@ export function PracticeView() {
         sign={sign}
         picker={
           <Field label="Sign">
-            <Select value={sign.id} onChange={(e) => setPicked(Number(e.target.value))}>
+            <Select value={sign.id} onChange={(e) => pick(Number(e.target.value))}>
               {lesson.signs.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.gloss}
@@ -59,7 +59,7 @@ export function PracticeView() {
           sign={sign}
           next={
             lesson.signs.length > 1
-              ? { label: `Next: ${next.gloss}`, go: () => setPicked(next.id) }
+              ? { label: `Next: ${next.gloss}`, go: () => pick(next.id) }
               : undefined
           }
         />

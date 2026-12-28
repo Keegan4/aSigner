@@ -44,6 +44,27 @@ test("a sign left during its countdown can be practised on coming back", async (
   await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
 });
 
+test("a link to a sign leads to that one, whichever was practised last", async ({ page, context, consoleErrors }) => {
+  await page.goto("/lessons/alphabet");
+  const practised = (sign: string) => expect(page.getByRole("heading", { level: 1, name: `Practise: ${sign}` })).toBeVisible();
+  await page.getByRole("link", { name: "Practise B" }).click();
+  await practised("B");
+  const picker = page.getByRole("main").getByRole("combobox");
+  await picker.selectOption({ label: "E" });
+  await practised("E");
+  await context.setOffline(true);
+  await picker.selectOption({ label: "F" });
+  await practised("F");
+  await context.setOffline(false);
+  for (const sign of ["C", "B"]) {
+    await page.getByRole("link", { name: "Back to lesson" }).click();
+    await page.getByRole("link", { name: `Practise ${sign}` }).click();
+    await practised(sign);
+  }
+  expect(consoleErrors.filter((e) => !e.includes("ERR_INTERNET_DISCONNECTED"))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
 test("an attempt cannot be begun before the camera runs", async ({ page }) => {
   await page.addInitScript(() => {
     window.e2ePaused = true; // as while the tracking models are still downloading
