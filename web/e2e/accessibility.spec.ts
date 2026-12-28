@@ -78,6 +78,16 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.getByRole("region", { name: "Skipped" })).toBeVisible();
       await expectAccessible(page, "summary");
 
+      await page.goto("/lessons/basic-words/practice");
+      await expect(page.getByRole("main").getByText("This sign cannot be scored yet")).toBeVisible();
+      await expectAccessible(page, "a sign that cannot be scored");
+      await page.goto("/lessons/basic-words");
+      await expect(page.getByText("Not scored yet").first()).toBeVisible();
+      await expectAccessible(page, "a lesson that cannot be scored");
+      await page.goto("/no-such-page");
+      await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+      await expectAccessible(page, "no page");
+
       await page.goto("/lessons/alphabet/spell");
       await page.getByRole("button", { name: "Start spelling" }).click();
       await expect(page.getByText("Type a word or a name first.")).toBeVisible();
@@ -140,7 +150,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.getByRole("heading", { name: "Your account is deleted" })).toBeVisible();
       await expectAccessible(page, "account deleted");
       // The browser reports each question the server answers with "sign in first", and nothing else.
-      forgive(consoleErrors, /401 \(Unauthorized\)/);
+      forgive(consoleErrors, /401 \(Unauthorized\)|404 \(Not Found\)/);
     });
   });
 }

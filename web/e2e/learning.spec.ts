@@ -1,4 +1,4 @@
-import { expect, result, show, test } from "./test";
+import { expect, forgive, result, show, test } from "./test";
 
 test("home shows the lessons, what is due, and leads to practice", async ({ page, api }) => {
   await api.reset({ due: ["A", "B"] });
