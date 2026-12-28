@@ -90,6 +90,31 @@ None of these needs a limit of its own: nobody notices a quarter of a second. Wh
 Without a limit: rows in the history (`POST /api/translations`, about 200 a second) and the attempts,
 which are small, and takes on `/train`, which anyone with the access code can send under any number of names.
 
+## A large database
+
+Measured on 28 December 2026: Postgres 16 with its default settings on the same machine, all in memory; 2,000 users,
+5 million attempts, 100,000 progress rows, 1 million translations and 200,000 takes from `/train` (with 4 KB of frames
+each, not 30). An ordinary user has about 1,700 attempts and 340 translations, the heaviest 308,000 and 62,000. Times are
+those of the queries alone, unless the request is named.
+
+| | Ordinary | Heaviest |
+|---|---|---|
+| Progress | 0.1 ms | 0.2 ms |
+| Last 14 days | 0.3 ms | 7 ms |
+| Storing an attempt or a translation, each statement | under 0.4 ms | under 0.4 ms |
+| A page of translations, whole request | 9 ms | 9 ms (was 148 ms, going through everybody's) |
+| Counts on the account page | under 2 ms | 32 ms, of which attempts 23 ms |
+| A page of 500 rows of the download | 0.5 ms | 0.5 ms (was up to 120 ms) |
+| Deleting the account, whole request | 50 ms | 0.6 s |
+
+- Nothing sorts on disk. Only the small tables of lessons and signs are read whole.
+- One count grows with everybody's data: the takes of each sign on `/train`, 19-31 ms for 200,000. That is far
+  more than are asked for (25 a sign), so it was left.
+- Nothing deletes a row of `signs`. Whoever does by hand waits for a scan of all attempts and progress, which have no index on it.
+- Migrations: all after the training tables took 3 s here, most of it one index on attempts. They run in one transaction:
+  attempts, translations and progress can not be written meanwhile, and part of the time not read either. The container migrates
+  before it serves, so only a second server on the same database would notice.
+
 ## What each process has of its own
 
 | | With W processes |
