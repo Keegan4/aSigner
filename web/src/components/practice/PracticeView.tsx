@@ -7,7 +7,9 @@ import { PracticeSession } from "@/components/practice/PracticeSession";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, Select } from "@/components/ui/Field";
 import { LessonFallback, Shell } from "@/components/ui/Shell";
+import { SignInPrompt } from "@/components/ui/States";
 import { useLesson } from "@/hooks/useLesson";
+import { MOCK_PRACTICE } from "@/lib/practice";
 
 export function PracticeView() {
   const { slug } = useParams<{ slug: string }>();
@@ -15,7 +17,7 @@ export function PracticeView() {
   const state = useLesson(slug);
   if (state.status !== "ready") return <LessonFallback state={state} />;
 
-  const { lesson } = state;
+  const { lesson, progress } = state;
   const back = `/lessons/${encodeURIComponent(lesson.slug)}`;
   if (lesson.signs.length === 0) {
     return (
@@ -55,14 +57,19 @@ export function PracticeView() {
           </Field>
         }
       >
-        <PracticeSession
-          sign={sign}
-          next={
-            lesson.signs.length > 1
-              ? { label: `Next: ${next.gloss}`, go: () => pick(next.id) }
-              : undefined
-          }
-        />
+        {progress || MOCK_PRACTICE ? (
+          <PracticeSession
+            sign={sign}
+            next={
+              lesson.signs.length > 1
+                ? { label: `Next: ${next.gloss}`, go: () => pick(next.id) }
+                : undefined
+            }
+          />
+        ) : (
+          // Nothing is scored signed out, so the camera is not asked for either.
+          <SignInPrompt to="practise and keep your progress" />
+        )}
       </PracticeLayout>
     </Shell>
   );

@@ -91,6 +91,23 @@ test("an attempt cannot be begun before the camera runs", async ({ page }) => {
   await expect(result(page)).toContainText("90% match for A");
 });
 
+test("signed out, practice asks to sign in and leaves the camera alone", async ({ page, context, consoleErrors }) => {
+  await context.clearCookies();
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/practice?sign=2");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link", { name: "Sign in with Google" })).toBeVisible();
+  await expect(main.getByRole("region", { name: "Target sign" })).toBeVisible();
+  await expect(page.getByTestId("fake-camera")).toHaveCount(0);
+
+  await page.goto("/lessons/alphabet/quiz");
+  await expect(main.getByRole("link", { name: "Sign in with Google" })).toBeVisible();
+  await expect(main.getByText("Sign in first.")).toBeVisible();
+  await expect(main.getByRole("button", { name: "Start" }).first()).toBeDisabled();
+  expect(consoleErrors.filter((e) => !e.includes("401 (Unauthorized)"))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 664 } });
 

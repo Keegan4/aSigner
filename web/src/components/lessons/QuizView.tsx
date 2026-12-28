@@ -11,12 +11,14 @@ import { Kbd } from "@/components/ui/Kbd";
 import { Meter } from "@/components/ui/Meter";
 import { SessionSummary } from "@/components/ui/SessionSummary";
 import { Demo, LessonFallback, Shell } from "@/components/ui/Shell";
+import { SignInPrompt } from "@/components/ui/States";
 import type { Lesson, Sign } from "@/lib/api";
 import { useLesson } from "@/hooks/useLesson";
 import { useCharacterKeys } from "@/hooks/useCharacterKeys";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useStepFocus } from "@/hooks/useStepFocus";
 import { canScore } from "@/lib/guided";
+import { MOCK_PRACTICE } from "@/lib/practice";
 
 const QUESTIONS = 5;
 const CHOICES = 4;
@@ -89,6 +91,8 @@ export function QuizView() {
   if (state.status !== "ready") return <LessonFallback state={state} />;
 
   const { lesson } = state;
+  // Signed out nothing is scored, so the camera is not asked for either.
+  const canSign = state.progress !== null || MOCK_PRACTICE;
   const back = `/lessons/${encodeURIComponent(lesson.slug)}`;
   const scored = lesson.signs.some(canScore);
   const withDemo = lesson.signs.filter((s) => s.demo_path).length;
@@ -105,24 +109,33 @@ export function QuizView() {
 
   if (!quiz) {
     return shell(
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Choice
-          icon={<IconHand size={22} />}
-          title="Make the sign"
-          text="You are shown a letter or word and sign it to the camera."
-          disabled={!scored}
-          note={scored ? undefined : "The installed sign model has not learnt any sign in this lesson."}
-          onStart={() => setQuiz(makeQuiz(lesson, "produce"))}
-        />
-        <Choice
-          icon={<IconFilm size={22} />}
-          title="Name the sign"
-          text="You are shown a demonstration and choose what it means."
-          disabled={withDemo === 0}
-          note={withDemo === 0 ? "Not available until this lesson has demonstrations." : undefined}
-          onStart={() => setQuiz(makeQuiz(lesson, "recognise"))}
-        />
-      </div>,
+      <>
+        {!canSign && <SignInPrompt to="have your signing scored" />}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Choice
+            icon={<IconHand size={22} />}
+            title="Make the sign"
+            text="You are shown a letter or word and sign it to the camera."
+            disabled={!scored || !canSign}
+            note={
+              !scored
+                ? "The installed sign model has not learnt any sign in this lesson."
+                : canSign
+                  ? undefined
+                  : "Sign in first."
+            }
+            onStart={() => setQuiz(makeQuiz(lesson, "produce"))}
+          />
+          <Choice
+            icon={<IconFilm size={22} />}
+            title="Name the sign"
+            text="You are shown a demonstration and choose what it means."
+            disabled={withDemo === 0}
+            note={withDemo === 0 ? "Not available until this lesson has demonstrations." : undefined}
+            onStart={() => setQuiz(makeQuiz(lesson, "recognise"))}
+          />
+        </div>
+      </>,
     );
   }
 
@@ -201,12 +214,16 @@ export function QuizView() {
             )}
           </Card>
           {/* Only the first attempt at each question counts. */}
-          <PracticeSession
-            sign={question.sign}
-            onResult={(r) => answer(r.passed)}
-            next={{ label: nextLabel, go: advance, primary: true }}
-            retryMisses={false}
-          />
+          {canSign ? (
+            <PracticeSession
+              sign={question.sign}
+              onResult={(r) => answer(r.passed)}
+              next={{ label: nextLabel, go: advance, primary: true }}
+              retryMisses={false}
+            />
+          ) : (
+            <SignInPrompt to="have your signing scored" />
+          )}
         </div>
       ) : (
         <>
