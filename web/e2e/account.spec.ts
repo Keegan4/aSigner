@@ -32,8 +32,9 @@ test("the account page says what is stored and gives a copy of it", async ({ pag
   await expect(stored.getByRole("note")).toContainText("not deleted with your account");
 
   const downloading = page.waitForEvent("download");
-  await button(page, "Download my data").click();
+  await button(page, "Download my data").press("Enter");
   const download = await downloading;
+  await expect(button(page, "Download my data")).toBeFocused(); // the place of whoever has only a keyboard is kept
   expect(download.suggestedFilename()).toMatch(/^asigner-data-\d{4}-\d\d-\d\d\.json$/);
   const data = JSON.parse(readFileSync(await download.path(), "utf8"));
   expect(data.profile.email).toBe("dev@localhost");
