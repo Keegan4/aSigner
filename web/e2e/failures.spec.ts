@@ -234,6 +234,11 @@ test("a video is translated, and a server that falls silent does not keep it wai
   await expect(read).toContainText("A");
   await expect(page.getByRole("button", { name: /Download/ })).toBeVisible();
   await expect(start).toHaveText("Translate again"); // it ran to the end
+  const row = page.getByRole("row").nth(4);
+  const at = parseFloat(await row.getByRole("cell").first().innerText());
+  await row.click();
+  const video = page.locator("video");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(at, 1);
 
   await page.clock.install();
   silent = true;

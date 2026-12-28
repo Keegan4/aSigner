@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 import { Button, TextLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
@@ -263,6 +263,7 @@ export function VideoTranslator() {
       const draw = new DrawingUtils(canvasRef.current!.getContext("2d")!);
       const duration = video.duration;
       const base = lastMs.current + 1000;
+      let progress = 0;
 
       for (let t = 0; t <= duration; t += 1 / rate) {
         if (run.current !== mine) return;
@@ -280,7 +281,9 @@ export function VideoTranslator() {
         new DataView(message).setFloat64(FRAME_SIZE * 4, t, true);
         if (ws.readyState !== WebSocket.OPEN) throw new Error(LOST);
         ws.send(message);
-        setStatus({ kind: "running", progress: duration ? t / duration : 1 });
+        // The page renders when the percentage moves on, not for every frame: that time is the tracker's.
+        const now = duration ? Math.round((100 * t) / duration) / 100 : 1;
+        if (now !== progress) setStatus({ kind: "running", progress: (progress = now) });
       }
       ended.current = true;
       ws.send(JSON.stringify({ type: "end" }));
@@ -489,19 +492,14 @@ export function VideoTranslator() {
                       <th className="px-3 py-2 font-medium">Top guesses</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody
+                    onClick={(e) => {
+                      const row = (e.target as Element).closest("tr");
+                      if (row) void show(windows[row.sectionRowIndex].t);
+                    }}
+                  >
                     {windows.map((w, i) => (
-                      <tr
-                        key={i}
-                        onClick={() => show(w.t)}
-                        className={`cursor-pointer border-b border-line last:border-0 hover:bg-sunken ${w.label ? "text-foreground" : "text-muted"}`}
-                      >
-                        <td className="px-3 py-1.5 tabular-nums">{time(w.t)}</td>
-                        <td className="px-3 py-1.5 font-semibold">{w.label ?? "–"}</td>
-                        <td className="px-3 py-1.5">
-                          {w.top.length ? w.top.map(([g, p]) => `${g} ${percent(p)}`).join(", ") : "–"}
-                        </td>
-                      </tr>
+                      <WindowRow key={i} window={w} />
                     ))}
                   </tbody>
                 </table>
@@ -517,6 +515,19 @@ export function VideoTranslator() {
     </Shell>
   );
 }
+
+/** Rendered once: there are hundreds of them before a video ends, and one more comes five times a second of it. */
+const WindowRow = memo(function WindowRow({ window: { t, label, top } }: { window: Window }) {
+  return (
+    <tr
+      className={`cursor-pointer border-b border-line last:border-0 hover:bg-sunken ${label ? "text-foreground" : "text-muted"}`}
+    >
+      <td className="px-3 py-1.5 tabular-nums">{time(t)}</td>
+      <td className="px-3 py-1.5 font-semibold">{label ?? "–"}</td>
+      <td className="px-3 py-1.5">{top.length ? top.map(([g, p]) => `${g} ${percent(p)}`).join(", ") : "–"}</td>
+    </tr>
+  );
+});
 
 function Step({ number, title, children }: { number: number; title: string; children: React.ReactNode }) {
   return (
