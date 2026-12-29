@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 import yaml
 
 
@@ -11,6 +12,15 @@ def test_only_the_app_itself_is_open_to_the_network():
         if any(not str(port).startswith("127.0.0.1:") for port in service.get("ports", []))
     }
     assert published == {"server", "web"}
+
+
+@pytest.mark.parametrize("path", ["docker-compose.yml", "deploy/training-vm/docker-compose.yml"])
+def test_every_service_starts_again_and_its_log_does_not_fill_the_disk(path):
+    """The database ends itself when its disk is full, and would otherwise stay away once there is room again."""
+    compose = yaml.safe_load((Path(__file__).parents[2] / path).read_text(encoding="utf-8"))
+    for name, service in compose["services"].items():
+        assert service.get("restart") == "unless-stopped", name
+        assert {"max-size", "max-file"} <= service["logging"]["options"].keys(), name
 
 
 def test_the_address_for_sockets_reaches_the_build_of_the_web_app():
