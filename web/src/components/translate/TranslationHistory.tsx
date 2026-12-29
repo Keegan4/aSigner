@@ -31,24 +31,28 @@ const PAGE = 50;
 /** The most the server gives at once. */
 const MAX_PAGE = 200;
 
-const page = (user: number, rows: Translation[], limit = PAGE): History => ({
+const page = (user: number, rows: Translation[], limit: number): History => ({
   user,
   rows,
   before: rows.length < limit ? null : rows[rows.length - 1].id,
 });
 
-/** The newest translations, as many as are `shown` already; null when signed out. */
+/** The newest translations, and the older ones that are `shown` already; null when signed out. */
 async function fetchFirst(shown?: History): Promise<History | null> {
   const limit = Math.min(Math.max(PAGE, shown?.rows.length ?? 0), MAX_PAGE);
   const now = await withMe(getJson<Translation[]>(`/api/translations?limit=${limit}`), shown?.user);
-  return now && page(now.user, now.rest, limit);
+  if (!now) return null;
+  const newest = page(now.user, now.rest, limit);
+  const { before } = newest;
+  const older = shown && before !== null ? shown.rows.filter(({ id }) => id < before) : [];
+  return older.length ? { user: now.user, rows: [...newest.rows, ...older], before: shown!.before } : newest;
 }
 
 /** Those before the given one, of the same user. */
 async function fetchOlder({ user }: History, before: number): Promise<History | null> {
-  const path = `/api/translations?limit=${PAGE}&before=${before}`;
+  const path = `/api/translations?limit=${MAX_PAGE}&before=${before}`;
   const rows = await getJson<Translation[]>(path, { headers: actingAs(user) });
-  return rows && page(user, rows);
+  return rows && page(user, rows, MAX_PAGE);
 }
 
 export function TranslationHistory() {

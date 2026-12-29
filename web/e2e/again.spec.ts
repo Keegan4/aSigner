@@ -105,18 +105,18 @@ test("a quiz and the result of an attempt outlast a page that cannot be loaded a
 });
 
 test("older translations that were loaded are still there on coming back", async ({ page, api }) => {
-  await api.reset({ translations: 120 });
+  await api.reset({ translations: 270 });
   await page.goto("/translations");
   await button(page, "Load more").click();
   const rows = main(page).getByRole("listitem").filter({ has: page.getByRole("time") });
-  await expect(rows).toHaveCount(100);
+  await expect(rows).toHaveCount(250);
   const list = /\/api\/translations\?/;
   await comeBackTo(page, list);
-  await expect(rows).toHaveCount(100);
+  await expect(rows).toHaveCount(250);
   await mend(page, list);
-  await expect(rows).toHaveCount(100);
+  await expect(rows).toHaveCount(250);
   await button(page, "Load more").click();
-  await expect(rows).toHaveCount(120);
+  await expect(rows).toHaveCount(270);
   await expect(rows.last()).toContainText("Sentence 1.");
   await expect(button(page, "Load more")).toHaveCount(0);
 });
