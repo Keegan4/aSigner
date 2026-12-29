@@ -38,6 +38,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [openedFor, setOpenedFor] = useState<number | null>(null);
   if (me && openedFor === null) setOpenedFor(me.id);
 
+  const failed = state.status === "error";
   // Nothing but the name changes here: what a page holds, such as takes not yet saved, is not to be lost.
   useEffect(() => {
     let asking = false;
@@ -55,7 +56,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         now = await getJson<Me>("/api/me").catch(() => undefined);
       } while (again);
       asking = false;
-      if (now !== undefined) setData((me) => (now?.id === me?.id ? me : now));
+      if (now === undefined) return;
+      if (failed) retry(); // the server is back, for the page as well
+      else setData((me) => (now?.id === me?.id ? me : now));
     };
     const stop = onOtherUser(check);
     document.addEventListener("visibilitychange", check);
@@ -65,7 +68,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("focus", check);
     };
-  }, [setData]);
+  }, [setData, failed, retry]);
 
   // A page out of the back/forward cache may be from before a sign-out, and still show what is that user's.
   // Nothing is lost by loading it again: whatever it held was given up when it was left (hooks/useTakes.ts asks).
@@ -85,7 +88,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return true;
   }, []);
 
-  const session = { me, openedFor, failed: state.status === "error", retry, devLogin: methods.status === "ready" && Boolean(methods.data?.dev), signOut };
+  const session = { me, openedFor, failed, retry, devLogin: methods.status === "ready" && Boolean(methods.data?.dev), signOut };
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 }
 

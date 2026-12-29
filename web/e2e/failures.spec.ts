@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 
 import { POSE } from "../src/lib/tracking/features";
-import { alert, expect, forgive, main, realPractice, show, test } from "./test";
+import { alert, comeBack, expect, forgive, main, realPractice, show, test } from "./test";
 
 /** Every page that asks the server for something, and what it shows once it has it. */
 const PAGES: [path: string, content: (page: Page) => ReturnType<Page["locator"]>][] = [
@@ -134,6 +134,18 @@ test("a page that failed while offline loads by itself once back online", async 
   await context.setOffline(false);
   await expect(page.getByRole("region", { name: "Last 14 days" })).toBeVisible();
   forgive(consoleErrors, /ERR_INTERNET_DISCONNECTED/);
+});
+
+test("a page that failed while the server was away loads by itself on coming back to it", async ({ page, consoleErrors }) => {
+  await page.route("**/api/**", (route) => route.fulfill({ status: 500, body: "Internal Server Error" }));
+  await page.goto("/progress");
+  await expect(alert(page)).toBeVisible();
+  await expect(page.getByRole("banner").getByText("Not connected").first()).toBeAttached();
+  await page.unroute("**/api/**");
+  await comeBack(page);
+  await expect(page.getByRole("region", { name: "Last 14 days" })).toBeVisible();
+  await expect(page.getByRole("banner").getByText("Local developer").first()).toBeVisible();
+  forgive(consoleErrors, /500 \(Internal Server Error\)/);
 });
 
 test("a practice attempt cut off by the network can be made again", async ({ page, context, consoleErrors }) => {
