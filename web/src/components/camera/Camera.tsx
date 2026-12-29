@@ -1,11 +1,13 @@
 "use client";
 
-import { type ComponentProps, useCallback, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { useCameraEnd } from "@/hooks/useCameraEnd";
 import { useCameraRuns } from "@/hooks/useCameraRuns";
 import { useLoad } from "@/hooks/useLoad";
+import { type CameraTrouble, cameraTrouble, KEEPS_STOPPING } from "@/lib/cameraTrouble";
+import { visibleMain } from "@/lib/focusMain";
 import { RequestError } from "@/lib/request";
 import { trackingAsked } from "@/lib/trackingAhead";
 
@@ -13,6 +15,13 @@ type Tracker = typeof import("@/components/camera/CameraTracker").CameraTracker;
 
 /** The code alone; the tracking models come later. */
 const TIMEOUT_MS = 30_000;
+
+/** How long the camera may take before starting it again is offered. The models may still be on their way. */
+const LONG_MS = 60_000;
+
+/** A camera that ends this soon after it last did has not come back for good, and is started so often by itself. */
+const SOON_MS = 20_000;
+const MOST_STARTS = 3;
 
 const NO_WEBGL =
   "Hand tracking needs WebGL, which this browser does not offer. Turn on graphics or hardware acceleration in its settings, or use another browser.";
@@ -48,17 +57,62 @@ function loadTracker(): Promise<Tracker> {
  * Until the first frame it also says where the video goes, since that is when
  * the browser asks for the camera.
  *
- * A camera that has ended is started again, and `onEnd` called.
+ * A camera that has ended is started again, and `onEnd` called. One that cannot be started says why and is tried
+ * again when asked, and once by itself whenever the page is come back to: whoever took it may have given it back.
  */
 export function CameraTracker({ onFrame, onEnd, ...props }: ComponentProps<Tracker> & { onEnd?: () => void }) {
   const [runs, running, ended] = useCameraRuns();
   const [start, setStart] = useState(0);
+  const [trouble, setTrouble] = useState<CameraTrouble | null>(null);
+  const [long, setLong] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const endedAt = useRef(-Infinity);
+  const soon = useRef(0);
+
+  const startAgain = useCallback(() => {
+    setTrouble(null);
+    setLong(false);
+    setStart((n) => n + 1);
+  }, []);
   const picture = useCameraEnd(box, () => {
     ended();
     onEnd?.();
-    setStart((n) => n + 1);
+    const now = Date.now();
+    soon.current = now - endedAt.current < SOON_MS ? soon.current + 1 : 1;
+    endedAt.current = now;
+    if (soon.current > MOST_STARTS) setTrouble(KEEPS_STOPPING);
+    else startAgain();
   });
+  const ask = () => {
+    visibleMain()?.focus({ preventScroll: true }); // the button is about to go
+    soon.current = 0;
+    startAgain();
+  };
+  const failed = useCallback((said: string) => setTrouble(cameraTrouble(said)), []);
+
+  // Not after a refusal: the browser might ask the same question each time.
+  const back = useEffectEvent(() => {
+    if (document.visibilityState === "hidden" || !trouble || trouble.refused) return;
+    soon.current = 0;
+    startAgain();
+  });
+  useEffect(() => {
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      setTrouble(null); // the page is left, and the camera begins afresh when it is shown again
+      setLong(false);
+    };
+  }, []);
+
+  const waits = !runs && !trouble;
+  useEffect(() => {
+    if (!waits) return;
+    // Unless it is this code that did not load, which says so and has a button of its own.
+    const timer = setTimeout(() => setLong(!box.current?.querySelector('[role="alert"]')), LONG_MS);
+    return () => clearTimeout(timer);
+  }, [waits, start]);
+
   const seen = useCallback(
     (frame: Float32Array) => {
       running();
@@ -68,44 +122,87 @@ export function CameraTracker({ onFrame, onEnd, ...props }: ComponentProps<Track
     [onFrame, picture, running],
   );
   return (
-    <div ref={box} className="@container relative">
-      <LoadedTracker key={start} {...props} onFrame={seen} />
-      {!runs && (
-        // On the picture, so that nothing moves when it goes; below it where the text is too large for that.
-        <p className="mt-2 text-xs text-muted @min-[17rem]:absolute @min-[17rem]:inset-x-2 @min-[17rem]:bottom-2 @min-[17rem]:mt-0 @min-[17rem]:text-center @min-[17rem]:text-balance @min-[17rem]:text-on-stage">
-          Your video stays in this browser. The server gets only the points tracked in it.
-        </p>
-      )}
+    <div ref={box} className="@container">
+      <div className="relative">
+        {trouble ? (
+          <NoPicture message={trouble.text} onRetry={ask} />
+        ) : (
+          <LoadedTracker key={start} {...props} onFrame={seen} onFail={failed} />
+        )}
+        {waits && (
+          // On the picture, so that nothing moves when it goes; below it where the text is too large for that.
+          <p className="mt-2 text-xs text-muted @min-[17rem]:absolute @min-[17rem]:inset-x-2 @min-[17rem]:bottom-2 @min-[17rem]:mt-0 @min-[17rem]:text-center @min-[17rem]:text-balance @min-[17rem]:text-on-stage">
+            Your video stays in this browser. The server gets only the points tracked in it.
+          </p>
+        )}
+      </div>
+      <div role="status">
+        {waits && long && (
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
+            <p className="flex-1 basis-60">
+              This is taking long. Allow the camera if the browser asks. On a slow connection the first download takes
+              some minutes. If nothing happens, start again.
+            </p>
+            <Button size="sm" onClick={ask}>
+              Start again
+            </Button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
-function LoadedTracker(props: ComponentProps<Tracker>) {
+/** `onFail` is told what CameraTracker says when it gives up. It says so on the screen alone, as an alert. */
+function LoadedTracker({ onFail, ...props }: ComponentProps<Tracker> & { onFail: (said: string) => void }) {
   const { state, retry } = useLoad(loadTracker);
+  const watch = useCallback(
+    (box: HTMLDivElement) => {
+      const look = () => {
+        const alert = box.querySelector('[role="alert"]');
+        if (alert) onFail(alert.textContent ?? "");
+      };
+      const changes = new MutationObserver(look);
+      changes.observe(box, { subtree: true, childList: true, attributeFilter: ["role"] });
+      return () => changes.disconnect();
+    },
+    [onFail],
+  );
   if (state.status === "ready") {
     const Tracker = state.data;
-    return <Tracker {...props} />;
+    return (
+      <div ref={watch}>
+        <Tracker {...props} />
+      </div>
+    );
   }
+  if (state.status === "error") return <NoPicture message={state.message} onRetry={retry} />;
   return (
-    <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-3 rounded-card bg-stage p-6 text-center text-sm text-on-stage">
-      {state.status === "loading" ? (
-        // The same box and words as CameraTracker's own loading state, so nothing moves when it takes over.
-        <>
-          <span aria-hidden className="spinner size-6 text-on-stage-muted" />
-          <p role="status" className="max-w-sm">
-            Starting camera and loading models…
-          </p>
-        </>
-      ) : (
-        <>
-          <p role="alert" className="max-w-sm">
-            {state.message}
-          </p>
-          <Button size="sm" onClick={retry}>
-            Try again
-          </Button>
-        </>
-      )}
-    </div>
+    // The same box and words as CameraTracker's own loading state, so nothing moves when it takes over.
+    <Stage>
+      <span aria-hidden className="spinner size-6 text-on-stage-muted" />
+      <p role="status" className="max-w-sm">
+        Starting camera and loading models…
+      </p>
+    </Stage>
   );
 }
+
+function NoPicture({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <Stage>
+      <p role="alert" className="max-w-sm">
+        {message}
+      </p>
+      <Button size="sm" onClick={onRetry}>
+        Try again
+      </Button>
+    </Stage>
+  );
+}
+
+const Stage = ({ children }: { children: ReactNode }) => (
+  <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-3 rounded-card bg-stage p-6 text-center text-sm text-on-stage">
+    {children}
+  </div>
+);

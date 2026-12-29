@@ -1,14 +1,82 @@
 import type { Page } from "@playwright/test";
 
-import { expect, record, test } from "./test";
+import { comeBack, expect, forgive, leave, main, record, test } from "./test";
 
+// A camera that is refused, taken away or given back. What it says is what CameraTracker.tsx says of a real one.
+
+const PAGES = ["/record", "/train", "/lessons/alphabet/practice", "/translate", "/check"];
+const IN_USE = "!Could not start tracking: Could not start video source";
+const REFUSED = "!Camera permission was denied. Allow camera access for this site and reload.";
+
+const camera = (page: Page) => main(page).getByTestId("fake-camera");
+const said = (page: Page, words: string) => main(page).getByRole("alert").filter({ hasText: words });
+const again = (page: Page) => main(page).getByRole("button", { name: "Try again" });
 const starts = (page: Page) => page.evaluate(() => window.e2eStarts);
+/** What the next start of the camera comes to; it runs when that is undefined. */
+const nextStart = (page: Page, trouble?: string) => page.evaluate((trouble) => void (window.e2eTrouble = trouble), trouble);
 /** Something else takes the camera that is running. */
 const take = (page: Page, trouble?: string) =>
   page.evaluate((trouble) => {
     window.e2eTrouble = trouble;
     window.e2eEnded = true;
   }, trouble);
+
+for (const path of PAGES)
+  test(`${path}: a camera that was refused can be tried again without a reload`, async ({ page }) => {
+    await page.addInitScript((words) => void (window.e2eTrouble = words), REFUSED);
+    await page.goto(path);
+    await expect(said(page, "Allow it in the browser's settings for the site")).toBeVisible();
+    await expect(main(page)).not.toContainText("reload");
+    const before = await starts(page);
+    await comeBack(page); // the browser might ask the same question each time
+    await page.waitForTimeout(300);
+    expect(await starts(page)).toBe(before);
+
+    await again(page).press("Enter"); // still refused
+    await expect(said(page, "The camera is not allowed")).toBeVisible();
+    await expect.poll(() => starts(page)).toBe(before! + 1);
+    await nextStart(page);
+    await again(page).press("Enter");
+    await expect(camera(page)).toBeVisible();
+    await expect(page.locator("main:focus")).toHaveCount(1); // the button is gone
+  });
+
+for (const [path, url] of [["/record", "**/api/clips?*"], ["/train", "**/api/training/samples?*"]])
+  test(`${path}: a take that waits outlasts a camera that a call holds, and is saved once that is over`, async ({ page, consoleErrors }) => {
+    await page.goto(path);
+    await page.route(url, (route) => route.abort(), { times: 1 });
+    await record(page).click();
+    await expect(page.getByText("A take is waiting")).toBeVisible();
+
+    await take(page, IN_USE);
+    await expect(said(page, "A call, another program or another tab may be using it.")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("button", { name: "Record" })).toBeDisabled();
+    const held = await starts(page);
+    await page.waitForTimeout(3000);
+    expect(await starts(page)).toBe(held); // it is not tried again and again
+    await comeBack(page); // once, and the call is still on
+    await expect.poll(() => starts(page)).toBe(held! + 1);
+    await expect(said(page, "may be using it.")).toBeVisible();
+
+    await nextStart(page);
+    await comeBack(page);
+    await expect(camera(page)).toBeVisible();
+    await page.getByRole("button", { name: "Save again" }).click();
+    await expect(page.getByText("The take was saved.")).toBeVisible();
+    await page.getByRole("button", { name: "Record" }).click();
+    await expect(page.getByRole("region", { name: "Sign to record" })).toContainText("2 of 25");
+    forgive(consoleErrors, /ERR_FAILED/);
+  });
+
+test("a camera that failed starts by itself on a page that was left and is come back to", async ({ page }) => {
+  await page.addInitScript((words) => void (window.e2eTrouble = words), IN_USE);
+  await page.goto("/record");
+  await expect(said(page, "may be using it.")).toBeVisible();
+  await leave(page);
+  await nextStart(page);
+  await page.goBack();
+  await expect(camera(page)).toBeVisible();
+});
 
 test("a camera that stops giving pictures while the page is in front is started again", async ({ page }) => {
   await page.goto("/record");
@@ -17,4 +85,58 @@ test("a camera that stops giving pictures while the page is in front is started 
   await expect.poll(() => starts(page), { timeout: 8000 }).toBe(2);
   await record(page).click();
   await expect(page.getByRole("region", { name: "Sign to record" })).toContainText("1 of 25");
+});
+
+test("a camera that keeps stopping is given up, until it is asked for", async ({ page }) => {
+  await page.addInitScript(() => {
+    let ended = 0;
+    setInterval(() => {
+      if (window.e2eStarts === ended) return;
+      ended = window.e2eStarts ?? 0;
+      setTimeout(() => (window.e2eEnded = true), 300);
+    }, 50);
+  });
+  await page.goto("/check");
+  await expect(said(page, "The camera keeps stopping.")).toBeVisible({ timeout: 30_000 });
+  expect(await starts(page)).toBe(4);
+  await page.waitForTimeout(5000);
+  expect(await starts(page)).toBe(4);
+  await again(page).click();
+  await expect(camera(page)).toBeVisible();
+});
+
+test("a camera that takes very long can be started again", async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => void (window.e2ePaused = true));
+  await page.goto("/check");
+  await expect(camera(page)).toBeVisible();
+  const offer = main(page).getByRole("status").filter({ hasText: "This is taking long." });
+  await page.clock.runFor(55_000);
+  await expect(offer).toHaveCount(0);
+  await page.clock.runFor(6000);
+  await expect(offer).toBeVisible();
+  await main(page).getByRole("button", { name: "Start again" }).click();
+  await expect(offer).toHaveCount(0);
+  await page.evaluate(() => void (window.e2ePaused = false));
+  await page.clock.runFor(1000);
+  await expect(page.locator("dl > div").filter({ hasText: "Right hand" })).toContainText(/Seen$/);
+});
+
+test.describe("on a small phone with large text", () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+  test("the trouble with the camera and its button fit", async ({ page }) => {
+    await page.addInitScript((words) => {
+      window.e2eTrouble = words;
+      addEventListener("DOMContentLoaded", () => (document.documentElement.style.fontSize = "200%"));
+    }, REFUSED);
+    for (const path of PAGES) {
+      await page.goto(path);
+      await expect(again(page)).toBeVisible();
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      expect(wide, path).toBeLessThanOrEqual(0);
+      const box = (await again(page).locator("..").boundingBox())!;
+      const button = (await again(page).boundingBox())!;
+      expect(button.y + button.height, path).toBeLessThanOrEqual(box.y + box.height);
+    }
+  });
 });
