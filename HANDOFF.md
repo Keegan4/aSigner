@@ -249,7 +249,7 @@ Verified with a live camera by the owner.
 `ml/train.py` loads clips, augments them (mirror, roll, scale, jitter, frame drop, face dropout; every clip is cut to a one-second window, some straddling two signs), trains, holds out a whole signer when there is more than one, and writes `report.json` (top-1 and top-5 on the middle second of each held-out clip, top-1 on every one-second window, pass-score curve, signs with no held-out clip) and `confusion.csv` under `ml/runs/`. It exports one file, `server/models/signs.onnx`, with labels, pass score and training info in its metadata, moved into place atomically; the server picks it up on the next connection, and sockets that are open keep the model they began with.
 The installed model (trained 11 Dec 2026) says of itself, in the metadata of `server/models/signs.onnx`: 39,912 training clips, 458 recorded in the app and 39,454 letters cut from Google's ASL fingerspelling data; 94.4% top-1 on 4,553 held-out clips; pass score 0.5. Of the held-out clips, 4,446 are letters by 9 signers who are in none of the training. P (71%) and Q (78%) are the weakest letters.
 Its limits: 16 of the 24 basic words are not learnt. The other 8 (BAD, FRIEND, GOOD, HELP, NAME, NO, PLEASE, YES) come from one signer, with 9 to 21 training clips each, and were tested on 2 to 5 clips each by that same signer. "No sign" has 12 training clips, and 1 of 3 held-out ones was right. So `signers` is 1 and the app keeps its caution (`services/model_info.py`).
-Still needed: about 25 clips each of the 16 other words, more "No sign" clips, and a second signer for all the words, so that their accuracy is measured on someone the model has not seen.
+Still needed: about 25 clips each of the 16 other words, more "No sign" clips, and a second signer for all the words, so that their accuracy is measured on someone the model has not seen: first for the 8 words and "No sign", which the model knows from one person ([how to ask somebody](deploy/training-vm/README.md#5-ask-somebody-to-record)).
 
 ### T3. Practice scoring and progress (server): done
 The client names the target sign, the server buffers frames, runs the model, answers with score, pass/fail and what a miss was read as, then writes `attempts` and updates `progress` (the review date moves out on success, resets on failure).
@@ -272,7 +272,7 @@ See Docker under "Current state".
 - Open `/check` in a normal browser and confirm tracking, frame rate and hand labelling.
 - Email `sgsl_linguistics@sadeaf.org.sg` to ask permission to use Sign Bank material for a portfolio project.
 - Choose the ~50-sign vocabulary and get descriptions reviewed by an SgSL signer.
-- Record training clips on `/record`: about 25 per sign plus "No sign" takes, and get a second person to record a set ([how](deploy/training-vm/README.md#5-ask-somebody-to-record)). First the 8 words and "No sign", which the model knows from one person.
+- Record training clips on `/record`: about 25 per sign plus "No sign" takes, and get a second person to record a set.
 - Record reference (demo) clips for each sign.
 - Say how doubled letters are fingerspelled in SgSL (the translator only repeats a letter after a pause).
 - Decide whether a failed attempt resets a sign's mastery to 0 or steps it down one level.
