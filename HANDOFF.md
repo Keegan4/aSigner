@@ -35,6 +35,9 @@ Working and tested (server and training tests, web unit tests (`npm test`, Vites
 - The practice, translate and camera check sockets reconnect by themselves (`web/src/lib/reconnect.ts`): growing, partly random waits for about a minute, then a button. They do not when signed out or when the server closed on purpose, so a server error that is final must close normally (1000). Code 4429 means the user has too many sockets open; the page says so. A socket that takes 15 s to open, or whose answer is 25 s overdue (`expectAnswer`), counts as dropped.
 - Requests end after 15 s (uploads after 60 s) with a sentence to show: use `request`/`getJson` (`web/src/lib/request.ts`), never `fetch` alone, and `useLoad` for what a page shows (see "Loading" below). `experimental.useOffline` in `next.config.ts` keeps links followed offline inside the app.
 - Translator groundwork (T5): `server/app/services/sentence.py` asks Ollama for a sentence and falls back to the glosses, with a run of single letters as one word (the stored glosses stay single, and a letter alone stays as it is); `POST /api/translations` stores one; `/translations` lists them with delete and browser speech. Tested against a fake Ollama only.
+- What one person signs is for another to read. The newest sentence stands beside the camera (`LastSentence.tsx`), which also reads it out; below the caution it was off every screen. "Show large" fills the screen with it, upside down for somebody across the table (`LargeSentence.tsx`), and says that it is often wrong, which signs were read, and when the language model put words around them (`writtenAround` in `web/src/lib/translation.ts` compares the two, so nothing is stored for it).
+- "Correct", there and in the history, keeps what the user says was meant in `translations.corrected` (`PATCH /api/translations/{id}`), beside the sentence and the glosses, which never change. It is free text of the user's own: it must not reach the sentence model, the log or training. Show, speak and copy `shownText`.
+- While either is open no frames are sent from `/translate`: the hands in view then hold a phone or type. A sentence begun before goes on after.
 - Live translator (T5): `server/app/services/segmentation.py` segments a frame stream into glosses, `/ws/translate` stores each finished sentence, `/translate` shows it. Sentences are written in the background (`server/app/ws/writer.py`), in order and at most four at a time unwritten, so signing goes on meanwhile. Those still unwritten when the server stops are stored as their glosses. Tested with a fake model only; the page was loaded in headless Chromium but no sign was ever recognised in a browser.
 - Model honesty: practice and translate show what the loaded model was trained on, after a caution in plain words when that is one signer, few held-out clips or untested signs (`server/app/services/model_info.py`). A model file that will not load (for example one exported before the feature layout changed) gives a message instead of a dead socket, and the reason in the log. The last good model is not kept.
 - Docker (T6): both images build and `postgres`, `server` and `web` start and serve. The `ollama` service was not started. Since then both Dockerfiles have changed (`requirements-prod.txt`, Next's standalone server as a non-root user, `exec uvicorn`) and **have not been built with Docker**; each step was run outside it. The server image stays root because of the clips folder on the host.
@@ -182,6 +185,8 @@ Never verified:
 - **Security headers** are in `web/next.config.ts`: the camera for this site only, no framing. There is no `script-src`, because the prerendered pages have inline scripts that cannot carry a nonce.
 - **Trying the practice UI without a model.** Build the web app with `NEXT_PUBLIC_MOCK_PRACTICE=1`: results are made up and nothing is stored.
 
+- **Browser tests on a slow machine.** Look for races with busy processes beside the tests (`python -c "while True: pass"`, two or more for each core) and `--workers 9`; next to nothing shows without. A page's HTML may come without its lessons then, which is as intended (0.3 s, see above), so ask with `withLessons` in `html.spec.ts` first.
+
 ## Open tasks
 
 Each task can be done independently unless it lists a dependency. Claim one on the noticeboard before starting so two people do not build the same thing.
@@ -205,6 +210,10 @@ The demo slot, the descriptions and the "Name the sign" quiz wait for demo clips
 
 ### T5. Translator mode: built, untested with a real model
 Segmentation (`server/app/services/segmentation.py`) shows the model the last second of frames every 0.2 s; its constants were chosen before there was a trained model and need tuning against real signing.
+Measured on 29 Dec 2026 with the installed model and the recorded clips (one signer, nearly all of them clips it was trained on, so better than anyone else will get) through `/ws/translate`:
+- A clip alone is read exactly once in 531 of 550. I is read as I and J in 11 of 17.
+- In a row, moving from one sign to the next, it is nearly never read wrongly but left out: 28 of 270 letters held for 1 s, 68 held for 0.7 s, 131 held for 0.5 s. A doubled letter always comes once (COFFEE is COFE).
+- A sentence ends 2.8 s after the hands go down. A pause of 2.5 s inside one cut it in two in 1 of 30, one of 3 s in 26 of 30.
 
 ### T6. Infrastructure: done, apart from the `ollama` service, which has not been started
 See Docker under "Current state".

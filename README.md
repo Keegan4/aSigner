@@ -144,7 +144,7 @@ git checkout <the older version>
 docker compose up -d --build
 ```
 
-Nothing of the users' is lost but what the sign model read in each attempt (`read_as`), and they stay signed in. But versions from before 29 December 2026 do not know which sessions were ended: a copy of a cookie works there again for the rest of its 14 days, unless you set a new `SESSION_SECRET`. Go back with both the server and the web app: newer pages cannot practise or translate with an older server.
+Nothing of the users' is lost but what the sign model read in each attempt (`read_as`) and their corrections of past translations, and they stay signed in. But versions from before 29 December 2026 do not know which sessions were ended: a copy of a cookie works there again for the rest of its 14 days, unless you set a new `SESSION_SECRET`. Go back with both the server and the web app: newer pages cannot practise or translate with an older server.
 
 ### Restore, also on a new machine
 
