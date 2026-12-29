@@ -18,6 +18,7 @@ from app.models import Attempt, Progress
 from app.recognition.recogniser import get_recogniser
 from app.routes import clips, training
 from app.services import sentence
+from app.services.clips import get_clips_dir
 from app.services.practice import store_attempt
 from tests import test_practice, test_translate
 from tests.test_practice import ORIGIN, recorded_frame, sign_id
@@ -106,6 +107,20 @@ def test_uploads_hold_no_connection_while_the_body_arrives(
         content=recorded_frame(0) * 30,
         headers={"X-Contributor": "a" * 32},
     )
+    assert response.status_code == 201
+    assert held == [0]
+
+
+def test_a_clip_holds_no_connection_while_its_folder_is_read(signed_in, connections_held, monkeypatch, tmp_path):
+    app.dependency_overrides[get_clips_dir] = lambda: tmp_path
+    held = []
+
+    def counting(*_):
+        held.append(connections_held())
+        return 0
+
+    monkeypatch.setattr(clips, "count_clips_of", counting)
+    response = signed_in.post("/api/clips", params={"label": "A", "fps": 30}, content=recorded_frame(0) * 30)
     assert response.status_code == 201
     assert held == [0]
 
