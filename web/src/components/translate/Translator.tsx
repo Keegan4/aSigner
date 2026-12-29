@@ -23,14 +23,14 @@ import { GlossTokens } from "@/components/ui/Gloss";
 import { ModelNote } from "@/components/ui/ModelNote";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { Shell } from "@/components/ui/Shell";
-import { ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
+import { Announced, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 import { usePageUser } from "@/hooks/useSession";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type ModelInfo, type Translation, WS_URL } from "@/lib/api";
 import { tooSlowToRead, watchRate } from "@/lib/frameRate";
 import { addFinished, addPending, losePending, type PendingSentence, settlePending } from "@/lib/pendingSentences";
-import { hush, speak as say, unlockSpeech, unlockSpeechLater } from "@/lib/speech";
+import { hush, speak as say, unlockSpeech, unlockSpeechLater, watchVoices } from "@/lib/speech";
 import { type ConnectionState, openReconnecting, type ReconnectingSocket, TOO_MANY_TEXT } from "@/lib/reconnect";
 
 type Link_ = "connecting" | ConnectionState;
@@ -67,6 +67,7 @@ export function Translator() {
   const [sentences, setSentences] = useState<Translation[]>([]);
   const [pending, setPending] = useState<PendingSentence[]>([]);
   const [speak, setSpeak] = useStoredFlag("speak-sentences", false);
+  const [noVoice, setNoVoice] = useState(false);
   const [model, setModel] = useState<ModelInfo | null>(null);
   const [prediction, setPrediction] = useState<Prediction | null>(null);
   const [live, setLive] = useState<LiveSeen>({});
@@ -81,6 +82,7 @@ export function Translator() {
     if (speak) return unlockSpeechLater(); // it may have been turned on in an earlier visit
     hush();
   }, [speak]);
+  useEffect(() => (speak ? watchVoices(setNoVoice) : undefined), [speak]);
 
   useEffect(() => {
     if (user === undefined) return; // not known yet
@@ -273,6 +275,9 @@ export function Translator() {
                     className="sm:ml-auto"
                   />
                 </div>
+                <Announced>
+                  {noVoice && <p className="text-sm text-muted">This browser has no voice, so sentences are not read aloud.</p>}
+                </Announced>
               </Card>
 
               <ModelNote model={model} />

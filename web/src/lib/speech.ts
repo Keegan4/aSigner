@@ -5,6 +5,19 @@ export function speak(text: string) {
   synth()?.speak(new SpeechSynthesisUtterance(text));
 }
 
+/** How long a browser gets to list its voices, which some do only a while after they are first asked for. */
+const VOICES_MS = 3000;
+
+/** Tells again and again whether there is no voice to speak with. Returns a function that stops it and takes it back. */
+export function watchVoices(tell: (none: boolean) => void): () => void {
+  synth()?.getVoices();
+  const timer = setInterval(() => tell(!synth()?.getVoices().length), VOICES_MS);
+  return () => {
+    clearInterval(timer);
+    tell(false);
+  };
+}
+
 /** Stops what is being said and drops what was to follow. */
 export const hush = () => synth()?.cancel();
 
