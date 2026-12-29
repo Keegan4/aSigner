@@ -80,7 +80,9 @@ export function PracticeLayout({
           {sign.description ??
             (sign.demo_path ? "Description awaiting review by an SgSL signer." : "No demonstration or description here yet.")}
         </p>
-        <p className="text-sm text-muted">Left-handed or right-handed: the sign model reads both.</p>
+        {sign.can_score && (
+          <p className="text-sm text-muted">Left-handed or right-handed: the sign model reads both.</p>
+        )}
         {action && <div className="hidden lg:flex">{action}</div>}
         <p className="border-t border-line pt-4 text-sm text-muted">
           Camera not tracking? <TextLink href="/check">Check it here</TextLink>
