@@ -59,7 +59,8 @@ test("nothing is read while a sentence is shown, and the one begun goes on after
   await page.getByRole("button", { name: /^Show large/ }).click();
   await expect(dialog(page)).toContainText("No signs are read while this is open.");
   await show(page, "C"); // whoever takes the phone
-  const then = frames;
+  let then = -1;
+  await expect.poll(() => then === (then = frames), { intervals: [500] }).toBe(true); // some were on their way
   await page.waitForTimeout(1500);
   expect(frames).toBe(then);
   await show(page, "B");
