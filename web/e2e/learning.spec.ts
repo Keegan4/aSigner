@@ -234,6 +234,7 @@ test("a letter leads to where it can be seen, from the lesson and from its pract
 test("a wrong address leads back to the lessons", async ({ page, consoleErrors }) => {
   await page.goto("/no-such-page");
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+  await expect(page).toHaveTitle("Page not found · aSigner");
   await page.getByRole("main").getByRole("link", { name: "Browse lessons" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Learn Singapore Sign Language" })).toBeVisible();
   forgive(consoleErrors, /404 \(Not Found\)/);
