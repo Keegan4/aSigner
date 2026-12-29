@@ -79,10 +79,7 @@ def delete_me(
     """Remove the account and everything stored for it, including recorded clips.
 
     Asked again after the account is gone, because the first answer was lost, it says
-    the same. No other account can be meant: ids are never used twice.
-
-    Other sites cannot ask: the session cookie is SameSite=Lax, and browsers send a
-    DELETE from another origin only if this server allows it, which it never does."""
+    the same. No other account can be meant: ids are never used twice."""
     user = signed_in_user(db, request.session)
     if user is None and db.get(User, user_id) is not None:  # signed out, but the account is still there
         raise HTTPException(401, "Not signed in")

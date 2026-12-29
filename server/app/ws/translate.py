@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from starlette.websockets import WebSocketState
 
 from app.core.db import get_session_factory
-from app.recognition.features import FRAME_SIZE, decode
+from app.recognition.features import FRAME_BYTES, decode
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services.inference import run_inference
 from app.services.model_info import describe
@@ -27,7 +27,7 @@ router = APIRouter()
 
 # A video frame: the 1024-byte landmark frame, then the time in the video it
 # was taken from as a little-endian float64 (seconds).
-VIDEO_FRAME_BYTES = FRAME_SIZE * 4 + 8
+VIDEO_FRAME_BYTES = FRAME_BYTES + 8
 
 
 async def has_model(ws: WebSocket, recogniser: Recogniser | None) -> bool:
@@ -172,9 +172,10 @@ async def translate_video(
     Besides "gloss" and "sentence" (as /ws/translate, each with the video time
     "t"), every model prediction is reported as {"type": "window", "t", "label",
     "top": [[gloss, probability], ...]}, where label is the sign the window was
-    read as (null for no sign) before the segmenter's stability check. The client sends {"type": "end"} at the
-    end of the video; the sentence in progress is finished and {"type": "done"}
-    follows. Sentences are stored in the user's history only with ?save=true.
+    read as (null for no sign) before the segmenter's stability check. The client
+    sends {"type": "end"} at the end of the video; the sentence in progress is
+    finished and {"type": "done"} follows. Sentences are stored in the user's
+    history only with ?save=true.
     """
     if user_id is None or not await has_model(ws, recogniser):
         return

@@ -12,7 +12,6 @@ import hmac
 import re
 from dataclasses import dataclass
 
-import numpy as np
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -159,13 +158,6 @@ def remove_sign(db: Session, label: str) -> None:
 # --- Samples ----------------------------------------------------------------
 
 
-def decode_frames(body: bytes) -> np.ndarray:
-    try:
-        return decode_take(body)
-    except ValueError as e:
-        raise TrainingError(400, str(e)) from e
-
-
 def save_sample(
     db: Session, label: str, fps: float, body: bytes, contributor: str, take: str | None = None
 ) -> TrainingSample:
@@ -177,7 +169,10 @@ def save_sample(
         return sent
     if not is_collectable(db, label):
         raise TrainingError(404, "Unknown sign. Add it to the list first.")
-    frames = decode_frames(body)
+    try:
+        frames = decode_take(body)
+    except ValueError as e:
+        raise TrainingError(400, str(e)) from e
     sample = TrainingSample(
         label=label,
         frames=frames.astype("<f4").tobytes(),

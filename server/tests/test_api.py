@@ -92,7 +92,7 @@ def test_lessons_say_which_signs_the_model_can_score(client):
     class Model:
         labels = ["B", "A", "_idle"]
 
-    for model, count, learnt in [(Model(), 2, ["A", "B"]), (UnusableModel("old"), None, [])]:
+    for model, count, learnt in [(Model(), 2, ["A", "B"]), (UnusableModel(), None, [])]:
         app.dependency_overrides[get_recogniser] = lambda: model
         assert [l["can_score_count"] for l in client.get("/api/lessons").json()] == [count, count and 0]
         signs = client.get("/api/lessons/alphabet").json()["signs"]

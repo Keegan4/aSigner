@@ -5,12 +5,13 @@ None until a model has been exported to MODEL_PATH, and practice then reports
 that scoring is unavailable. Tests replace it through FastAPI's dependency
 overrides.
 """
-import logging
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
 
-logger = logging.getLogger(__name__)
+from app.core.config import get_settings
+from app.recognition.onnx_recogniser import load_recogniser
 
 
 class Recogniser(Protocol):
@@ -35,26 +36,11 @@ class UnusableModel:
 
     labels: list[str] = []
 
-    def __init__(self, reason: str):
-        self.reason = reason
-
 
 def get_recogniser() -> "Recogniser | UnusableModel | None":
-    """The installed model, None when there is none, or UnusableModel when the file will not load.
-
-    Holds whether the loader raises for a bad file or logs and returns None.
-    """
-    from pathlib import Path
-
-    from app.core.config import get_settings
-    from app.recognition.onnx_recogniser import load_recogniser
-
+    """The installed model, None when there is none, or UnusableModel when the file will not load."""
     path = get_settings().model_path
-    try:
-        recogniser = load_recogniser(path)
-    except Exception as exc:  # onnxruntime raises its own types for a bad file
-        logger.warning("Sign model at %s cannot be used: %s", path, exc)
-        return UnusableModel(str(exc))
+    recogniser = load_recogniser(path)
     if recogniser is None and Path(path).is_file():
-        return UnusableModel(f"{path} could not be loaded")
+        return UnusableModel()
     return recogniser
