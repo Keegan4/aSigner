@@ -12,6 +12,7 @@ import { Meter } from "@/components/ui/Meter";
 import { Announced } from "@/components/ui/States";
 import { useCameraRuns } from "@/hooks/useCameraRuns";
 import { useShortcuts } from "@/hooks/useShortcuts";
+import { useScreenOn } from "@/hooks/useScreenOn";
 import { useStepFocus } from "@/hooks/useStepFocus";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type TakeStore, useTakes } from "@/hooks/useTakes";
@@ -69,11 +70,12 @@ export function TakeRecorder({
   const [handsFree, setHandsFree] = useStoredFlag("keep-recording", false);
   const takes = useTakes({ sign, signs, handsFree, onSelect, store });
   const { phase, running, message } = takes;
+  useScreenOn(running);
 
   // null until it is clear.
   const [handInView, setHandInView] = useState<boolean | null>(null);
   const [watch] = useState(() => watchHand(setHandInView));
-  const [cameraRuns, cameraSeen] = useCameraRuns();
+  const [cameraRuns, cameraSeen, cameraEnded] = useCameraRuns();
   const { onFrame: keep } = takes;
   const onFrame = useCallback(
     (frame: Float32Array) => {
@@ -187,7 +189,7 @@ export function TakeRecorder({
             )
           }
         >
-          <CameraTracker onFrame={onFrame} />
+          <CameraTracker onFrame={onFrame} onEnd={cameraEnded} />
         </CameraStage>
 
         <div className="flex flex-col gap-1">

@@ -1,9 +1,9 @@
 "use client";
 
-import { type ComponentProps, useCallback, useState } from "react";
+import { type ComponentProps, useCallback, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
-import { useBroughtBack } from "@/hooks/useBroughtBack";
+import { useCameraEnd } from "@/hooks/useCameraEnd";
 import { useCameraRuns } from "@/hooks/useCameraRuns";
 import { useLoad } from "@/hooks/useLoad";
 import { RequestError } from "@/lib/request";
@@ -47,21 +47,28 @@ function loadTracker(): Promise<Tracker> {
  *
  * Until the first frame it also says where the video goes, since that is when
  * the browser asks for the camera.
+ *
+ * A camera that has ended is started again, and `onEnd` called.
  */
-export function CameraTracker({ onFrame, ...props }: ComponentProps<Tracker>) {
-  const [runs, running] = useCameraRuns();
+export function CameraTracker({ onFrame, onEnd, ...props }: ComponentProps<Tracker> & { onEnd?: () => void }) {
+  const [runs, running, ended] = useCameraRuns();
   const [start, setStart] = useState(0);
-  // The camera has ended, and the tracker would wait for its next picture for ever.
-  useBroughtBack(() => setStart((n) => n + 1));
+  const box = useRef<HTMLDivElement>(null);
+  const picture = useCameraEnd(box, () => {
+    ended();
+    onEnd?.();
+    setStart((n) => n + 1);
+  });
   const seen = useCallback(
     (frame: Float32Array) => {
       running();
+      picture();
       onFrame?.(frame);
     },
-    [onFrame, running],
+    [onFrame, picture, running],
   );
   return (
-    <div className="@container relative">
+    <div ref={box} className="@container relative">
       <LoadedTracker key={start} {...props} onFrame={seen} />
       {!runs && (
         // On the picture, so that nothing moves when it goes; below it where the text is too large for that.

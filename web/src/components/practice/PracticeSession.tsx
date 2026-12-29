@@ -142,7 +142,7 @@ export function PracticeSession({
   const [watch] = useState(() => watchHand(setHandInView));
   const [tracking] = useState(measureRate);
   // An attempt begun before it does has nothing in it to score.
-  const [cameraRuns, cameraSeen] = useCameraRuns();
+  const [cameraRuns, cameraSeen, cameraEnded] = useCameraRuns();
   // "Keep going" is the remembered switch; a run is one stretch of it, from Record until something stops it.
   const [keepGoing, setKeepGoing] = useStoredFlag("keep-going", false);
   const [running, setRunning] = useState(false);
@@ -425,7 +425,7 @@ export function PracticeSession({
         className="mx-auto w-full max-w-[max(20rem,calc((100svh-14rem)*4/3))] scroll-my-28 lg:scroll-mt-4 short:max-w-none short:scroll-mt-24 short:scroll-mb-4"
       >
         <CameraStage overlay={overlay}>
-          <CameraTracker onFrame={onFrame} />
+          <CameraTracker onFrame={onFrame} onEnd={cameraEnded} />
         </CameraStage>
       </div>
 
