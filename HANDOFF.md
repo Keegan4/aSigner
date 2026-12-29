@@ -53,6 +53,7 @@ Never verified:
 | `server/app/models.py` | All tables |
 | `server/app/recognition/` | Frame decode and normalise (`features.py`), the model interface (`recogniser.py`), the ONNX loader (`onnx_recogniser.py`). Imports nothing but numpy and onnxruntime, because `ml/` imports it too |
 | `server/app/takes.py` | Command for the owner: who has sent how much on `/train`, and links that ask for what is missing |
+| `server/app/status.py` | Command for the owner: whether all is well, and how old the last backup is. `deploy/backup.sh`, which cron runs, leaves its time as the comment of the database, because the server cannot see the folder |
 | `server/app/services/` | Logic with no HTTP in it: scoring and review schedule (`practice.py`), segmentation for the translator (`segmentation.py`), the Ollama sentence layer (`sentence.py`), clip storage (`clips.py`), saving translations (`translations.py`), the threads the model runs on (`inference.py`) |
 | `server/app/routes/` | REST endpoints, one module per resource, including Google OAuth (`auth.py`) and the signed-in user dependency (`deps.py`) |
 | `server/app/ws/` | WebSocket endpoints, one module per socket (message formats in their docstrings); `session.py` has `socket_user`, the signed-in user of a socket and the limit on how many each may open; `inbox.py` notes when live frames arrived; `writer.py` writes finished sentences behind the signing |
@@ -83,7 +84,7 @@ Server:
 - Whatever touches the clips folder runs on threads of its own: `@uses_clips` on a plain route, or `on_clip_thread` (`routes/deps.py`). A folder that hangs then stops clips, the counts on `/account` and deleting an account (503 after 10 s), and nothing else. The model and the database have no such guard.
 - A route takes at most 16 KB (`MAX_BODY` in `main.py`), because a body is read before anyone asks who sent it. One that needs more says so with `max_body_size`.
 - A text with a NUL or an id beyond its column needs no check in a route: what the database refuses is answered with 422 (`refused_by_the_database` in `main.py`). A socket has to look itself, as `find_sign` does. Frames with a value above 1,000 (`MAX_VALUE` in `features.py`) are refused, because the model answers NaN for very large ones.
-- What fails every request at once, such as a full disk, is logged with `say` (`core/trouble.py`): one line per kind and hour. `out_of_order` in `main.py` does it for errors nobody catches, with 503 or 1011. Put nothing of a user's into it, SQLAlchemy's own text included.
+- What fails every request at once, such as a full disk, is logged with `say` (`core/trouble.py`): one line per kind and hour. `out_of_order` in `main.py` does it for errors nobody catches, with 503 or 1011. Put nothing of a user's into it. SQLAlchemy leaves values out of its own text (`hide_parameters` in `core/db.py`): with them, two sign-ins at once of somebody new put their name and address into the log.
 - A new table with a `user_id`, or a new column of one, must be added to the download (`services/account.py`).
 
 Web:
@@ -229,6 +230,9 @@ Server:
 - **WebSocket message size.** The Dockerfile caps messages at 4096 bytes (`--ws-max-size`); a frame is at most 1032. Raise it there if a message ever grows.
 - **WebSocket compression stays on.** uvicorn's default. With 64 sockets at 30 fps and recorded frames it takes 40% off the traffic (1147 to 687 bytes a frame on the wire) for 3 to 4% of a core and about 50 KB per socket. `--ws-per-message-deflate=false` turns it off if memory ever matters more.
 - **uvicorn keeps idle connections for 30 s** (`--timeout-keep-alive` in the Dockerfile). Next keeps its own for 5 s, which is also uvicorn's default, and a request sent just as uvicorn hung up was answered 500.
+- **`/api/health` is `async` on purpose.** With a database that hangs, 80 requests at once took all threads, and a plain function answered after 19 s.
+- **A database that vanishes.** `GIVE_UP` in `core/db.py` ends the wait after 5 to 15 s when nothing comes back any more. One that is frozen, but whose machine still answers, holds its connections until it goes on; the log then says that every connection was in use.
+- **Restarts.** Both Compose files have `restart: unless-stopped`. Postgres ends itself when the disk is so full that it cannot write its log, and without that it stayed away once there was room again.
 - **Stopping the server.** uvicorn closes every socket at once (1012, after which the pages come back by themselves) and gives work under way 5 s (`--timeout-graceful-shutdown` in the Dockerfile), then cancels it. Docker kills after 10 s, so keep it below that. What must not be lost has to be stored when it is cancelled, by the time its task has ended, because threads are not waited for (`services/translations.py`).
 
 Tests:

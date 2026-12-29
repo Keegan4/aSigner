@@ -84,7 +84,8 @@ Copy `.env.example` to `.env` first; Compose does not start without it. `docker 
 
 - To have sentences made of signs, name an [Ollama model](https://ollama.com/library) in `SENTENCE_MODEL`, fetch it with `docker compose exec ollama ollama pull <model>` and run `docker compose up -d` again. Not tried with a real model yet.
 - For other computers and phones the app needs HTTPS, or browsers give it no camera: a proxy in front that sends `/ws/*` to port 8000 and the rest to port 3000. Then, for an address like `https://sign.example.org`, set `FRONTEND_URL=https://sign.example.org` and `NEXT_PUBLIC_WS_URL=wss://sign.example.org` in `.env`, add the redirect URI with that address at Google, and build again.
-- If the server stops at once, `docker compose logs server` names the setting that is wrong.
+- If the server does not start or keeps restarting, `docker compose logs server` names the setting that is wrong.
+- Everything starts again by itself after a crash, or when the machine starts, unless you stopped it with `docker compose stop`.
 
 The web app needs the address of the API server twice (`API_URL`): when it is built, for passing on `/api`, and when it runs, for the lessons it puts into its pages. Without the second, pages work but show their lessons later.
 
@@ -100,6 +101,17 @@ cp -a server/data/clips server/models/signs.onnx .env ../asigner-backup/
 ```
 
 The clips belong to the same backup as the database, because a clip names its signer only by the number of the account (`u1_...`). Without Docker, stop the server and copy `server/asigner.db` in place of the two lines with `docker`.
+
+**Every day, by itself**, on Linux with Docker, `rsync` and `cron`. Run `crontab -e` as the user you use Docker with, and add this line with your own folders:
+
+```
+15 3 * * * /home/you/asigner/deploy/backup.sh /home/you/asigner-backups >> /home/you/asigner-backups.log 2>&1
+```
+
+- Run the part before `>>` once by hand first. It ends with "Backup made" and the folder, which is named by the day.
+- The newest 14 are kept, and older ones deleted once a new one is complete. Clips that have not changed take no room again. Somebody who deletes their account stays in the backups for those 14 days.
+- They are on the same disk as the app. Copy them to another machine now and then, from there: `rsync -aH --delete you@the-server:asigner-backups/ asigner-backups/`. Names, email addresses and your secrets are in them.
+- To [restore](#restore-also-on-a-new-machine) one, take its folder as `../asigner-backup` and run `gunzip backup.sql.gz` in it first.
 
 ### Update
 
@@ -122,16 +134,26 @@ The clips belong to the same backup as the database, because a clip names its si
 
 The server migrates the database when it starts (under a second with a million attempts), and the web app waits for it. Everybody stays signed in. Pages open meanwhile connect again by themselves, keep a take that could not be saved, and get the new version when they are reloaded. Not so those from versions before 27 December 2026: practice and translation have to be reloaded, the signs of a sentence that was not finished are gone, and so is a take recorded in those seconds (`/record` then stays at "Saving…").
 
+- Each update leaves about 0.4 GB of the last build behind, more when packages have changed. Once the new version works: `docker image prune -f && docker builder prune -f`.
 - A model you trained shows up in git as a change. If `git pull` refuses because of it, move it away, run `git checkout -- server/models/signs.onnx`, pull, and move it back.
 - If `git pull` says that you are not on a branch, you went back to an older version before: `git checkout main` first.
 - Without Docker, stop the server, `git pull`, run the `pip install`, `alembic upgrade head` and `app.seed` lines above and start it again, then the same for the web app with `npm install`.
 
 ### See whether something is wrong
 
-`/api/ready` says whether the database answers and whether there is a usable sign model. The log says what is wrong, in one line however many requests it fails, and again after an hour if it goes on. Without the lines about each request:
+Nobody is told when something breaks, so look about once a week:
 
 ```bash
-docker compose logs server | grep -v INFO
+docker compose ps -a
+docker compose exec server python -m app.status
+```
+
+The first should say "Up" for all four, and for how long: a short time means a restart. The second says how old the last daily backup is, how full the disks are, how many learners were active, and whether the database, the sign model and Ollama work, with `LOOK` before what needs you. Without Docker it is `.venv/bin/python -m app.status` in `server/`.
+
+The log says what went wrong and when (in UTC), in one line however many requests it fails, and again after an hour if it goes on. It goes back about a month. Without the lines about each request:
+
+```bash
+docker compose logs -t server | grep -vE 'INFO: .*( - "|connection )'
 ```
 
 | The line begins | What to do |
@@ -141,11 +163,11 @@ docker compose logs server | grep -v INFO
 | Ignoring the sign model at … | Replace the file ([below](#training-the-sign-model)) |
 | The sentence model … does not work | Start Ollama, or pull the model that `SENTENCE_MODEL` names |
 | The disk is full … / The disk of the database is full … | Make room; nothing has to be restarted |
-| Every database connection was in use … | See [docs/capacity.md](docs/capacity.md) |
-| The database does not work or cannot be reached … | Look at `docker compose logs postgres` |
+| Every database connection was in use … | `docker compose restart postgres`. If more than a hundred people were there, see [docs/capacity.md](docs/capacity.md) |
+| The database does not work or cannot be reached … | Look at `docker compose logs postgres`. "No space left on device": make room, and it starts again within a minute |
 | The folder with the clips has not answered … | See to the disk or the machine that `CLIPS_DIR` is on |
 
-A warning about Authlib and `httpx` at every start means nothing. Anything else is a traceback, and a bug.
+"Started server process" again and again, or "Child process … died", means that it crashed. A warning about Authlib and `httpx` at every start means nothing. Anything else is a traceback, and a bug. `docker compose logs web` has "Failed to proxy" for each request that came while the server was away. In the logs are visitors' network addresses, but no names, email addresses or sentences.
 
 ### Go back to an older version
 
