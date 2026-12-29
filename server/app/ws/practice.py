@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from collections.abc import Mapping
 
 import numpy as np
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
@@ -9,15 +10,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.db import get_session_factory
-from app.models import Sign
+from app.models import Progress, Sign
 from app.recognition.features import decode
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services import translations
 from app.services.inference import run_inference
 from app.services.insights import mixed_up, tries_before
 from app.services.model_info import describe, misread_share, weak_at
-from app.services.practice import MAX_FRAMES, MIN_FRAMES, in_utc, last_window, score_clip, store_attempt
-from app.ws.session import socket_user, still_signed_in
+from app.services.practice import MAX_FRAMES, MIN_FRAMES, Score, in_utc, last_window, score_clip, store_attempt
+from app.services.sessions import signed_in_user
+from app.ws.session import SignedOut, socket_user
 
 router = APIRouter()
 
@@ -34,21 +36,38 @@ def find_sign(sessions: sessionmaker[Session], sign_id: int) -> Sign | None:
         return db.get(Sign, sign_id)
 
 
-def seen_before(
-    sessions: sessionmaker[Session], recogniser: Recogniser, user_id: int, sign: Sign, closest: str
-) -> dict | None:
+def seen_before(db: Session, recogniser: Recogniser, user_id: int, sign: Sign, closest: str) -> dict | None:
     """How often the tries before a miss were read as the same other sign, None if none was.
 
     `sign_id` is that other sign, if the two are worth practising together (`mixed_up`).
     """
+    times, of = tries_before(db, user_id, sign.id, closest)
+    if times == 0:
+        return None
+    other = None
+    if mixed_up(times + 1, of + 1, misread_share(recogniser, sign.gloss)):
+        other = db.scalar(select(Sign.id).where(Sign.gloss == closest))
+    return {"times": times, "of": of, "sign_id": other}
+
+
+def keep(
+    sessions: sessionmaker[Session],
+    cookie: Mapping,
+    recogniser: Recogniser,
+    user_id: int,
+    sign: Sign,
+    result: Score,
+    extra: bool,
+) -> tuple[Progress, dict | None]:
+    """Store the attempt, unless the user has signed out since, and look at the tries before it.
+
+    In one go: with a thread and a session for each step, a score took a third longer while 64 were signing.
+    """
     with sessions() as db:
-        times, of = tries_before(db, user_id, sign.id, closest)
-        if times == 0:
-            return None
-        other = None
-        if mixed_up(times + 1, of + 1, misread_share(recogniser, sign.gloss)):
-            other = db.scalar(select(Sign.id).where(Sign.gloss == closest))
-        return {"times": times, "of": of, "sign_id": other}
+        if signed_in_user(db, cookie) is None:
+            raise SignedOut
+        progress = store_attempt(db, user_id, sign.id, result.score, result.passed, extra, result.read_as)
+        return progress, seen_before(db, recogniser, user_id, sign, result.closest) if result.closest else None
 
 
 @router.websocket("/ws/practice")
@@ -137,12 +156,8 @@ async def practice(
                     await error("too_short", "Not enough frames were received to score.")
                 else:
                     result = await run_inference(score_clip, recogniser, attempt, sign.gloss)
-                    await still_signed_in(ws, sessions)
-                    progress = await run_in_threadpool(
-                        store_attempt, sessions, user_id, sign.id, result.score, result.passed, extra, result.read_as
-                    )
-                    before = result.closest and await run_in_threadpool(
-                        seen_before, sessions, recogniser, user_id, sign, result.closest
+                    progress, before = await run_in_threadpool(
+                        keep, sessions, ws.session, recogniser, user_id, sign, result, extra
                     )
                     await ws.send_json(
                         {

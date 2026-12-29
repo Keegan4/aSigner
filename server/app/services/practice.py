@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from app.models import Attempt, Progress, now
 from app.recognition.features import IDLE_LABEL, LEFT_HAND, POSE, RIGHT_HAND, WINDOW_SECONDS, normalise
@@ -142,7 +142,7 @@ def record_attempt(
 
 
 def store_attempt(
-    sessions: sessionmaker[Session],
+    db: Session,
     user_id: int,
     sign_id: int,
     score: float,
@@ -150,12 +150,11 @@ def store_attempt(
     extra: bool = False,
     read_as: str | None = None,
 ) -> Progress:
-    """`record_attempt` in a session of its own, for sockets to run in a thread."""
+    """`record_attempt`, also when two finish at once."""
     try:
-        with sessions() as db:
-            return record_attempt(db, user_id, sign_id, score, passed, extra=extra, read_as=read_as)
+        return record_attempt(db, user_id, sign_id, score, passed, extra=extra, read_as=read_as)
     except IntegrityError:
         # Another socket stored this user's first attempt at the sign in the
         # meantime, so there is a progress row to update now.
-        with sessions() as db:
-            return record_attempt(db, user_id, sign_id, score, passed, extra=extra, read_as=read_as)
+        db.rollback()
+        return record_attempt(db, user_id, sign_id, score, passed, extra=extra, read_as=read_as)
