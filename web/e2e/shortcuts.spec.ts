@@ -43,6 +43,9 @@ test("a key named on a button stays inside its frame in large text", async ({ pa
   await page.addStyleTag({ content: "html { font-size: 32px }" });
   const key = record(page).locator("kbd");
   await expect(key).toBeVisible();
-  // The frame is a pixel on each side.
   expect(await key.evaluate((k) => k.scrollWidth - k.clientWidth)).toBeLessThanOrEqual(0);
+  // Nor does it push the words out of the button on the smallest phone, with letters a little wider.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addStyleTag({ content: "* { letter-spacing: 0.03em }" });
+  expect(await record(page).evaluate((b) => b.scrollWidth - b.clientWidth)).toBeLessThanOrEqual(0);
 });

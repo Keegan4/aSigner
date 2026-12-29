@@ -458,7 +458,7 @@ export function PracticeSession({
                   // During an attempt it only says so, because `disabled` would take the focus from whoever pressed it.
                   disabled={!running && !busy && !canRecord}
                   {...(!running && busy && { "aria-disabled": true })}
-                  className="sm:min-w-44"
+                  className="flex-wrap sm:min-w-44"
                 >
                   {running ? "Stop" : phase.name === "result" ? "Try again" : "Record"}
                   <KeyHint onAccent={recordIsMain}>Space</KeyHint>
