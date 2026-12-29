@@ -10,7 +10,6 @@ from typing import Protocol
 
 import numpy as np
 
-from app.core.config import get_settings
 from app.recognition.onnx_recogniser import load_recogniser
 
 
@@ -39,6 +38,8 @@ class UnusableModel:
 
 def get_recogniser() -> "Recogniser | UnusableModel | None":
     """The installed model, None when there is none, or UnusableModel when the file will not load."""
+    from app.core.config import get_settings  # not at the top, for ml/ (see HANDOFF.md)
+
     path = get_settings().model_path
     recogniser = load_recogniser(path)
     if recogniser is None and Path(path).is_file():
