@@ -139,6 +139,14 @@ test("a run goes on after a take with no hand for most of it, and offers it at t
   forgive(consoleErrors, /ERR_FAILED/);
 });
 
+test("the signs that the model has not learnt say how much is left to record", async ({ page, api }) => {
+  await api.reset({ clips: { "*": 25, D: 24, HOME: 5 } });
+  await page.goto("/record");
+  await expect(page.getByRole("region", { name: "Not learnt by the model yet" })).toContainText(
+    "21 takes to go, about 2 minutes with Keep going",
+  );
+});
+
 test("a run on a device too slow for a take stops at once, and says what may help", async ({ page }) => {
   await page.addInitScript(() => {
     window.e2eFps = 3.8;

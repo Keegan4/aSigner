@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { FRAME_SIZE, POSE } from "@/lib/tracking/features";
-import { byNeed, flaw, gap, IDLE_LABEL, neediest, overall, pack, someoneThere, type TakeSign, TARGET_PER_SIGN } from "./takes";
+import { byNeed, flaw, gap, IDLE_LABEL, minutesToGo, neediest, overall, pack, someoneThere, takesToGo, type TakeSign, TARGET_PER_SIGN } from "./takes";
 
 const sign = (label: string, takes: number, learnt: boolean | null = true, everyone?: number): TakeSign => ({
   label,
@@ -38,6 +38,15 @@ describe("neediest", () => {
 describe("overall", () => {
   it("does not let extra takes of one sign hide what another lacks", () => {
     expect(overall([sign("A", 40), sign("B", 5)])).toEqual({ signs: 1, takes: 30, target: 50 });
+  });
+});
+
+describe("what is still to be recorded", () => {
+  it("counts what each sign lacks, and the time a hands-free run takes for it", () => {
+    const signs = [sign("HOME", 0, false), sign("WATER", 24, false), sign("EAT", 40, false)];
+    expect(takesToGo(signs)).toBe(26);
+    expect(minutesToGo(signs)).toBe(3); // 26 of 5.5 s, and two signs to get ready for
+    expect(minutesToGo([sign("WATER", 24, false)])).toBe(1);
   });
 });
 

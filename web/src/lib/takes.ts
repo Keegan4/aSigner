@@ -1,6 +1,6 @@
 import { MIN_FRAMES, tooFewFrames } from "@/lib/frameRate";
 import { hasHand } from "@/lib/handWatch";
-import { FRAME_SIZE } from "@/lib/tracking/features";
+import { CLIP_SECONDS, FRAME_SIZE } from "@/lib/tracking/features";
 
 /**
  * What the two take recorders (/record and /train) decide: which sign needs
@@ -82,6 +82,16 @@ export function overall(signs: TakeSign[]) {
     target: signs.length * TARGET_PER_SIGN,
   };
 }
+
+/** About how many minutes the takes these signs lack will need in a hands-free run. */
+export function minutesToGo(signs: TakeSign[]): number {
+  const open = signs.filter((s) => !isDone(s));
+  const each = COUNTDOWN_SECONDS + CLIP_SECONDS + TAKE_PAUSE_MS / 1000;
+  const seconds = takesToGo(signs) * each + (open.length * SIGN_PAUSE_MS) / 1000;
+  return Math.max(1, Math.round(seconds / 60));
+}
+
+export const takesToGo = (signs: TakeSign[]) => signs.reduce((n, s) => n + Math.max(0, TARGET_PER_SIGN - s.takes), 0);
 
 /** Why a take is not worth saving, or null when it is. `rate` is how many frames a second are tracked. */
 export function flaw(label: string, frames: Float32Array[], rate: number | null): string | null {

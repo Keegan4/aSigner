@@ -16,7 +16,7 @@ import { useStepFocus } from "@/hooks/useStepFocus";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type TakeStore, useTakes } from "@/hooks/useTakes";
 import { watchHand } from "@/lib/handWatch";
-import { byNeed, IDLE_LABEL, moves, overall, signName, type TakeSign, TARGET_PER_SIGN } from "@/lib/takes";
+import { byNeed, IDLE_LABEL, minutesToGo, moves, overall, signName, takesToGo, type TakeSign, TARGET_PER_SIGN } from "@/lib/takes";
 import { CLIP_SECONDS } from "@/lib/tracking/features";
 
 /**
@@ -156,6 +156,8 @@ export function TakeRecorder({
   );
   const unlearnt = listed.filter((s) => s.learnt === false);
   const others = listed.filter((s) => s.learnt !== false);
+  const missing = takesToGo(unlearnt);
+  const minutes = minutesToGo(unlearnt);
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-[auto_1fr]">
@@ -298,7 +300,14 @@ export function TakeRecorder({
           <p className="text-sm text-muted">No sign matches “{filter}”.</p>
         ) : unlearnt.length > 0 ? (
           <>
-            <Group title="Not learnt by the model yet">{chips(unlearnt)}</Group>
+            <Group title="Not learnt by the model yet">
+              {missing > 0 && (
+                <p className="text-sm text-muted tabular-nums">
+                  {missing} takes to go, about {minutes} {minutes === 1 ? "minute" : "minutes"} with Keep going
+                </p>
+              )}
+              {chips(unlearnt)}
+            </Group>
             {others.length > 0 && <Group title="Everything else">{chips(others)}</Group>}
           </>
         ) : (
