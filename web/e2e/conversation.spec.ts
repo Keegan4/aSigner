@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, forgive, show, signIn, test } from "./test";
+import { expect, forgive, leave, show, signIn, test } from "./test";
 
 // One person signs, and another reads: what is shown to them, and putting right what was misread.
 
@@ -148,4 +148,38 @@ test("a correction that is not kept says why, and keeps what was typed", async (
   await expect(dialog(page).getByRole("alert")).toContainText("Somebody else has signed in");
   await expect(save).toHaveCount(0);
   forgive(consoleErrors, /405|500|404|409/);
+});
+
+test("a correction is read aloud, but not once the page is left", async ({ page }) => {
+  await page.addInitScript(() => {
+    const said: string[] = [];
+    Object.assign(window, { said });
+    window.speechSynthesis.speak = ({ text }) => void said.push(text);
+  });
+  const said = () => page.evaluate(() => (window as unknown as { said: string[] }).said.filter((text) => text.trim()));
+  await page.goto("/translate");
+  await page.getByRole("switch", { name: "Speak sentences aloud" }).press("Space");
+  await page.getByRole("button", { name: "End sentence" }).click();
+  await expect.poll(said).toEqual(["A sentence."]);
+  const correct = async (words: string) => {
+    await page.getByRole("button", { name: /^Correct/ }).click();
+    await page.getByLabel("What was meant").fill(words);
+    await page.keyboard.press("Enter");
+  };
+  await correct("An apple.");
+  await expect.poll(said).toEqual(["A sentence.", "An apple."]);
+
+  const { promise: slow, resolve: save } = Promise.withResolvers<void>();
+  await page.route("**/api/translations/*", async (route) => {
+    await slow;
+    await route.continue();
+  }, { times: 1 });
+  await correct("A pear.");
+  await page.keyboard.press("Escape");
+  await leave(page);
+  const saved = page.waitForResponse("**/api/translations/*");
+  save();
+  expect((await saved).ok()).toBe(true);
+  await page.waitForTimeout(500);
+  expect(await said()).toEqual(["A sentence.", "An apple."]);
 });

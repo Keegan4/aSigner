@@ -135,6 +135,7 @@ export function Translator() {
     socket.current = ws;
     return () => {
       ws.close();
+      socket.current = null;
       setPending(losePending);
       setLink("connecting"); // leaving the page only hides it; it may be shown again
       hush();
@@ -255,7 +256,8 @@ export function Translator() {
                   onAway={onAway}
                   onCorrected={(corrected) => {
                     setSentences((list) => list.map((s) => (s.id === corrected.id ? corrected : s)));
-                    if (speak && corrected.corrected) say(corrected.corrected);
+                    // Not if the page was left while it was being saved.
+                    if (speak && socket.current && corrected.corrected) say(corrected.corrected);
                   }}
                 />
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-line pt-4">
