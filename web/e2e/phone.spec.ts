@@ -82,3 +82,31 @@ test("an attempt during which the camera ended is not scored", async ({ page }) 
   await record(page).click();
   await expect(result(page)).toContainText("Recognised");
 });
+
+test("a run keeps the screen on after a look at another app as well", async ({ page }) => {
+  await page.addInitScript(() => {
+    const held = { count: 0 };
+    Object.assign(window, { held });
+    // The browser lets go by itself when the page is hidden.
+    document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && (held.count = 0));
+    navigator.wakeLock.request = async () => {
+      held.count = 1;
+      return { release: async () => void (held.count = 0) } as unknown as WakeLockSentinel;
+    };
+  });
+  const held = () => page.evaluate(() => (window as unknown as { held: { count: number } }).held.count);
+  await page.goto("/train");
+  await page.getByRole("switch", { name: /^Keep going/ }).press("Space");
+  await button(page, "Record").click();
+  await expect.poll(held).toBe(1);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(await held()).toBe(0);
+  await returnTo(page); // before the countdown is over, so the run goes on
+  await expect(target(page)).toContainText("1 of 25");
+  expect(await held()).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect.poll(held).toBe(0);
+});

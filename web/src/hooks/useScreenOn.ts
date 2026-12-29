@@ -6,8 +6,16 @@ import { useEffect } from "react";
 export function useScreenOn(on: boolean) {
   useEffect(() => {
     if (!on) return;
+    let lock: Promise<WakeLockSentinel | null> | undefined;
     // Not every browser can, and one may refuse, as when the battery is low. The browser lets go by itself when the page is hidden.
-    const lock = navigator.wakeLock?.request("screen").catch(() => null);
-    return () => void lock?.then((held) => held?.release());
+    const hold = () => {
+      if (document.visibilityState === "visible") lock = navigator.wakeLock?.request("screen").catch(() => null);
+    };
+    hold();
+    document.addEventListener("visibilitychange", hold);
+    return () => {
+      document.removeEventListener("visibilitychange", hold);
+      void lock?.then((held) => held?.release());
+    };
   }, [on]);
 }
