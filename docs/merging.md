@@ -1,7 +1,8 @@
 # Bringing the open pull requests together
 
-Tried on 28 December 2026 with PR 37, this branch (`feat/clip-management`), PR 33 (demonstrations,
-drawn from recorded takes) and PR 27 (hand tracking in workers). Delete this file once all are in.
+Tried on 29 December 2026: this branch (`feat/clip-management`), then PR 33 (demonstrations, drawn
+from recorded takes) and PR 27 (hand tracking in workers), with the changes below. The tests of the
+server and the web app, type-check and lint passed. Delete this file once all are in.
 
 **Order: 37, this branch, 33, 27.** This branch holds all of 37. The other orders end in the same
 code, but 27 conflicts with `main` as it is, and merging it before 37 means resolving
