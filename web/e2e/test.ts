@@ -31,6 +31,16 @@ export const test = base.extend<Fixtures, { api: ApiServer }>({
     { scope: "worker", auto: true },
   ],
   saveData: [true, { option: true }],
+  page: async ({ page }, provide) => {
+    // When a page's last route has had its `times`, Playwright turns routes off without waiting for it, and one
+    // added just then is lost with them. One that no request matches keeps them on.
+    const route = page.route.bind(page);
+    page.route = async (url, handler, options) => {
+      if (options?.times) await route("http://nothing.invalid/", (r) => r.abort());
+      return route(url, handler, options);
+    };
+    await provide(page);
+  },
   consoleErrors: [
     async ({ page, api, saveData }, provide) => {
       const errors: string[] = [];
