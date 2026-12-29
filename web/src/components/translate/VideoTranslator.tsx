@@ -326,7 +326,7 @@ export function VideoTranslator() {
         }
         const message = new ArrayBuffer(FRAME_SIZE * 4 + 8);
         new Float32Array(message, 0, FRAME_SIZE).set(
-          packFrame(inCameraShape(result, video.videoWidth, video.videoHeight)),
+          inCameraShape(packFrame(result), video.videoWidth, video.videoHeight),
         );
         new DataView(message).setFloat64(FRAME_SIZE * 4, t, true);
         if (ws.readyState !== WebSocket.OPEN) throw new Trouble(LOST);

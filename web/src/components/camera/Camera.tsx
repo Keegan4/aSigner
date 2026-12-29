@@ -10,6 +10,7 @@ import { type CameraTrouble, cameraTrouble, KEEPS_STOPPING, STOPPED } from "@/li
 import { visibleMain } from "@/lib/focusMain";
 import { RequestError } from "@/lib/request";
 import { TRACKING_MB, trackingAsked, watchTracking } from "@/lib/trackingAhead";
+import { inCameraShape } from "@/lib/videoShape";
 
 type Tracker = typeof import("@/components/camera/CameraTracker").CameraTracker;
 
@@ -62,6 +63,8 @@ function loadTracker(): Promise<Tracker> {
  *
  * A camera that has ended is started again, and `onEnd` called. One that cannot be started says why and is tried
  * again when asked, and once by itself whenever the page is come back to: whoever took it may have given it back.
+ *
+ * Frames are passed on as they would be in a 4:3 picture, which is what the model knows, whatever the camera gives.
  */
 export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: ComponentProps<Tracker> & { onEnd?: () => void }) {
   const [runs, running, ended] = useCameraRuns();
@@ -131,7 +134,9 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
       if (start !== latestStart.current) return;
       running();
       tracked();
-      onFrame?.(frame);
+      // Asked each time: a phone that is turned changes the picture's shape while the camera runs.
+      const video = box.current?.querySelector("video");
+      onFrame?.(video ? inCameraShape(frame, video.videoWidth, video.videoHeight) : frame);
     },
     [onFrame, running, start, tracked],
   );

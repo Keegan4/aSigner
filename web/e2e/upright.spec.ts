@@ -1,0 +1,56 @@
+import type { Page } from "@playwright/test";
+
+import { FRAME_SIZE, POSE, RIGHT_HAND } from "../src/lib/tracking/features";
+import { expect, realPractice, record, result, test } from "./test";
+
+// A phone that is held or stood upright gives a picture of 480 by 640 when asked for 640 by 480.
+
+const upright = (page: Page) => page.addInitScript(() => void (window.e2eCamera = [480, 640]));
+/** Turns the phone, which changes the picture while the camera runs. */
+const turn = (page: Page, size: [number, number]) => page.evaluate((size) => void (window.e2eCamera = size), size);
+
+/** The frames of what was sent: how far apart the shoulders are, and whether there is a left hand. The fake camera has them 0.2 apart. */
+function read(sent: Buffer) {
+  const values = new Float32Array(new Uint8Array(sent).buffer);
+  return Array.from({ length: values.length / FRAME_SIZE }, (_, i) => {
+    const frame = values.subarray(i * FRAME_SIZE, (i + 1) * FRAME_SIZE);
+    const wide = frame[POSE + 11 * 3] - frame[POSE + 12 * 3];
+    return { wide: Number(wide.toFixed(4)), left: frame.subarray(0, RIGHT_HAND).some((v) => v !== 0) };
+  });
+}
+const UPRIGHT = { wide: 0.1125, left: false };
+const ACROSS = { wide: 0.2, left: false };
+
+for (const path of ["/translate", "/check"])
+  test(`${path}: what an upright picture shows is sent as the model knows it, also once the phone is turned`, async ({ page }) => {
+    let latest: ReturnType<typeof read> = [];
+    page.on("websocket", (ws) => ws.on("framesent", ({ payload }) => {
+      if (typeof payload !== "string" && payload.length === FRAME_SIZE * 4) latest = read(payload);
+    }));
+    await upright(page);
+    await page.goto(path);
+    await expect.poll(() => latest).toEqual([UPRIGHT]);
+    await turn(page, [640, 480]);
+    await expect.poll(() => latest).toEqual([ACROSS]);
+  });
+
+test("a take of an upright picture is saved as the model knows it, and drawn as it was", async ({ page }) => {
+  await upright(page);
+  await page.goto("/record");
+  for (const [size, frame] of [[[480, 640], UPRIGHT], [[640, 480], ACROSS]] as const) {
+    await turn(page, [...size]);
+    const saved = page.waitForRequest((r) => r.method() === "POST" && r.url().includes("/api/clips?"));
+    await record(page).click();
+    const frames = read((await saved).postDataBuffer()!);
+    expect(frames.length).toBeGreaterThan(0);
+    for (const one of frames) expect(one).toEqual(frame);
+  }
+});
+
+test("an attempt in front of an upright phone is scored", async ({ page }) => {
+  await upright(page);
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/practice");
+  await record(page).click();
+  await expect(result(page)).toContainText("Recognised");
+});

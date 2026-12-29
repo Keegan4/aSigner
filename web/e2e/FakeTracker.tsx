@@ -90,13 +90,21 @@ export function CameraTracker({
   }, []);
   const video = useCallback((element: HTMLVideoElement | null) => {
     if (!element) return;
-    const [videoWidth, videoHeight] = window.e2eCamera!;
-    Object.defineProperties(element, { videoWidth: { value: videoWidth }, videoHeight: { value: videoHeight } });
+    // Asked each time, as `e2eCamera` changes when the phone is turned.
+    Object.defineProperties(element, {
+      videoWidth: { get: () => window.e2eCamera![0] },
+      videoHeight: { get: () => window.e2eCamera![1] },
+    });
   }, []);
   if (trouble) return <p role="alert">{trouble}</p>;
   return (
     <div className="aspect-[4/3] w-full rounded-card bg-stage" data-testid="fake-camera">
-      {window.e2eCamera && <video ref={video} hidden />}
+      {window.e2eCamera && (
+        <>
+          <video ref={video} className="object-cover" hidden />
+          <canvas hidden />
+        </>
+      )}
     </div>
   );
 }

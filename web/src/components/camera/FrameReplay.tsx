@@ -10,6 +10,7 @@ import { pointsOf } from "@/lib/clips";
 import { hasHand } from "@/lib/handWatch";
 import { RequestError } from "@/lib/request";
 import { LEFT_HAND, POSE, RIGHT_HAND } from "@/lib/tracking/features";
+import { inPictureShape } from "@/lib/videoShape";
 
 const WIDTH = 480;
 // Shoulder, elbow and wrist of each side, and the line between the shoulders.
@@ -40,7 +41,7 @@ export function FrameReplay({
 }: {
   frames: Float32Array[];
   fps: number;
-  /** Width by height of the camera's picture, which the points are measured in. The frames do not tell it. */
+  /** Width by height of the camera's picture, to draw all of it and no more. The frames are 4:3 whatever it is (Camera.tsx). */
   shape?: number;
 }) {
   // Fetched here, not with the page: most visits never replay anything.
@@ -61,7 +62,8 @@ export function FrameReplay({
     if (!ctx || !vision || frames.length === 0) return;
     const { DrawingUtils, HandLandmarker } = vision;
     const draw = new DrawingUtils(ctx);
-    const show = (frame: Float32Array) => {
+    const show = (kept: Float32Array) => {
+      const frame = inPictureShape(kept, shape);
       ctx.clearRect(0, 0, WIDTH, height);
       const pose = pointsOf(frame, POSE);
       if (pose) draw.drawConnectors(pose, ARMS, { color: "#38bdf8", lineWidth: 2 });
@@ -87,7 +89,7 @@ export function FrameReplay({
       cancelAnimationFrame(raf);
       draw.close();
     };
-  }, [vision, frames, fps, height, still, asked]);
+  }, [vision, frames, fps, shape, height, still, asked]);
 
   if (state.status === "loading") return <LoadingBlock label="Loading the drawing…" lines={2} />;
   if (state.status === "error") return <ServerUnreachable message={state.message} onRetry={retry} />;
