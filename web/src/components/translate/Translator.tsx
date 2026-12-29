@@ -14,6 +14,7 @@ import {
 } from "@/components/translate/DebugPanels";
 import { LastSentence } from "@/components/translate/LastSentence";
 import { SentenceList } from "@/components/translate/SentenceList";
+import { ShouldersHint } from "@/components/translate/ShouldersHint";
 import { type LiveSeen, TrainedSignsPanel } from "@/components/translate/TrainedSignsPanel";
 import { StatusDot } from "@/components/ui/Badge";
 import { Button, TextLink } from "@/components/ui/Button";
@@ -30,6 +31,7 @@ import { useScreenOn } from "@/hooks/useScreenOn";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type ModelInfo, type Translation, WS_URL } from "@/lib/api";
 import { tooSlowToRead, watchRate } from "@/lib/frameRate";
+import { watchBody } from "@/lib/handWatch";
 import { addFinished, addPending, losePending, type PendingSentence, settlePending } from "@/lib/pendingSentences";
 import { hush, speak as say, unlockSpeech, unlockSpeechLater, watchVoices } from "@/lib/speech";
 import { type ConnectionState, openReconnecting, type ReconnectingSocket, TOO_MANY_TEXT } from "@/lib/reconnect";
@@ -78,6 +80,8 @@ export function Translator() {
   // Too slow for the server to have enough frames to read a sign from, which it does not say.
   const [slowRate, setSlowRate] = useState<number | null>(null);
   const [watch] = useState(() => watchRate(setSlowRate));
+  const [noBody, setNoBody] = useState(false);
+  const [lookForBody] = useState(() => watchBody(setNoBody));
 
   useEffect(() => {
     speakRef.current = speak;
@@ -153,7 +157,8 @@ export function Translator() {
     const now = performance.now();
     if (now - heardAt.current > ANSWERED_AFTER_MS) socket.current?.expectAnswer();
     watch(now);
-  }, [watch]);
+    lookForBody(frame, now);
+  }, [lookForBody, watch]);
 
   const onVideoFrame = useCallback((presentedFrames: number) => {
     feed.current.videoFrames = presentedFrames;
@@ -235,6 +240,7 @@ export function Translator() {
                   {tooSlowToRead(slowRate)}
                 </Callout>
               )}
+              <ShouldersHint missing={link === "open" && noBody} />
               <Card as="section" aria-labelledby="signs-so-far" className="flex flex-col gap-4">
                 <SectionHeading id="signs-so-far" variant="eyebrow">
                   Signs so far

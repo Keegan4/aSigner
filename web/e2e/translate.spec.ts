@@ -1,4 +1,4 @@
-import { expect, forgive, leave, show, test } from "./test";
+import { alert, expect, forgive, leave, show, test } from "./test";
 
 test("new signs are shown while the last sentence is being written", async ({ page, api }) => {
   await page.goto("/translate");
@@ -239,6 +239,21 @@ test("a device that is fast enough is never told that it is slow", async ({ page
   await page.evaluate(() => (window.e2ePaused = false));
   await page.waitForTimeout(6000);
   await expect(page.locator("html")).not.toHaveAttribute("data-slow");
+});
+
+test("a hand without shoulders is said to be misread, without an alert, until they are seen", async ({ page }) => {
+  await page.goto("/translate");
+  await expect(page.getByRole("button", { name: "End sentence" })).toBeEnabled(); // a sign was read
+  const hint = page.getByRole("main").getByRole("status").filter({ hasText: "Your shoulders are not seen" });
+  await expect(hint).toHaveCount(0);
+  await page.evaluate(() => (window.e2eNoBody = true));
+  await expect(hint).toBeVisible();
+  await expect(alert(page)).toHaveCount(0);
+  await show(page, null); // the hands go down between two sentences
+  await page.waitForTimeout(2000);
+  await expect(hint).toBeVisible();
+  await page.evaluate(() => (window.e2eNoBody = false));
+  await expect(hint).toHaveCount(0);
 });
 
 test("translate asks somebody signed out to sign in, and leaves the camera alone", async ({ page, consoleErrors }) => {

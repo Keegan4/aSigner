@@ -38,3 +38,29 @@ export function watchHand(onChange: (inView: boolean) => void) {
     }
   };
 }
+
+/** A body is lost for a moment too, and whoever sits down or leans over is soon back. */
+export const BODY_GONE_AFTER_MS = 3000;
+export const BODY_BACK_AFTER_MS = 1000;
+
+/**
+ * The same for a body that is missing while a hand is there, as when somebody is too near. Pictures without either
+ * tell nothing: what was said last stays, and the time without a body is counted afresh.
+ */
+export function watchBody(onChange: (missing: boolean) => void) {
+  let settled = false;
+  let latest = false;
+  let since = 0;
+  let last = -Infinity;
+  return (frame: Float32Array, nowMs: number) => {
+    const missing = !hasBody(frame);
+    if (missing && !hasHand(frame)) return;
+    if (missing !== latest || nowMs - last > BODY_BACK_AFTER_MS) since = nowMs;
+    latest = missing;
+    last = nowMs;
+    if (missing !== settled && nowMs - since >= (missing ? BODY_GONE_AFTER_MS : BODY_BACK_AFTER_MS)) {
+      settled = missing;
+      onChange(missing);
+    }
+  };
+}
