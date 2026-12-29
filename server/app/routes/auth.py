@@ -32,8 +32,10 @@ def upsert_user(db: Session, info: dict) -> User:
         user = User(google_sub=info["sub"])
         db.add(user)
     user.email = info.get("email", "")
-    user.name = info.get("name", "")
-    user.avatar_url = info.get("picture")
+    # Google sets no limit to either, and Postgres refuses what does not fit its column.
+    user.name = info.get("name", "")[:200]
+    picture = info.get("picture")
+    user.avatar_url = picture if picture and len(picture) <= 500 else None
     db.commit()
     return user
 
@@ -43,7 +45,8 @@ def not_signed_in(why: object) -> RedirectResponse:
 
     The browser has left the app by now, and an error page of this server would have no way
     back to it, on a phone's home screen not even a button of the browser's."""
-    logger.warning("Google sign-in failed: %s", why)
+    # Quoted: part of it can come from the address, and a line break there would forge a line of the log.
+    logger.warning("Google sign-in failed: %r", why)
     return RedirectResponse(f"{get_settings().frontend_url}/?sign-in=failed")
 
 
@@ -57,16 +60,16 @@ async def login(request: Request):
     redirect_uri = f"{settings.frontend_url}/api/auth/callback"
     try:
         return await oauth.google.authorize_redirect(request, redirect_uri)
-    except httpx.HTTPError as exc:  # asks Google for its addresses first
-        return not_signed_in(repr(exc))
+    except (httpx.HTTPError, ValueError) as exc:  # asks Google for its addresses first
+        return not_signed_in(f"{type(exc).__name__}: {exc}")
 
 
 @router.get("/callback")
 async def callback(request: Request, db: Session = Depends(get_db)):
     try:
         token = await oauth.google.authorize_access_token(request)
-    except (OAuthError, httpx.HTTPError) as exc:
-        return not_signed_in(repr(exc))
+    except (OAuthError, httpx.HTTPError, ValueError) as exc:  # ValueError: an answer that is not JSON
+        return not_signed_in(f"{type(exc).__name__}: {exc}")
     info = token.get("userinfo")
     if not info or not info.get("email_verified", False):
         return not_signed_in("no verified account came back")

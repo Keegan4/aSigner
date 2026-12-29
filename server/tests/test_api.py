@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 from sqlalchemy import create_engine, func, select, text
@@ -353,6 +355,31 @@ def test_so_does_one_while_google_cannot_be_reached(client, monkeypatch):
     monkeypatch.setattr(auth.oauth.google, "authorize_redirect", refuse)
     answer = client.get("/api/auth/login", follow_redirects=False)
     assert answer.headers["location"] == "http://localhost:3000/?sign-in=failed"
+
+
+def test_so_does_one_that_google_answers_with_a_page(client, monkeypatch):
+    def garbled(*_, **__):
+        raise json.JSONDecodeError("Expecting value", "<html>", 0)
+
+    monkeypatch.setattr(auth.oauth.google, "authorize_access_token", garbled)
+    answer = client.get("/api/auth/callback?code=abc", follow_redirects=False)
+    assert answer.status_code == 307
+    assert answer.headers["location"] == "http://localhost:3000/?sign-in=failed"
+
+
+def test_a_sign_in_that_fails_cannot_forge_lines_of_the_log(client, caplog):
+    client.get("/api/auth/callback?error=x%0AINFO: forged", follow_redirects=False)
+    logged = [r.getMessage() for r in caplog.records if "sign-in failed" in r.getMessage()]
+    assert len(logged) == 1 and "forged" in logged[0] and "\n" not in logged[0]
+
+
+def test_a_long_name_or_picture_address_from_google_does_not_stop_a_sign_in(db_factory):
+    # Postgres refuses what is longer than its column; SQLite takes anything.
+    with db_factory() as db:
+        user = auth.upsert_user(
+            db, {"sub": "s", "email": "a@example.com", "name": "N" * 300, "picture": "https://x/" + "p" * 600}
+        )
+        assert (user.name, user.avatar_url) == ("N" * 200, None)
 
 
 @pytest.mark.parametrize("path", ["/api/translations", "/api/training/signs"])
