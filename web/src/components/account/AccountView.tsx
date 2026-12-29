@@ -53,8 +53,9 @@ export function AccountView() {
             your picture, all from Google, when you joined, and since when each of your browsers has been signed in.
           </li>
           <li>
-            <strong className="font-semibold">Practice:</strong> the sign, score and time of each attempt, and for each
-            sign how well you know it and when it is due. Your movements are scored and not kept.
+            <strong className="font-semibold">Practice:</strong> the sign, what it was read as, the
+            score and the time of each attempt, and for each sign how well you know it and when it is due. Your movements
+            are scored and not kept.
           </li>
           <li>
             <strong className="font-semibold">Translations:</strong> the signs that were read, the sentence and the time.

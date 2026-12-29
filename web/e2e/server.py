@@ -40,6 +40,9 @@ class StandIn(FakeRecogniser):
 
     letters = [*FakeRecogniser.labels, *"EFGHIJ"]
     labels = letters
+    # Its own test: good at A and B, weak at C.
+    info = {"signs": {"A": {"test_clips": 100, "top1": 0.96}, "B": {"test_clips": 100, "top1": 0.96},
+                      "C": {"test_clips": 20, "top1": 0.6}}}
 
     def predict(self, frames):
         seen = super().predict(frames)
@@ -67,14 +70,14 @@ def reset(
     translations: int = Body(0),
     due: list[str] = Body([]),
     tried: list[str] = Body([]),
-    attempts: list[tuple[str, float, bool]] = Body([]),
+    attempts: list[tuple[str, float, bool] | tuple[str, float, bool, str]] = Body([]),
     clips: dict[str, int] = Body({}),
     learnt: list[str] = Body([]),
 ):
     """Leave the dev user with exactly this: so many translations, these signs
-    due, these practised but not due, these attempts (sign, days ago, passed) and
-    so many takes by sign, "*" being every other sign. The model has learnt the
-    signs in `learnt` as well, which it never sees."""
+    due, these practised but not due, these attempts (sign, days ago, passed and
+    maybe what it was read as) and so many takes by sign, "*" being every other
+    sign. The model has learnt the signs in `learnt` as well, which it never sees."""
     write.set()
     recogniser.labels = [*StandIn.letters, *learnt]
     shutil.rmtree(get_clips_dir(), ignore_errors=True)
@@ -94,10 +97,10 @@ def reset(
         for gloss in tried:
             at = now() + timedelta(days=3)
             db.add(Progress(user_id=user.id, sign_id=sign_ids[gloss], mastery=2, streak=2, next_review_at=at))
-        for gloss, days_ago, passed in attempts:
+        for gloss, days_ago, passed, *read_as in attempts:
             at = now() - timedelta(days=days_ago)
             db.add(Attempt(user_id=user.id, sign_id=sign_ids[gloss], score=0.9 if passed else 0.1,
-                           passed=passed, created_at=at))
+                           passed=passed, read_as=read_as[0] if read_as else None, created_at=at))
         for label in [*sign_ids, IDLE_LABEL]:
             folder = get_clips_dir() / label
             folder.mkdir(parents=True)

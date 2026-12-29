@@ -14,6 +14,7 @@ const PAGES: [path: string, ready: (page: Page) => Promise<unknown>][] = [
   ["/review", (p) => p.getByText("Sign 1 of 2").waitFor()],
   ["/progress", (p) => p.getByRole("region", { name: "Last 14 days" }).waitFor()],
   ["/progress/practice", (p) => p.getByText("Sign 1 of 1").waitFor()],
+  ["/progress/practice/1-2", (p) => p.getByText("Sign 1 of 4").waitFor()],
   ["/translate", (p) => p.getByRole("region", { name: "Signs so far" }).getByText("A", { exact: true }).waitFor()],
   ["/translate/video", (p) => p.getByRole("heading", { level: 1 }).waitFor()],
   ["/translations", (p) => p.getByText("Sentence 1.", { exact: true }).waitFor()],
@@ -43,7 +44,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await api.reset({
         translations: 2,
         due: ["A", "B"],
-        attempts: [0, 1, 2, 3, 4, 5].map((i): [string, number, boolean] => ["A", i, i % 2 === 0]),
+        attempts: [0, 1, 2, 3, 4, 5].map((i) => ["A", i, i % 2 === 0, i % 2 === 0 ? "A" : "B"]),
       });
       for (const [path, ready] of PAGES) {
         await page.goto(path);

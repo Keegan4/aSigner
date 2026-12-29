@@ -1,5 +1,6 @@
 import { type ModelInfo, WS_URL } from "@/lib/api";
 import { MOCK_PRACTICE } from "@/lib/practiceMode";
+import type { Weak } from "@/lib/reading";
 import { openReconnecting } from "@/lib/reconnect";
 import { LEFT_HAND, POSE } from "@/lib/tracking/features";
 
@@ -8,9 +9,15 @@ export type PracticeResult = {
   sign_id: number;
   score: number;
   passed: boolean;
+  /** Another sign that the model thought more likely. */
   closest: string | null;
+  /** How many of the tries before (`of`) were read as `closest` too; null for none. `sign_id` is that sign, if the two are worth practising in turn. */
+  before: { times: number; of: number; sign_id: number | null } | null;
   /** The model saw no sign at all, not a different one. */
   no_sign: boolean;
+  /** The right sign was the most likely, but not by enough. */
+  unsure: boolean;
+  weak: Weak | null;
   mastery: number;
   streak: number;
   next_review_at: string;
@@ -104,7 +111,10 @@ function openMock(onEvent: (event: PracticeEvent) => void): PracticeLink {
           score,
           passed,
           closest: null,
+          before: null,
           no_sign: frames > 0 && withHand === 0,
+          unsure: false,
+          weak: null,
           mastery: level,
           streak: level,
           next_review_at: new Date().toISOString(),

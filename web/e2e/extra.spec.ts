@@ -88,3 +88,86 @@ test("it needs a sign-in, and stores nothing for whoever signs in since", async 
   await expect(page.getByText("practise the signs recognised least often")).toBeVisible();
   consoleErrors.length = 0; // requests made while offline or signed out
 });
+
+/** Misses of a sign yesterday that were read as another. */
+const readAs = (gloss: string, other: string, times: number) =>
+  Array.from({ length: times }, (): [string, number, boolean, string] => [gloss, 1, false, other]);
+
+test("a sign read as the same other one again and again is practised in turn with it", async ({ page, api }) => {
+  await api.reset({ tried: ["A", "B"], attempts: [...of("A", 3, 0), ...of("B", 4, 1)] });
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/practice");
+  const together = page.getByRole("link", { name: "Practise A and B in turn" });
+  await show(page, "B");
+  await record(page).click();
+  await expect(result(page)).toContainText("It looked more like B.");
+  await expect(result(page)).not.toContainText("before");
+  await expect(together).toHaveCount(0);
+  await record(page).click();
+  await expect(result(page)).toContainText("It looked more like B. So did the try before.");
+  await expect(together).toBeVisible();
+
+  await page.goto("/progress");
+  const recent = page.getByRole("region", { name: "Last 14 days" });
+  await expect(recent.getByRole("listitem").filter({ hasText: "3 of 5" })).toContainText("Looked more like B 2 times.");
+  await expect(recent.getByText(/^Looked more like/)).toHaveCount(1); // of B it is not known what it was read as
+  const before = { A: await schedule(page, "A"), B: await schedule(page, "B") };
+  expect(before.B).toMatchObject({ mastery: 2, due: false });
+  await together.click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "In turn: A" })).toBeVisible();
+  await expect(page.getByText("A and B, twice each.")).toBeVisible();
+  await show(page, "A");
+  await record(page).click();
+  await expect(result(page)).toContainText("90% match for A");
+  await page.getByRole("button", { name: "Next: B" }).click();
+  await expect(page.getByText("Sign 2 of 4")).toBeFocused();
+  await record(page).click(); // still signing A
+  await expect(result(page)).toContainText("It looked more like A.");
+  await expect(page.getByRole("link", { name: /in turn$/ })).toHaveCount(0); // it is being done
+
+  // A session under way is still there after a look elsewhere.
+  await page.getByRole("link", { name: "Camera check" }).first().click();
+  await expect(page).toHaveURL(/check/);
+  await page.goBack();
+  await expect(page.getByText("Sign 2 of 4")).toBeVisible();
+  for (const [sign, next] of [["B", "Next: A"], ["A", "Next: B"], ["B", "Finish"]] as const) {
+    await show(page, sign);
+    await record(page).click();
+    await expect(result(page)).toContainText(`90% match for ${sign}`);
+    await page.getByRole("button", { name: next }).click();
+  }
+  await expect(page.getByText("4 of 4 signs were recognised.")).toBeAttached();
+  expect(await schedule(page, "B")).toEqual(before.B); // extra practice, as it was not due
+  expect((await schedule(page, "A")).mastery).toBe(1); // it was due, so this was its review
+});
+
+test("misses the sign model makes by itself are said to be so", async ({ page, api }) => {
+  await api.reset({ tried: ["C"], attempts: [...readAs("C", "B", 2), ...of("C", 3, 0)] });
+  const weak = "The sign model is weak at C: it misread 8 of 20 clips in its own test.";
+  await page.goto("/progress");
+  await expect(page.getByText(weak)).toBeVisible();
+  await expect(page.getByText(/^Looked more like/)).toHaveCount(0);
+
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/practice");
+  await page.getByRole("main").getByRole("combobox").selectOption({ label: "C" });
+  await show(page, "B");
+  await record(page).click();
+  await expect(result(page)).toContainText("So did the 2 tries before.");
+  await expect(result(page)).toContainText(weak);
+  await show(page, "C");
+  await record(page).click();
+  await expect(result(page)).toContainText("90% match for C");
+  await expect(result(page)).not.toContainText(weak); // it did well enough this time
+});
+
+test("two signs that cannot be practised in turn say so", async ({ page }) => {
+  await page.goto("/lessons/alphabet");
+  const { signs } = await (await page.request.get("/api/lessons/alphabet")).json();
+  const id = (gloss: string) => signs.find((s: { gloss: string }) => s.gloss === gloss).id;
+  for (const pair of [`${id("A")}-${id("D")}`, `${id("A")}-99999`, "nonsense"]) {
+    await page.goto(`/progress/practice/${pair}`);
+    await expect(page.getByText("These signs cannot be practised in turn.")).toBeVisible();
+  }
+});

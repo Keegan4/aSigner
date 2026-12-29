@@ -114,6 +114,25 @@ docker compose up -d --build
 
 The server migrates the database when it starts, and the web app waits for it. Pages open meanwhile work with the new server and get the new version when they are reloaded. A model you trained shows up in git as a change; if `git pull` refuses because of it, move it away, run `git checkout -- server/models/signs.onnx`, pull, and move it back. Without Docker, stop the server, run the `pip install`, `alembic upgrade head` and `app.seed` lines above and start it again, then the same for the web app with `npm install`.
 
+### See whether something is wrong
+
+`/api/ready` says whether the database answers and whether there is a usable sign model. The log says what is wrong, in one line however many requests it fails, and again after an hour if it goes on. Without the lines about each request:
+
+```bash
+docker compose logs server | grep -v INFO:
+```
+
+| The line begins | What to do |
+|---|---|
+| Ignoring the sign model at … | Replace the file ([below](#training-the-sign-model)) |
+| The sentence model … does not work | Start Ollama, or pull the model that `SENTENCE_MODEL` names |
+| The disk is full … / The disk of the database is full … | Make room; nothing has to be restarted |
+| Every database connection was in use … | See [docs/capacity.md](docs/capacity.md) |
+| The database does not work or cannot be reached … | Look at `docker compose logs postgres` |
+| The folder with the clips has not answered … | See to the disk or the machine that `CLIPS_DIR` is on |
+
+Anything else is a traceback, and a bug.
+
 ### Go back to an older version
 
 An older version does not start on a database that a newer one has migrated ("Can't locate revision identified by ..."). So undo the migrations first, **while the newer code is still checked out**, down to the revision you wrote down (`a3bd5d901aad` is the one of the versions before 27 December 2026):
@@ -125,7 +144,7 @@ git checkout <the older version>
 docker compose up -d --build
 ```
 
-Nothing of the users' is lost, and they stay signed in. But versions from before 29 December 2026 do not know which sessions were ended: a copy of a cookie works there again for the rest of its 14 days, unless you set a new `SESSION_SECRET`. Go back with both the server and the web app: newer pages cannot practise or translate with an older server.
+Nothing of the users' is lost but what the sign model read in each attempt (`read_as`), and they stay signed in. But versions from before 29 December 2026 do not know which sessions were ended: a copy of a cookie works there again for the rest of its 14 days, unless you set a new `SESSION_SECRET`. Go back with both the server and the web app: newer pages cannot practise or translate with an older server.
 
 ### Restore, also on a new machine
 

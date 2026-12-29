@@ -200,7 +200,7 @@ for (const [where, viewport, fontSize] of [
       translations: 1,
       due: ["A"],
       tried: ["B"],
-      attempts: [["A", 0, true], ...Array.from({ length: 4 }, () => ["A", 1, false] as [string, number, boolean])],
+      attempts: [["A", 0, true], ...Array.from({ length: 4 }, (): [string, number, boolean, string] => ["A", 1, false, "B"])],
       clips: { A: 1 },
     });
     const check = async (where: string) => {
@@ -218,6 +218,7 @@ for (const [where, viewport, fontSize] of [
       ["/review", "Sign 1 of 1"],
       ["/progress", "Due for review"],
       ["/progress/practice", "Sign 1 of 1"],
+      ["/progress/practice/1-2", "Sign 1 of 4"],
       ["/translate", "Right hand"],
       ["/translate/video", "Translate a video"],
       ["/translations", "Sentence 1."],

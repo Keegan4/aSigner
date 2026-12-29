@@ -97,6 +97,7 @@ export function PracticeView({ ahead }: { ahead: Promise<LessonAhead | null> }) 
         ) : state.status === "ready" && (state.progress || MOCK_PRACTICE) ? (
           <PracticeSession
             sign={sign}
+            offerPair
             next={
               next && next !== sign
                 ? { label: `Next: ${next.gloss}`, go: () => pick(next.id) }

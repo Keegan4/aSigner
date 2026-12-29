@@ -5,6 +5,8 @@ import { Meter } from "@/components/ui/Meter";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { canScore } from "@/lib/guided";
 import { practiceHref } from "@/lib/links";
+import { pairHref } from "@/lib/pair";
+import { weakText } from "@/lib/reading";
 import { localZone, percent, type RecentPractice as Recent, whyNone } from "@/lib/recent";
 
 /** The last two weeks: how much was tried, how much of it was recognised, and which signs least. */
@@ -13,6 +15,7 @@ export function RecentPractice({ recent }: { recent: Recent }) {
   const practised = days.filter((d) => d.attempts > 0).length;
   const left = lowest.filter((s) => !canScore(s)).map((s) => s.gloss);
   const scored = lowest.length - left.length;
+  const weak = weakText(lowest);
   return (
     <Card as="section" aria-labelledby="recent" className="flex flex-col gap-5">
       <SectionHeading
@@ -64,12 +67,21 @@ export function RecentPractice({ recent }: { recent: Recent }) {
                       <span className="text-right text-muted tabular-nums">
                         {s.passed} of {s.attempts}
                       </span>
+                      {s.mixed_with && (
+                        <p className="col-span-3 -mt-1 text-muted">
+                          Looked more like {s.mixed_with.gloss} {s.mixed_with.times} times.{" "}
+                          <TextLink href={pairHref(s.sign_id, s.mixed_with.sign_id)}>
+                            Practise {s.gloss} and {s.mixed_with.gloss} in turn
+                          </TextLink>
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>
                 <p className="text-xs text-muted">
                   Only signs with at least {min_attempts} attempts are compared.
                   {left.length > 0 && ` The installed sign model cannot score ${left.join(", ")}.`}
+                  {weak && ` ${weak}`}
                 </p>
               </>
             ) : (

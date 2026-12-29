@@ -5,7 +5,7 @@ import { type Ref, useCallback, useEffect, useRef, useState } from "react";
 import { CameraStage, type StageOverlay } from "@/components/camera/CameraStage";
 import { CameraTracker } from "@/components/camera/Camera";
 import { FrameReplay } from "@/components/camera/FrameReplay";
-import { Button, TextLink } from "@/components/ui/Button";
+import { Button, ButtonLink, TextLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { IconAlert, IconArrowRight, IconCircleCheck, IconClose, IconRecord } from "@/components/ui/Icons";
 import { Kbd } from "@/components/ui/Kbd";
@@ -33,6 +33,8 @@ import { cn } from "@/lib/cn";
 import { handText } from "@/lib/clips";
 import { measureRate, tooFewFrames } from "@/lib/frameRate";
 import { handsFreeStep, MAX_MISSES, RESULT_PAUSE_MS } from "@/lib/handsFree";
+import { pairHref } from "@/lib/pair";
+import { readingText, weakText } from "@/lib/reading";
 import { type ConnectionState, TOO_MANY_TEXT } from "@/lib/reconnect";
 import { hasHand, watchHand } from "@/lib/handWatch";
 import { COUNTDOWN_SECONDS } from "@/lib/takes";
@@ -93,6 +95,7 @@ export function PracticeSession({
   turn = 0,
   moveOn = false,
   extra,
+  offerPair = false,
 }: {
   sign: Pick<Sign, "id" | "gloss" | "demo_path" | "can_score">;
   /** Told of each attempt as its countdown begins. */
@@ -107,6 +110,8 @@ export function PracticeSession({
   moveOn?: boolean;
   /** Practice besides the reviews: it leaves the schedule of a sign that is not due as it is. */
   extra?: boolean;
+  /** Offers to practise the sign in turn with one it keeps being read as. Not in a session, which that would lead out of. */
+  offerPair?: boolean;
 }) {
   const user = usePageUser();
   const link = useRef<PracticeLink | null>(null);
@@ -406,6 +411,9 @@ export function PracticeSession({
     </Button>
   );
 
+  // Not while the next attempt is about to take its place.
+  const pair = offerPair && settled?.before?.sign_id;
+
   return (
     <div className="flex flex-col gap-4 short:grid short:grid-cols-[calc((100svh-7.5rem)*4/3)_minmax(0,1fr)] short:items-start">
       {MOCK_PRACTICE && (
@@ -521,6 +529,11 @@ export function PracticeSession({
           {phase.name === "result" && (
             <ResultBanner ref={banner} result={phase.result} attempt={phase.attempt} gloss={sign.gloss}>
               {nextButton}
+              {pair && (
+                <ButtonLink href={pairHref(sign.id, pair)}>
+                  Practise {sign.gloss} and {settled.closest} in turn
+                </ButtonLink>
+              )}
             </ResultBanner>
           )}
         </Announced>
@@ -600,6 +613,8 @@ function ResultBanner({
   children?: React.ReactNode;
 }) {
   const percent = Math.round(result.score * 100);
+  const reading = readingText(result, gloss);
+  const weak = !result.passed && weakText([{ gloss, weak: result.weak }]);
   return (
     <div
       ref={ref}
@@ -626,7 +641,7 @@ function ResultBanner({
             valueText={`${percent}%`}
             tone={result.passed ? "success" : "warning"}
           />
-          {result.closest && <p className="text-sm text-foreground">It looked more like {result.closest}.</p>}
+          {reading && <p className="text-sm text-foreground">{reading}</p>}
           {result.no_sign && (
             <p className="text-sm text-foreground">No clear sign was seen. Check that your hand is in view.</p>
           )}
@@ -634,6 +649,7 @@ function ResultBanner({
           {!result.passed && attempt?.frames.some((f) => !hasHand(f)) && (
             <p className="text-sm text-foreground">{handText(attempt.frames)}</p>
           )}
+          {weak && <p className="text-sm text-foreground">{weak}</p>}
         </div>
       </div>
       {children && <div className="flex flex-wrap gap-2 sm:pl-10">{children}</div>}

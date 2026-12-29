@@ -1,5 +1,6 @@
 import { getJson, type Lesson, type Sign } from "@/lib/api";
 import { canScore } from "@/lib/guided";
+import type { Weak } from "@/lib/reading";
 import { type ReviewSign, signsById } from "@/lib/review";
 
 /** What /api/progress/recent answers (server/app/services/insights.py). */
@@ -13,10 +14,16 @@ export type RecentPractice = {
   /** Signs are compared from this many attempts on. */
   min_attempts: number;
   compared: number;
-  lowest: ({ sign_id: number; gloss: string; category: string; attempts: number; passed: number } & Pick<
-    Sign,
-    "can_score"
-  >)[];
+  lowest: ({
+    sign_id: number;
+    gloss: string;
+    category: string;
+    attempts: number;
+    passed: number;
+    /** The other sign it was read as more often than the model's own mistakes explain. */
+    mixed_with: { sign_id: number; gloss: string; times: number } | null;
+    weak: Weak | null;
+  } & Pick<Sign, "can_score">)[];
 };
 export type PracticeDay = { /** YYYY-MM-DD */ date: string; attempts: number; passed: number };
 
