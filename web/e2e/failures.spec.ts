@@ -417,4 +417,77 @@ test.describe("translating a video", () => {
     await expect(read(page)).toContainText("A sentence.");
     await expect(alert(page)).toHaveCount(0);
   });
+
+  test("ends with a recording that does not say how long it is", async ({ page }) => {
+    // As Chromium has it for one that a browser recorded: the length is known once the end was looked for.
+    await page.addInitScript(() => {
+      const media = HTMLMediaElement.prototype;
+      const time = Object.getOwnPropertyDescriptor(media, "currentTime")!;
+      const duration = Object.getOwnPropertyDescriptor(media, "duration")!;
+      let known = false;
+      Object.defineProperty(media, "currentTime", {
+        ...time,
+        set(t: number) {
+          known ||= t > 1000;
+          time.set!.call(this, t);
+        },
+      });
+      Object.defineProperty(media, "duration", {
+        ...duration,
+        get() {
+          return known ? duration.get!.call(this) : Infinity;
+        },
+      });
+    });
+    await choose(page);
+    await start(page).click();
+    await expect(start(page)).toHaveText("Translate again");
+    await expect(read(page)).toContainText("ended at 2.");
+  });
+
+  test("says how far a video could be read, and keeps what was read in it", async ({ page }) => {
+    await page.addInitScript(() => {
+      const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime")!;
+      Object.defineProperty(HTMLMediaElement.prototype, "currentTime", {
+        ...time,
+        set(t: number) {
+          if (t > 1.7) setTimeout(() => this.dispatchEvent(new Event("error")));
+          else time.set!.call(this, t);
+        },
+      });
+    });
+    await choose(page);
+    await start(page).click();
+    await expect(alert(page)).toContainText("The video could not be read any further than 1.73s.");
+    await page.waitForTimeout(300); // for its connection to be closed as well
+    await expect(alert(page)).toContainText("The video could not be read any further than 1.73s.");
+    await expect(read(page)).toContainText("A");
+    await expect(page.getByRole("button", { name: /Download/ })).toBeVisible();
+  });
+
+  test("says at once that the browser cannot play a file, or that it has no picture", async ({ page }) => {
+    await page.goto("/translate/video");
+    const file = page.getByLabel("Video file");
+    await file.setInputFiles({ name: "friend.mov", mimeType: "video/quicktime", buffer: Buffer.from("not a video") });
+    await expect(alert(page)).toContainText("This browser cannot play that video.");
+    await expect(start(page)).toBeDisabled();
+    await page.evaluate(() => {
+      const width = Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, "videoWidth")!;
+      Object.assign(window, { width });
+      Object.defineProperty(HTMLVideoElement.prototype, "videoWidth", { ...width, get: () => 0 });
+    });
+    await file.setInputFiles(path.join(__dirname, "clip.webm"));
+    await expect(alert(page)).toContainText("There is no picture in that file.");
+    await expect(start(page)).toBeDisabled();
+  });
+
+  test("starts the hand tracker anew after it broke", async ({ page }) => {
+    await choose(page);
+    await page.evaluate(() => void (window.e2eBroken = true));
+    await start(page).click();
+    await expect(alert(page)).toContainText("The hand tracker has stopped working. Try again.");
+    await start(page).click();
+    await expect(read(page)).toContainText("A sentence.");
+    await expect(alert(page)).toHaveCount(0);
+  });
 });

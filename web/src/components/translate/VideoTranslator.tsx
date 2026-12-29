@@ -57,6 +57,11 @@ const SEEK_MS = 15_000;
 
 /** Waits for the video to show the frame at `t` seconds. */
 function seek(video: HTMLVideoElement, t: number) {
+/** Later than any video ends. */
+const PAST_THE_END = 1e7;
+
+/** Its message is a sentence to show. Whatever else goes wrong has words for programmers. */
+class Trouble extends Error {}
   return new Promise<void>((resolve, reject) => {
     const clear = () => {
       clearTimeout(timer);
@@ -69,7 +74,7 @@ function seek(video: HTMLVideoElement, t: number) {
     };
     const fail = () => {
       clear();
-      reject(new Error("The video could not be read."));
+      reject(new Trouble(`The video could not be read any further than ${time(t)}.`));
     };
     const timer = setTimeout(fail, SEEK_MS);
     video.addEventListener("seeked", done);
@@ -81,9 +86,13 @@ function seek(video: HTMLVideoElement, t: number) {
 const LOST = "The connection to the aSigner server was lost.";
 const NO_TRACKER =
   "The hand tracker could not be started. Check your connection, and that graphics acceleration (WebGL) is on in this browser.";
+const UNPLAYABLE =
+  "This browser cannot play that video. One from a phone may play in another browser, or once it is saved as MP4 (H.264).";
+const NO_PICTURE = "There is no picture in that file.";
 const CONNECT_MS = 15_000;
 /** The server is silent for as long as it writes one sentence, 15 s at most. */
 const SILENCE_MS = 30_000;
+const TRACKER_BROKE = "The hand tracker has stopped working. Try again.";
 
 const failure = (message: string): Status =>
   message === "signed-out" || message === "other-user" ? { kind: message } : { kind: "error", message };
@@ -150,6 +159,15 @@ export function VideoTranslator() {
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     const ctx = canvas.getContext("2d")!;
+  /** Not for one that breaks off halfway, which `seek` notices. */
+  function refuse(message: string) {
+    if (status.kind !== "loaded") return;
+    if (url) URL.revokeObjectURL(url);
+    setUrl(null);
+    setName("");
+    setStatus({ kind: "error", message });
+  }
+
     ctx.save();
     if (mirror) {
       ctx.translate(canvas.width, 0);
@@ -163,8 +181,12 @@ export function VideoTranslator() {
   async function show(t: number) {
     const video = videoRef.current;
     if (!video || status.kind === "running") return;
-    await seek(video, t);
-    paint();
+    try {
+      await seek(video, t);
+      paint();
+    } catch {
+      // The frame before stays, and translating again says what is wrong.
+    }
   }
 
   function connect() {
@@ -175,7 +197,7 @@ export function VideoTranslator() {
       let ready = false;
       const fail = (message: string) => {
         clearTimeout(patience.current);
-        reject(new Error(message));
+        reject(new Trouble(message));
         // Once connected nobody waits for the promise any more. A run that was stopped, or has failed, says no more.
         if (!ready || socket.current !== ws) return;
         socket.current = null;
@@ -224,9 +246,9 @@ export function VideoTranslator() {
         if (e.code === 4401) fail("signed-out"); // also halfway, after signing out in another tab
         else if (e.code === OTHER_USER) {
           otherUserSeen();
-          reject(new Error("other-user"));
+          reject(new Trouble("other-user"));
         }
-        else if (e.code === TOO_MANY) reject(new Error(TOO_MANY_TEXT));
+        else if (e.code === TOO_MANY) reject(new Trouble(TOO_MANY_TEXT));
         else fail(ready ? LOST : "The aSigner server cannot be reached right now.");
       };
     });
@@ -245,7 +267,9 @@ export function VideoTranslator() {
     const loaded = video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA ? null : video.play();
     try {
       if (loaded) {
-        await loaded;
+        await loaded.catch(() => {
+          throw new Trouble(UNPLAYABLE);
+        });
         video.pause();
       }
       // Fetched here, not with the page: most visits to the site never track anything.
@@ -261,20 +285,23 @@ export function VideoTranslator() {
         trackers.current ??
           tracking.loadTrackers().catch((error) => {
             console.warn(error); // MediaPipe's own words are a page of C++
-            throw new Error(NO_TRACKER);
+            throw new Trouble(NO_TRACKER);
           }),
-      ]);
+      ]).catch(() => {
+        throw new Trouble(NO_TRACKER);
+      });
       if (run.current !== mine) {
         if (tracker !== trackers.current) tracking.closeTrackers(tracker);
         return;
       }
       trackers.current = tracker;
       const draw = new DrawingUtils(canvasRef.current!.getContext("2d")!);
-      const duration = video.duration;
+      // One recorded in a browser does not say how long it is until its end has been looked for.
+      if (!Number.isFinite(video.duration)) await seek(video, PAST_THE_END).catch(() => {});
       const base = lastMs.current + 1000;
       let progress = 0;
 
-      for (let t = 0; t <= duration; t += 1 / rate) {
+      for (let t = 0; t <= video.duration; t += 1 / rate) {
         if (run.current !== mine) return;
         await seek(video, t);
         const ctx = paint();
@@ -286,12 +313,13 @@ export function VideoTranslator() {
           draw.drawLandmarks(hand, { color: "#fef3c7", radius: 2 });
         }
         const message = new ArrayBuffer(FRAME_SIZE * 4 + 8);
+        if (video.currentTime < t - 1 / rate) break; // it ends before it says
         new Float32Array(message, 0, FRAME_SIZE).set(packFrame(result));
         new DataView(message).setFloat64(FRAME_SIZE * 4, t, true);
-        if (ws.readyState !== WebSocket.OPEN) throw new Error(LOST);
+        if (ws.readyState !== WebSocket.OPEN) throw new Trouble(LOST);
         ws.send(message);
         // The page renders when the percentage moves on, not for every frame: that time is the tracker's.
-        const now = duration ? Math.round((100 * t) / duration) / 100 : 1;
+        const now = video.duration ? Math.round((100 * t) / video.duration) / 100 : 1;
         if (now !== progress) setStatus({ kind: "running", progress: (progress = now) });
       }
       ended.current = true;
@@ -299,9 +327,15 @@ export function VideoTranslator() {
       waitFor.current(SILENCE_MS);
     } catch (err) {
       if (run.current !== mine) return;
-      socket.current?.close();
-      const message = err instanceof Error ? err.message : String(err);
-      setStatus(failure(message));
+      const ws = socket.current;
+      socket.current = null; // or closing it would be taken for a lost connection
+      ws?.close();
+      if (err instanceof Trouble) return setStatus(failure(err.message));
+      console.warn(err);
+      // MediaPipe is of no use after an error of its own.
+      if (trackers.current) closeTrackers.current?.(trackers.current);
+      trackers.current = null;
+      setStatus({ kind: "error", message: TRACKER_BROKE });
     }
   }
 
@@ -386,7 +420,7 @@ export function VideoTranslator() {
                   {finished ? "Translate again" : "Translate"}
                 </Button>
               )}
-              {(finished || running) && windows.length > 0 && (
+              {windows.length > 0 && (
                 <Button onClick={download} icon={<IconDownload size={18} />}>
                   Download log (JSON)
                 </Button>
@@ -430,7 +464,8 @@ export function VideoTranslator() {
               muted
               playsInline
               preload="auto"
-              onLoadedData={() => show(0).catch(() => {})}
+              onLoadedData={(e) => (e.currentTarget.videoWidth ? void show(0) : refuse(NO_PICTURE))}
+              onError={() => refuse(UNPLAYABLE)}
               className="hidden"
             />
             <canvas ref={canvasRef} className="h-auto w-full" />
