@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 settings.check_session_secret()
 settings.warn_of_short_training_code()
+settings.warn_of_what_will_not_work()
 
 
 @asynccontextmanager

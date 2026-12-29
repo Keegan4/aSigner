@@ -1,8 +1,9 @@
 import logging
 from functools import lru_cache
+from pathlib import Path
 from urllib.parse import urlparse
 
-from pydantic import Field
+from pydantic import Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
@@ -49,6 +50,30 @@ class Settings(BaseSettings):
     # empty only when FRONTEND_URL is localhost; elsewhere the page is closed until set.
     training_access_code: str = ""
 
+    @model_validator(mode="before")
+    @classmethod
+    def empty_is_not_set(cls, given: dict) -> dict:
+        """`DB_POOL_SIZE=` with nothing after it means the default. An empty FRONTEND_URL is refused
+        below: its default counts as this machine alone, where a known secret and an open /train will do."""
+        return {name: value for name, value in given.items() if value != "" or name == "frontend_url"}
+
+    @field_validator("database_url")
+    @classmethod
+    def known_database(cls, url: str) -> str:
+        if not url.startswith(("sqlite", "postgresql")):
+            raise ValueError("must begin with postgresql+psycopg:// (or sqlite:///)")
+        return url
+
+    @field_validator("frontend_url")
+    @classmethod
+    def address_of_the_app(cls, url: str) -> str:
+        """Without a / at the end, as browsers name it: with one, every socket would be refused and Google
+        would not know the address that it sends people back to."""
+        parts = urlparse(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("must be the address people open, with http:// or https://, such as https://sign.example.org")
+        return url.rstrip("/")
+
     @property
     def frontend_is_local(self) -> bool:
         """True when the app is only reachable from this machine (development)."""
@@ -75,7 +100,28 @@ class Settings(BaseSettings):
                 LONG_TRAINING_CODE,
             )
 
+    def warn_of_what_will_not_work(self) -> None:
+        """What would otherwise only be noticed by whoever tries to use it."""
+        if urlparse(self.frontend_url).path:
+            logger.warning(
+                "FRONTEND_URL (%s) should end after the host. No page has that address, so practice and "
+                "translation will be refused.", self.frontend_url,
+            )
+        if bool(self.google_client_id) != bool(self.google_client_secret):
+            logger.warning("Google sign-in will fail: it needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, and one is empty.")
+        if not Path(self.model_path).is_file():
+            logger.warning(
+                "There is no sign model at %s (MODEL_PATH), so nothing can be scored or translated.",
+                Path(self.model_path).resolve(),
+            )
+
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    try:
+        return Settings()
+    except ValidationError as exc:
+        # Only the names and what is wrong: the values may hold passwords. Not a traceback, whose last
+        # lines are all that is seen of why a container has stopped.
+        wrong = [f"  {str(e['loc'][0]).upper()}: {e['msg'].removeprefix('Value error, ')}" for e in exc.errors()]
+        raise SystemExit("\n".join(["Wrong settings, in .env or in the environment:", *wrong])) from None
