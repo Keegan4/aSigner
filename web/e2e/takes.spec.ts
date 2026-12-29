@@ -539,3 +539,49 @@ test("/train: a take that waits is still there after a moment in which the serve
   await expect(target(page)).toContainText("1 take by you in total");
   forgive(consoleErrors, /ERR_FAILED|503 \(Service Unavailable\)/);
 });
+
+const storedOnTrain = async (page: Page) => {
+  const signs = await page.request.get("/api/training/signs", { headers: { "X-Training-Code": "e2e" } });
+  return (await signs.json()).reduce((n: number, s: { total: number }) => n + s.total, 0);
+};
+const deleteAllTakes = async (page: Page) => {
+  await button(page, "Delete all my takes").click();
+  await button(page, "Yes, delete all my takes").click();
+};
+
+test("deleting all takes takes one along that is still on its way", async ({ page }) => {
+  await page.goto("/train");
+  await button(page, "Record").click();
+  await expect(target(page)).toContainText("1 of 25 from you");
+  const { promise: slow, resolve: send } = Promise.withResolvers<void>();
+  await page.route("**/api/training/samples?*", async (route) => {
+    await slow;
+    await route.continue();
+  }, { times: 1 });
+  await button(page, "Record").click();
+  await expect(status(page, "Saving…").first()).toBeVisible();
+  await deleteAllTakes(page);
+  await page.waitForTimeout(500);
+  send();
+  await expect(status(page, "All your takes were deleted.")).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(status(page, "All your takes were deleted.")).toBeVisible();
+  await expect(target(page)).toContainText("0 of 25 from you");
+  expect(await storedOnTrain(page)).toBe(0);
+});
+
+test("deleting all takes takes those along that a run goes on to save meanwhile", async ({ page }) => {
+  await page.goto("/train");
+  await keepGoing(page).press("Space");
+  await button(page, "Record").click();
+  await expect(target(page)).toContainText("1 of 25 from you");
+  await page.route("**/api/training/samples/mine", async (route) => {
+    const answer = await route.fetch(); // done at once, but it takes a while to be heard of
+    await expect(target(page)).toContainText("2 of 25 from you");
+    await route.fulfill({ response: answer });
+  }, { times: 1 });
+  await deleteAllTakes(page);
+  await expect(status(page, "All your takes were deleted.")).toBeVisible();
+  await expect(target(page)).toContainText("0 of 25 from you");
+  expect(await storedOnTrain(page)).toBe(0);
+});

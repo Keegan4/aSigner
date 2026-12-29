@@ -121,9 +121,19 @@ export function Trainer() {
     }
   }, [code]);
 
+  /** Takes on their way to the server, and how many there have been. */
+  const sending = useRef(new Set<Promise<unknown>>());
+  const sent = useRef(0);
   const store = useMemo<TakeStore>(
     () => ({
-      save: (take) => saveTake(code, take),
+      save: (take) => {
+        const saving = saveTake(code, take);
+        sent.current += 1;
+        sending.current.add(saving);
+        const over = () => void sending.current.delete(saving);
+        saving.then(over, over);
+        return saving;
+      },
       discard: ({ take }) => discardTake(code, take),
       remove: (take) => deleteTake(code, take.id),
       count: (label, by) => {
@@ -189,7 +199,13 @@ export function Trainer() {
   async function deleteAll() {
     setDeletion(null);
     try {
-      await deleteAllTakes(code);
+      // One on its way would come after the deletion, and be kept. A run may even begin others meanwhile.
+      let before: number;
+      do {
+        before = sent.current;
+        await Promise.allSettled(sending.current);
+        await deleteAllTakes(code);
+      } while (sent.current !== before);
       setSigns((all) => all.map((s) => ({ ...s, total: s.total - s.mine, mine: 0 })));
       setCleared((n) => n + 1);
       setDeletion({ tone: "success", text: "All your takes were deleted." });
