@@ -454,7 +454,8 @@ function CodeForm({ asked, onSubmit }: { asked: Asked | null; onSubmit: (code: s
           You make signs to your camera, and a sign model learns from them to read Singapore Sign Language. The page
           shows which sign to make. Press Record, wait for 3, 2, 1, and make the sign. Each recording is one second and
           is called a take. With “Keep going” switched on, the next one starts by itself, so you need not touch the
-          phone: stand it up, so that both hands are free.
+          phone: stand it up, so that both hands are free, and step back until your head, shoulders and hands are in
+          the picture.
         </p>
         {asked && (
           <p className="font-medium">

@@ -291,7 +291,7 @@ export function TakeRecorder({
 
         <p className="text-sm text-muted">
           Each take is {CLIP_SECONDS === 1 ? "one second" : `${CLIP_SECONDS} seconds`}. Between takes, change your
-          distance, position and hand angle a little. {privacy}
+          distance, position and hand angle a little, with your shoulders and hands always in the picture. {privacy}
         </p>
       </div>
 
