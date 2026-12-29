@@ -55,7 +55,7 @@ export function LearnView() {
             : "The installed sign model has not learnt any sign in this lesson."}
         </EmptyState>
       }
-      after={<ComeBack />}
+      after={<ComeBack link />}
       more={(go, skipped) => <Next slug={slug} later={later} skipped={skipped} go={go} />}
     />
   );

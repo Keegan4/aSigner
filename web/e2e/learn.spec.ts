@@ -82,6 +82,27 @@ test("the last sign of a lesson says that it was, and every page counts the less
   await expect(main).toContainText("9 of 9 practised");
 });
 
+test("the end of a session says what is due now, and not only when others come back", async ({ page, api }) => {
+  const main = page.getByRole("main").filter({ visible: true });
+  await realPractice(page);
+  await api.reset({ due: ["A", "B"], tried: ["C"] });
+  await page.goto("/review");
+  await page.getByRole("button", { name: "Record" }).click();
+  await page.getByRole("button", { name: "Next: B" }).click();
+  await page.getByRole("button", { name: "Record" }).click(); // the camera still sees A
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(main).toContainText("1 sign is due for review now.");
+  await expect(main).not.toContainText("come back");
+
+  await api.reset({ due: ["GOOD"], learnt: ["GOOD"], tried: [..."BCEFGHIJ"] });
+  await page.goto("/lessons/alphabet/learn");
+  await page.getByRole("button", { name: "Record" }).click();
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(main).toContainText("1 sign is due for review now.");
+  await main.getByRole("link", { name: "Start review" }).click();
+  await expect(main).toContainText("Review: GOOD");
+});
+
 // The stand-in model has learnt letters alone, and this lesson has none.
 test("a lesson of which the model knows nothing says that it cannot be scored yet", async ({ page, api }) => {
   await api.reset({ tried: ["HOME"] }); // with an earlier model
