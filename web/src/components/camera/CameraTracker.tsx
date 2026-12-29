@@ -53,6 +53,13 @@ export function CameraTracker({
     let stream: MediaStream | undefined;
     let trackers: Trackers | undefined;
 
+    function stop(why: string) {
+      release();
+      if (cancelled) return;
+      setStatus("error");
+      setMessage(why);
+    }
+
     async function start() {
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
@@ -88,6 +95,14 @@ export function CameraTracker({
         setStatus("running");
 
         let lastTime = -1;
+        // Each turn after the first is on its own, outside the try around start().
+        const turn = () => {
+          try {
+            loop();
+          } catch (err) {
+            stop(`Tracking has stopped: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        };
         const loop = () => {
           if (cancelled || !trackers) return;
           if (video.currentTime !== lastTime) {
@@ -111,16 +126,13 @@ export function CameraTracker({
             }
             onFrameRef.current?.(packFrame(result));
           }
-          raf = requestAnimationFrame(loop);
+          raf = requestAnimationFrame(turn);
         };
         loop();
       } catch (err) {
-        release();
-        if (cancelled) return;
         const denied = err instanceof DOMException && err.name === "NotAllowedError";
         const missing = err instanceof DOMException && err.name === "NotFoundError";
-        setStatus("error");
-        setMessage(
+        stop(
           denied
             ? "Camera permission was denied. Allow camera access for this site and reload."
             : missing

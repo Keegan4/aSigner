@@ -12,6 +12,8 @@ declare global {
     e2ePaused?: boolean;
     /** Ends the camera that is running, for good, as Safari does with a page it puts into its back/forward cache. */
     e2eEnded?: boolean;
+    /** Has the tracker break while it runs. */
+    e2eBroken?: boolean;
     /** Whether it gives the same picture again and again, as browsers do with one that has stopped. */
     e2eFrozen?: boolean;
     /** Whether a camera that is taken off the page gives one more picture at the last moment. */
@@ -65,11 +67,15 @@ export function CameraTracker({
       const timer = setTimeout(() => setTrouble(window.e2eTrouble));
       return () => clearTimeout(timer);
     }
-    window.e2eEnded = window.e2eFrozen = false;
+    window.e2eEnded = window.e2eFrozen = window.e2eBroken = false;
     let shown = 0;
     const give = () => latest.current.onFrame?.(frameOf(window.e2eSign === undefined ? "A" : window.e2eSign));
     const timer = setInterval(() => {
       if (window.e2eEnded) return clearInterval(timer);
+      if (window.e2eBroken) {
+        clearInterval(timer);
+        return setTrouble("Tracking has stopped: WebGL context lost");
+      }
       due += (window.e2eFps ?? FPS) / FPS;
       if (due < 1) return;
       due -= 1;
