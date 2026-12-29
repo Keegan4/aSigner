@@ -209,6 +209,20 @@ test("a sign that cannot be scored says so before the camera is asked for, and l
   await expect(page.getByRole("heading", { level: 1, name: "Practise: E" })).toBeVisible();
 });
 
+test("what the model has not learnt is said of that sign alone", async ({ page, api }) => {
+  await api.reset({ due: ["D", "A"], learnt: ["D"] });
+  await realPractice(page);
+  await page.goto("/review");
+  await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
+  await api.reset({ due: ["D", "A"] }); // another model, which has not learnt D
+  await page.getByRole("button", { name: "Record" }).click();
+  const unlearnt = page.getByText("has not learnt this sign yet");
+  await expect(unlearnt).toBeVisible();
+  await page.getByRole("button", { name: "Next: A" }).first().click();
+  await expect(page.getByText("Sign 2 of 2")).toBeVisible();
+  await expect(unlearnt).toHaveCount(0);
+});
+
 test("a letter leads to where it can be seen, from the lesson and from its practice", async ({ page }) => {
   const chart = "https://blogs.ntu.edu.sg/sgslsignbank/alphabet/";
   await page.goto("/lessons/alphabet");

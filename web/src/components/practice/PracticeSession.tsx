@@ -300,6 +300,7 @@ export function PracticeSession({
     return () => {
       forget();
       frames.current = [];
+      setUnavailable(null); // it was said of the sign that is left
       setTagged(({ tag, phase }) => ({ tag, phase: left(phase) })); // for coming back to this sign
     };
   }, [begin, forget]);
