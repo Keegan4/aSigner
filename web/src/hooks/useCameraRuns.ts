@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useBroughtBack } from "@/hooks/useBroughtBack";
 
@@ -10,8 +10,15 @@ import { useBroughtBack } from "@/hooks/useBroughtBack";
  */
 export function useCameraRuns(): [runs: boolean, seen: () => void, ended: () => void] {
   const [runs, setRuns] = useState(false);
-  const ended = useCallback(() => setRuns(false), []);
+  /** The same, so that React is not asked for every picture: it renders once more each time after anything has changed. */
+  const known = useRef(false);
+  const tell = useCallback((now: boolean) => {
+    if (now === known.current) return;
+    known.current = now;
+    setRuns(now);
+  }, []);
+  const ended = useCallback(() => tell(false), [tell]);
   useEffect(() => ended, [ended]);
   useBroughtBack(ended);
-  return [runs, useCallback(() => setRuns(true), []), ended];
+  return [runs, useCallback(() => tell(true), [tell]), ended];
 }
