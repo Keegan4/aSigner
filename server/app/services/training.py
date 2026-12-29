@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.models import Sign, TrainingSample, TrainingSign
 from app.recognition.features import IDLE_LABEL, decode_take
+from app.services import discarded
 
 MAX_LABEL = 40
 MAX_DESCRIPTION = 300
@@ -168,7 +169,10 @@ def decode_frames(body: bytes) -> np.ndarray:
 def save_sample(
     db: Session, label: str, fps: float, body: bytes, contributor: str, take: str | None = None
 ) -> TrainingSample:
-    """Store a take, or return the one this contributor has already sent with the same `take` id."""
+    """Store a take, or return the one this contributor has already sent with the same `take` id.
+    One that was discarded is refused with 410, also when that happened while it was being stored."""
+    if discarded.was_discarded(contributor, take):
+        raise TrainingError(410, "This take was discarded.")
     if take and (sent := _find_take(db, contributor, take)):
         return sent
     if not is_collectable(db, label):
@@ -191,6 +195,9 @@ def save_sample(
         if take and (sent := _find_take(db, contributor, take)):
             return sent
         raise
+    if discarded.was_discarded(contributor, take):
+        discard_take(db, contributor, take)
+        raise TrainingError(410, "This take was discarded.")
     return sample
 
 
@@ -201,6 +208,8 @@ def _find_take(db: Session, contributor: str, take: str) -> TrainingSample | Non
 
 
 def discard_take(db: Session, contributor: str, take: str) -> None:
+    """Also one that has yet to arrive, or is being stored at this moment."""
+    discarded.note(contributor, take)
     db.execute(
         delete(TrainingSample).where(TrainingSample.contributor == contributor, TrainingSample.take == take)
     )

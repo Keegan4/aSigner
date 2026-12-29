@@ -12,7 +12,7 @@ from app.core.config import get_settings
 from app.main import app
 from app.models import User
 from app.recognition.features import FRAME_SIZE, LEFT_HAND, POSE, RIGHT_HAND, normalise
-from app.services.clips import count_clips, get_clips_dir, list_clips, list_unseen
+from app.services.clips import count_clips, get_clips_dir, list_clips, list_unseen, write_clip
 
 
 @pytest.fixture
@@ -167,6 +167,26 @@ def test_a_clip_can_be_discarded_without_knowing_whether_it_arrived(signed_in, c
     for _ in range(2):
         assert signed_in.delete("/api/clips", params={"take": TAKE}).status_code == 204
         assert list(clips_dir.glob("*/*.npz")) == []
+
+
+def test_a_clip_that_was_discarded_is_not_stored_when_it_comes_late(signed_in, clips_dir, monkeypatch):
+    def discard():
+        assert signed_in.delete("/api/clips", params={"take": TAKE}).status_code == 204
+
+    discard()  # the browser had given up on it, and it was still on its way
+    assert send(signed_in).status_code == 410
+    assert list(clips_dir.glob("*/*")) == []
+
+    # The same while it is being written.
+    other = "f" * 32
+
+    def write(path, *args):
+        assert signed_in.delete("/api/clips", params={"take": other}).status_code == 204
+        write_clip(path, *args)
+
+    monkeypatch.setattr("app.routes.clips.write_clip", write)
+    assert send(signed_in, take=other).status_code == 410
+    assert list(clips_dir.glob("*/*")) == []
 
 
 @pytest.mark.parametrize("take", ["", "x", TAKE.upper(), TAKE + "0", "../" + TAKE[3:], "*" * 32])

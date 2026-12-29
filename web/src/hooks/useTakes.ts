@@ -8,6 +8,7 @@ import { problem, RequestError } from "@/lib/request";
 import {
   changeAfter,
   COUNTDOWN_SECONDS,
+  DISCARDED,
   flaw,
   gap,
   neediest,
@@ -113,7 +114,12 @@ export function useTakes({
 
   const keep = useCallback(async (take: NewTake) => {
     const { store } = latest.current;
-    const kept = await store.save(take);
+    const kept = await store.save(take).catch((error) => {
+      if (!(error instanceof RequestError && error.status === DISCARDED)) throw error;
+      // "Discard" was pressed, no answer came, and it is wanted after all. The id stays the new one, should this fail too.
+      take.take = randomId();
+      return store.save(take);
+    });
     setSaved((all) => [...all, kept]);
     store.count(kept.label, 1);
   }, []);

@@ -436,6 +436,59 @@ for (const { path, url, ofYours, stored } of [
     forgive(consoleErrors, /ERR_FAILED/);
   });
 
+/** Has the browser give up on the next upload, which is on its way all the same. Returns what makes it arrive, and its answer's status. */
+async function delayUpload(page: Page) {
+  const { promise: given, resolve: giveUp } = Promise.withResolvers<() => Promise<number>>();
+  await page.route(/\/api\/(clips|training\/samples)\?/, async (route) => {
+    const sent = route.request();
+    const headers = await sent.allHeaders();
+    giveUp(async () => (await page.request.post(sent.url(), { headers, data: sent.postDataBuffer()! })).status());
+    await route.abort();
+  }, { times: 1 });
+  return async () => (await given)();
+}
+
+for (const path of ["/record", "/train"])
+  test(`${path}: a take that arrives only after it was discarded is not kept`, async ({ page, consoleErrors }) => {
+    await page.goto(path);
+    const arrive = await delayUpload(page);
+    await button(page, "Record").click();
+    await button(page, "Discard").click();
+    await expect(status(page, "The take was discarded.")).toBeVisible();
+    expect(await arrive()).toBe(410);
+    await page.reload();
+    await expect(target(page)).toContainText(/(^|\D)0 of 25/);
+
+    // Discarded, though nobody heard of it, and then wanted after all: once.
+    await page.route(/\/api\/(clips|training\/samples)\?/, (route) => route.abort(), { times: 1 });
+    await button(page, "Record").click();
+    await expect(waiting(page)).toBeVisible();
+    await page.route(/\/api\/(clips|training\/samples)\?/, async (route) => {
+      await route.fetch();
+      await route.abort();
+    }, { times: 1 });
+    await button(page, "Discard").click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("could not be discarded");
+    await button(page, "Save again").click();
+    await expect(status(page, "The take was saved.")).toBeVisible();
+    await expect(target(page)).toContainText("1 of 25");
+    forgive(consoleErrors, /ERR_FAILED|410 \(Gone\)/);
+  });
+
+test("deleting all takes also deletes one that arrives only afterwards", async ({ page, consoleErrors }) => {
+  await page.goto("/train");
+  await button(page, "Record").click();
+  await expect(target(page)).toContainText("1 of 25 from you");
+  const arrive = await delayUpload(page);
+  await button(page, "Record").click();
+  await expect(waiting(page)).toBeVisible();
+  await deleteAllTakes(page);
+  await expect(status(page, "All your takes were deleted.")).toBeVisible();
+  await arrive();
+  expect(await storedOnTrain(page)).toBe(0);
+  forgive(consoleErrors, /ERR_FAILED/);
+});
+
 for (const [path, list] of [["/record", "**/api/signs"], ["/train", "**/api/training/signs"]] as const)
   test(`${path}: a take that waits is still there when the page could not be loaded again on coming back`, async ({ page, consoleErrors }) => {
     await page.goto(path);

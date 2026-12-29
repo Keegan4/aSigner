@@ -18,6 +18,7 @@ from app.core.db import get_db
 from app.models import Sign, User
 from app.recognition.features import IDLE_LABEL, decode_take
 from app.routes.deps import TAKE_ROUTE_MAX_BODY, TakeId, current_user, on_clip_thread, read_take, uses_clips
+from app.services import discarded
 from app.services.clips import (
     count_clips,
     count_clips_of,
@@ -65,6 +66,8 @@ def _store_clip(
 ) -> dict:
     """The blocking part of save_clip: check the label, then compress and write the file."""
     signer = signer_id(user_id)
+    if discarded.was_discarded(signer, take):
+        raise HTTPException(410, "This take was discarded.")
     for path in find_clips(clips_dir, signer, take) if take else ():
         with np.load(path) as clip:
             return {"id": path.stem, "label": path.parent.name, "frames": len(clip["frames"])}
@@ -89,6 +92,9 @@ def _store_clip(
     if db.scalar(select(User.id).where(User.id == user_id)) is None:
         path.unlink(missing_ok=True)
         raise HTTPException(401, "Not signed in")
+    if discarded.was_discarded(signer, take):  # while it was being written
+        path.unlink(missing_ok=True)
+        raise HTTPException(410, "This take was discarded.")
     return {"id": clip_id, "label": label, "frames": len(frames)}
 
 
@@ -168,6 +174,7 @@ def discard_clips(
     if (take is None) == (label is None):
         raise HTTPException(422, "Say which clips: by take or by label.")
     if take is not None:
+        discarded.note(signer_id(user.id), take)  # it may still be on its way, or be being written
         for path in find_clips(clips_dir, signer_id(user.id), take):
             path.unlink(missing_ok=True)
     elif _SAFE.fullmatch(label):

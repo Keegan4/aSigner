@@ -11,6 +11,7 @@ from app.core.db import Base, get_db, get_session_factory, make_engine
 from app.main import app
 from app.models import User
 from app.seed import load_seed
+from app.services import discarded
 from app.services.sessions import sign_in
 
 
@@ -49,6 +50,7 @@ def client(db_factory):
             return {"ok": True}
 
     app.dependency_overrides[get_session_factory] = lambda: db_factory
+    discarded._at.clear()  # another test's user has the same id
     with db_factory() as session:
         load_seed(session)
     with TestClient(app) as c:

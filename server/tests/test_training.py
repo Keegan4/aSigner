@@ -1,7 +1,9 @@
 import contextlib
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -13,7 +15,8 @@ from app.models import TrainingSample
 from app.recognition.features import FRAME_SIZE
 from app.recognition.recogniser import get_recogniser
 from app.routes import training as training_route
-from app.services.training import contributor_id, save_sample
+from app.services import discarded
+from app.services.training import TrainingError, contributor_id, save_sample
 from app.takes import report
 
 ME = {"X-Contributor": "a" * 32}
@@ -233,6 +236,38 @@ def test_a_take_id_of_someone_else_reveals_and_changes_nothing(client):
         assert counts(client) == {"A": (1, 1)}
     assert client.delete("/api/training/samples", params={"take": TAKE}, headers=ME).status_code == 204
     assert counts(client) == {}
+
+
+def test_a_take_that_was_discarded_is_not_stored_when_it_comes_late(client, db_factory):
+    def discard():
+        assert client.delete("/api/training/samples", params={"take": TAKE}, headers=ME).status_code == 204
+
+    discard()  # the browser had given up on it, and it was still on its way
+    assert send(client).status_code == 410
+    assert counts(client) == {}
+    assert send(client, OTHER).status_code == 201  # which is another take
+
+    # The same when it is discarded while it is being stored.
+    with db_factory() as db:
+        event.listen(db, "before_commit", lambda _: discarded.note("tme", TAKE), once=True)
+        with pytest.raises(TrainingError, match="discarded"):
+            save_sample(db, "A", 30, take(), "tme", TAKE)
+    assert counts(client) == {"A": (1, 0)}
+
+
+def test_what_was_discarded_is_forgotten_after_a_while(monkeypatch):
+    now = 1000.0
+    monkeypatch.setattr(discarded, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(discarded, "MAX_KEPT", 3)
+    monkeypatch.setattr(discarded, "_at", OrderedDict())
+    for i in range(5):
+        discarded.note("tme", str(i))
+    assert [discarded.was_discarded("tme", str(i)) for i in range(5)] == [False, False, True, True, True]
+    assert not discarded.was_discarded("tme", None)
+    now += discarded.KEPT_SECONDS + 1
+    assert not discarded.was_discarded("tme", "4")
+    discarded.note("tme", "5")
+    assert len(discarded._at) == 1
 
 
 # --- Guessing the access code ------------------------------------------------

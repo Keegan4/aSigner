@@ -124,12 +124,17 @@ export function Trainer() {
   /** Takes on their way to the server, and how many there have been. */
   const sending = useRef(new Set<Promise<unknown>>());
   const sent = useRef(0);
+  /** The ids of those that nobody knows the end of: they may be stored, or yet arrive. */
+  const unsure = useRef(new Set<string>());
   const store = useMemo<TakeStore>(
     () => ({
       save: (take) => {
         const saving = saveTake(code, take);
         sent.current += 1;
         sending.current.add(saving);
+        const id = take.take; // it may get another
+        unsure.current.add(id);
+        saving.then(() => unsure.current.delete(id), () => {});
         const over = () => void sending.current.delete(saving);
         saving.then(over, over);
         return saving;
@@ -204,6 +209,11 @@ export function Trainer() {
       do {
         before = sent.current;
         await Promise.allSettled(sending.current);
+        // One that was given up may arrive after the deletion too, unless the server is told of it.
+        for (const take of [...unsure.current]) {
+          await discardTake(code, take);
+          unsure.current.delete(take);
+        }
         await deleteAllTakes(code);
       } while (sent.current !== before);
       setSigns((all) => all.map((s) => ({ ...s, total: s.total - s.mine, mine: 0 })));
