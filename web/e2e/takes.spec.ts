@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, forgive, handComesLate, leave, leaveOnce, returnTo, show, signIn, test } from "./test";
+import { comeBack, expect, forgive, handComesLate, leave, leaveOnce, returnTo, show, signIn, test } from "./test";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
 const target = (page: Page) => page.getByRole("region", { name: "Sign to record" });
@@ -510,6 +510,31 @@ for (const [path, list] of [["/record", "**/api/signs"], ["/train", "**/api/trai
     await expect(target(page)).toContainText("1 of 25");
     forgive(consoleErrors, /ERR_FAILED/);
   });
+
+test("/record: takes that wait outlast a sign-out in another tab, and are saved once signed in again", async ({ page, consoleErrors }) => {
+  await page.goto("/record");
+  await page.route("**/api/clips?*", (route) => route.abort(), { times: 1 });
+  await button(page, "Record").click();
+  await expect(waiting(page)).toBeVisible();
+  await page.request.post("/api/auth/logout");
+
+  const note = page.getByRole("main").getByRole("alert").filter({ hasText: "Sign in again in a new tab" });
+  await button(page, "Save again").click();
+  await expect(page.getByRole("main").getByRole("alert").filter({ hasText: "The take was not saved. You have been signed out." })).toBeVisible();
+  await expect(note).toBeVisible();
+  await expect(note.getByRole("link", { name: "Sign in in a new tab" })).toHaveAttribute("target", "_blank");
+  await leave(page);
+  await page.goBack(); // which asks who is signed in
+  await page.waitForTimeout(500);
+  await expect(waiting(page)).toBeVisible();
+
+  await signIn(page, "developer");
+  await comeBack(page);
+  await expect(note).toHaveCount(0);
+  await button(page, "Save again").click();
+  await expect(target(page)).toContainText("1 of 25 for this sign");
+  forgive(consoleErrors, /ERR_FAILED|401 \(Unauthorized\)/);
+});
 
 test("takes on a page left open are never stored under whoever signs in since", async ({ page, consoleErrors }) => {
   const stored = async () => (await page.request.get("/api/clips/counts")).json();
