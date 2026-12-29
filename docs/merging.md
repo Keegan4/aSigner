@@ -92,4 +92,4 @@ test_export_demos.py` in `ml/`. Then look at, on a real computer and a phone wit
   whether signs are read as well as before.
 - A lesson, "Name the sign" and practice, with the demonstrations moving beside the running camera.
 - The first attempt right after the camera starts: the body comes from a worker of its own, so the
-  first frames can have hands and no body.
+  first frames can have hands and no body. What that costs is in `HANDOFF.md`, T2.

@@ -39,7 +39,7 @@ Never verified:
 - Live camera tracking with a person in view, and frame rate on real hardware.
 - A sign read by the installed model on `/translate` in a browser. Only its socket was tried, with recorded clips (T5).
 - The app on a phone's home screen, in particular Google sign-in, the camera and the data download from an iPhone's.
-- Whether MediaPipe's "Left"/"Right" labels match the signer's hands (`web/src/lib/tracking/landmarkers.ts` has a TODO).
+- Whether MediaPipe's "Left"/"Right" labels match the signer's hands (`web/src/lib/tracking/landmarkers.ts` has a TODO). In the recorded clips they agree with its body tracker: the hand called right is at the right wrist in 99% of frames. Nobody left-handed has tried the app.
 - A real Google sign-in round trip.
 - The sentence layer against a real Ollama model, and how good its sentences are.
 - The "Name the sign" quiz with real demo media (no sign has a `demo_path`; it is disabled until one does).
@@ -266,6 +266,35 @@ Verified with a live camera by the owner.
 `ml/train.py` loads clips, augments them (mirror, roll, scale, jitter, frame drop, face dropout; every clip is cut to a one-second window, some straddling two signs), trains, holds out a whole signer when there is more than one, and writes `report.json` (top-1 and top-5 on the middle second of each held-out clip, top-1 on every one-second window, pass-score curve, signs with no held-out clip) and `confusion.csv` under `ml/runs/`. It exports one file, `server/models/signs.onnx`, with labels, pass score and training info in its metadata, moved into place atomically; the server picks it up on the next connection, and sockets that are open keep the model they began with.
 The installed model (trained 11 Dec 2026) says of itself, in the metadata of `server/models/signs.onnx`: 39,912 training clips, 458 recorded in the app and 39,454 letters cut from Google's ASL fingerspelling data; 94.4% top-1 on 4,553 held-out clips; pass score 0.5. Of the held-out clips, 4,446 are letters by 9 signers who are in none of the training. P (71%) and Q (78%) are the weakest letters.
 Its limits: 16 of the 24 basic words are not learnt. The other 8 (BAD, FRIEND, GOOD, HELP, NAME, NO, PLEASE, YES) come from one signer, with 9 to 21 training clips each, and were tested on 2 to 5 clips each by that same signer. "No sign" has 12 training clips, and 1 of 3 held-out ones was right. So `signers` is 1 and the app keeps its caution (`services/model_info.py`).
+**People unlike the one signer** (29 Dec 2026). The 550 recorded clips of signs, changed by calculation, through what `/ws/practice` and `/ws/translate` run (a sample over the sockets themselves gave the same). All but 104 of them were trained on, so only the differences between rows count, and none of this is a real person, camera or tracker. The 104 (found by repeating `train.py`'s split) do worse than the table by 5 points at most, but for the camera 20° below (translator reads 80%). Practice is one second of a clip; "passes as another" is the same second scored for every other sign. In percent, practice as it was before the two changes below / with them:
+
+| Clips changed to be | Passes | Passes as another | Translator reads it | Translator reads another |
+|---|---|---|---|---|
+| as recorded | 99.8 / 99.8 | 0.2 / 0.2 | 97.8 | 0.9 |
+| mirrored, as by somebody left-handed | 99.8 / 99.8 | 0.0 / 0.0 | 97.3 | 0.7 |
+| 3 times as far away, jumping by a pixel | 99.6 / 99.6 | 0.2 / 0.2 | 97.6 | 0.9 |
+| 1.6 times as near, hands partly out of the picture | 90.2 / 90.4 | 6.5 / 0.4 | 85.1 | 1.5 |
+| 0.3 of the picture to the signing hand's side | 40.2 / 40.2 | 43.6 / 0.9 | 35.6 | 1.6 |
+| 0.35 of the picture lower | 63.8 / 63.5 | 29.3 / 1.1 | 59.3 | 1.1 |
+| body never seen | 52.2 / 52.2 | 35.5 / 35.5 | 52.7 | 37.3 |
+| tracked 5, 8, 10, 15, 30 times a second | 99.8 / 99.8 | 0.2 / 0.2 | 99.1, 99.1, 98.2, 96.4, 95.3 | 0.5 to 1.1 |
+| half as fast; twice as fast | 98.7; 99.3, both | 0.9; 0.5, both | 99.6; 82.0 | 2.4; 0.7 |
+| hand up 0.3 s late; 0.5 s | 97.8; 94.5, both | 1.6; 3.8 / 3.6 | - | - |
+| camera tilted by 5, 10 or 15°, or the head by 10 or 15° | 99.3 to 99.8, both | 0.0 to 0.4, both | 97.1 to 97.8 | 0.7 to 1.1 |
+| camera 10° below, looking up; 20° | 98.4; 87.5, both | 1.3; 6.5, both | 96.2; 85.5 | 2.2; 7.1 |
+| camera 15° to a side; 30° | about 95; 53, both | about 3; 25, both | 93; 49 | 5; 27 |
+| signing hand lost in 30% of frames, at random | 95.5 / 98.7 | 3.1 / 0.5 | 92.2 | 3.8 |
+| signing hand lost for 40% of the time at once | 88.4 / 88.4 | 5.8 / 5.5 | 87.3 | 2.7 |
+| face never seen | 99.6 / 99.6 | 0.2 / 0.2 | 97.8 | 0.9 |
+| shoulders or hands 15% wider or narrower | 99.8 / 99.8 | 0.2 / 0.2 | 97.5 to 97.8 | 0.5 to 0.9 |
+
+- How it was calculated: a hand counts as lost with over half of its points out of the picture. Cameras from below and the side turn the points in depth, with the body's depth taken as a fifth of what MediaPipe says; other guesses at it give 72% (a tenth) or 16% (two fifths) for the 20°. So the model stands angles badly, and how badly is not known.
+- Which signs: I is read as J as soon as the hand comes late or goes missing for a moment; from below, U as R, M as S, E and X; from the side C, D, L, T, U, YES and NO. Without a body no word is read right but one, and 72% of the letters are.
+- Changed for it in `score_clip`: an attempt without a hand in any frame is no sign. The model called 3 in 4 of them BAD, so whoever practised BAD passed with no hand in view (which is why a few passes went). And a hand lost for up to a third of the attempt is held where it was (`hold_lost_hands`; 0.03 to 0.09 ms of the 2 to 3 ms that a score takes).
+- Tried and dropped, for practice: leaving out the time before the hand is seen (0.5 s late: 96.0% pass, but it loses one clip as recorded), levelling the shoulders (helps from 25° on, makes the side worse), the mean with a second, mirrored pass of the model (a point at most, for twice the CPU). For the translator, holding a lost hand read 168 instead of 172 of 270 letters with 0.2 s between them, so it is left alone there. A body that is missing for part of the time could be put back too (translator: another sign 11.8 instead of 17.1% with it missing for the first half), but that is so in one recorded clip out of 565; think of it with pull request 27, where the body may come later than the hands.
+- For the next tuning of the translator: `MIN_WINDOW_FRAMES` also says how many of the newest frames must have a hand. Five are a second at 5 frames a second and a sixth of one at 30, so the words, whose hands go down soonest, are read in 97% and 84%. Half a second at any rate gave 100% at 30, with no more read as another sign; rows of signs were not tried with it.
+- Worth recording: somebody left-handed, takes from 10 to 30° beside, above and below the camera, and "No sign" takes with no hand in view. Worth training: turns in depth beside the roll of `augment`, windows with the hand or the body missing for a while or altogether (an empty one is no sign), and I with a hand that comes late. The palm-frame branch goes at the angles in another way.
+
 Still needed: about 25 clips each of the 16 other words, more "No sign" clips, and a second signer for all the words, so that their accuracy is measured on someone the model has not seen: first for the 8 words and "No sign", which the model knows from one person ([how to ask somebody](deploy/training-vm/README.md#5-ask-somebody-to-record)).
 
 ### T3. Practice scoring and progress (server): done
@@ -302,6 +331,7 @@ Questions that came up since, each left as it is until answered:
 - Are there to be two training pages, `/record` and `/train`?
 - Should the server refuse a short `TRAINING_ACCESS_CODE` instead of warning (T8)?
 - Should a take wait until a hand is seen, instead of being set aside?
+- Does somebody left-handed mirror every sign in SgSL, J and Z included, and should demonstrations then be shown mirrored too? The app says only that the model reads both.
 - After how long a pause does a sentence end (T5)?
 
 ### T8. Training page on a VM: built, not yet deployed
