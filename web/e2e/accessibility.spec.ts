@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import axe from "axe-core";
 
-import { comeBack, expect, forgive, saveClip, show, signIn, test } from "./test";
+import { comeBack, expect, forgive, handComesLate, saveClip, show, signIn, test } from "./test";
 
 /** Every page, and what shows that it has finished loading. */
 const PAGES: [path: string, ready: (page: Page) => Promise<unknown>][] = [
@@ -113,6 +113,12 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.getByText("A hand was seen in")).toBeVisible();
       await page.getByRole("button", { name: "Delete all clips of B" }).click();
       await expectAccessible(page, "a clip replayed, and others about to be deleted");
+
+      await page.goto("/record");
+      await handComesLate(page);
+      await page.getByRole("button", { name: "Record", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Keep it anyway" })).toBeVisible();
+      await expectAccessible(page, "a take that was not saved");
 
       await page.goto("/account");
       await page.getByRole("button", { name: "Delete my account…" }).click();

@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import type { Seed } from "./server";
-import { expect, forgive, realPractice, result, show, test } from "./test";
+import { expect, forgive, handComesLate, realPractice, result, show, test } from "./test";
 
 declare global {
   interface Window {
@@ -243,6 +243,11 @@ for (const [where, viewport, fontSize] of [
     await page.getByRole("button", { name: "Record" }).click();
     await expect(result(page)).toBeVisible();
     await check("the outcome of an attempt");
+    await page.goto("/record");
+    await handComesLate(page);
+    await page.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Keep it anyway" })).toBeVisible();
+    await check("a take that was not saved");
 
     await context.clearCookies();
     for (const path of ["/", "/progress"]) {

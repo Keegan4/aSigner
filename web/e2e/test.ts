@@ -64,6 +64,18 @@ export function show(page: Page, sign: "A" | "B" | "C" | null) {
   }, sign);
 }
 
+/** No hand from now on, until so many ms into the next recording. Timed in the page, where the recording is timed too. */
+export const handComesLate = (page: Page, after = 600) =>
+  page.evaluate((after) => {
+    window.e2eSign = null;
+    const watch = new MutationObserver(() => {
+      if (!document.body.innerText.includes("Recording: keep signing.")) return;
+      watch.disconnect();
+      setTimeout(() => (window.e2eSign = "A"), after);
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }, after);
+
 /** The banner under the camera with the outcome of an attempt. */
 export const result = (page: Page) =>
   page.getByRole("status").filter({ has: page.getByRole("meter", { name: /^Match for/ }) });

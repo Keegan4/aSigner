@@ -9,6 +9,7 @@ import {
   changeAfter,
   COUNTDOWN_SECONDS,
   flaw,
+  gap,
   neediest,
   type NewTake,
   pack,
@@ -45,6 +46,10 @@ export type TakeStore = {
   recount: () => Promise<void>;
 };
 
+type MessageTone = "danger" | "warning" | "success";
+/** A take that was not saved because so little of a hand was seen, which may still be all there is of the sign. */
+export type SetAside = { take: NewTake; why: string };
+
 const IDLE: TakePhase = { name: "idle" };
 
 const LEFT = "That take was cut short when you left the page. Record it again.";
@@ -71,14 +76,16 @@ export function useTakes({
   const [tagged, setTagged] = useState<{ label: string; phase: TakePhase }>({ label, phase: IDLE });
   const phase = tagged.label === label ? tagged.phase : IDLE;
   const [running, setRunning] = useState(false);
-  const [message, setMessage] = useState<{ tone: "danger" | "success"; text: string } | null>(null);
+  const [message, setMessage] = useState<{ tone: MessageTone; text: string } | null>(null);
   // All of them, since several may have gone wrong before anyone gets back to the keyboard.
   const [saved, setSaved] = useState<SavedTake[]>([]);
   const [undoing, setUndoing] = useState(false);
   /** Good takes that could not be saved, or whose answer was lost. They wait here for a decision. */
   const [unsaved, setUnsaved] = useState<NewTake[]>([]);
+  /** Since Record was last pressed. They are gone when it is pressed again. */
+  const [aside, setAside] = useState<SetAside[]>([]);
   const [settling, setSettling] = useState<"saving" | "discarding" | null>(null);
-  /** Counts the times that everything waiting was saved or discarded, or every take deleted: the button is gone then. */
+  /** Counts the times that everything waiting or set aside was dealt with, or every take deleted: the button is gone then. */
   const [settled, setSettled] = useState(0);
 
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -108,7 +115,7 @@ export function useTakes({
 
   const begin = useCallback(() => {
     const mine = (turn.current += 1);
-    const stop = (text: string | null, tone: "danger" | "success" = "danger") => {
+    const stop = (text: string | null, tone: MessageTone = "danger") => {
       clearTimeout(timer.current);
       buffer.current = null;
       setRun(false);
@@ -118,12 +125,16 @@ export function useTakes({
 
     /** Saves the take, then says what a run does next. */
     const finish = async (frames: Float32Array[], seconds: number) => {
-      const wrong = flaw(label, frames, tracking.rate());
+      const missing = gap(label, frames);
+      const about = missing && `${missing.what} ${missing.advice}`;
+      const wrong = flaw(label, frames, tracking.rate()) ?? (missing?.worthSaving === false ? about : null);
       const short = frames.length < MIN_FRAMES;
       const takes = (latest.current.signs.find((s) => s.label === label)?.takes ?? 0) + 1;
+      const take = { take: randomId(), label, fps: frames.length / seconds, frames: pack(frames) };
+      const doubtful = wrong !== null && about !== null && !short;
+      if (doubtful) setAside((all) => [...all, { take, why: about }]);
       if (!wrong) {
         setPhase({ name: "saving" });
-        const take = { take: randomId(), label, fps: frames.length / seconds, frames: pack(frames) };
         try {
           await keep(take);
         } catch (error) {
@@ -134,7 +145,10 @@ export function useTakes({
         }
       }
       if (turn.current !== mine) return; // left for another sign while saving, and perhaps come back since
-      if (!runningRef.current || (short && tooSlow(tracking.rate()))) return stop(wrong);
+      if (!runningRef.current || (short && tooSlow(tracking.rate()))) {
+        if (doubtful) return stop(null); // said where it can be kept
+        return wrong || !about ? stop(wrong) : stop(`The take was saved. ${about}`, "warning");
+      }
 
       misses.current = wrong ? misses.current + 1 : 0;
       const step = handsFreeStep({
@@ -148,8 +162,8 @@ export function useTakes({
       if (step === "retry" || takes < TARGET_PER_SIGN) {
         setPhase(
           step === "retry"
-            ? { name: "pause", saved: false, label: "Not saved", detail: short ? "Too few frames were tracked." : "Keep your hand in view." }
-            : { name: "pause", saved: true, label: `Saved ${takes} of ${TARGET_PER_SIGN}`, detail: changeAfter(takes) },
+            ? { name: "pause", saved: false, label: "Not saved", detail: short ? "Too few frames were tracked." : (missing?.advice ?? "Keep your hand in view.") }
+            : { name: "pause", saved: true, label: `Saved ${takes} of ${TARGET_PER_SIGN}`, detail: missing?.advice ?? changeAfter(takes) },
         );
         timer.current = setTimeout(start, TAKE_PAUSE_MS);
         return;
@@ -227,6 +241,7 @@ export function useTakes({
 
   function record() {
     misses.current = 0;
+    setAside([]);
     setRun(handsFree);
     begin();
   }
@@ -282,6 +297,32 @@ export function useTakes({
     }
   }
 
+  /** Saves the takes that were set aside. What the server does not confirm waits like any other take. */
+  async function keepAside() {
+    setSettling("saving");
+    setMessage(null);
+    for (const [i, { take }] of aside.entries()) {
+      try {
+        await keep(take);
+      } catch (error) {
+        const left = aside.slice(i);
+        const refused = error instanceof RequestError && error.status === TOO_MANY_TAKES;
+        setAside(refused ? left : []);
+        if (!refused) {
+          setUnsaved((all) => [...all, ...left.map(({ take }) => take)]);
+          setSettled((n) => n + 1);
+        }
+        setMessage({ tone: "danger", text: `The take was not saved. ${problem(error)}` });
+        setSettling(null);
+        return;
+      }
+    }
+    setAside([]);
+    setMessage({ tone: "success", text: aside.length === 1 ? "The take was saved." : `${aside.length} takes were saved.` });
+    setSettled((n) => n + 1);
+    setSettling(null);
+  }
+
   return {
     phase,
     /** A hands-free run is under way, also while it waits for the next take. */
@@ -292,6 +333,8 @@ export function useTakes({
     stop,
     undo,
     unsaved: unsaved.length,
+    aside,
+    keepAside,
     settling,
     settled,
     saveAgain: () => settle("saving", keep, "The take was not saved."),

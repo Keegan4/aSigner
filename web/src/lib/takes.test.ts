@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { FRAME_SIZE, POSE } from "@/lib/tracking/features";
-import { byNeed, flaw, IDLE_LABEL, neediest, overall, pack, someoneThere, type TakeSign, TARGET_PER_SIGN } from "./takes";
+import { byNeed, flaw, gap, IDLE_LABEL, neediest, overall, pack, someoneThere, type TakeSign, TARGET_PER_SIGN } from "./takes";
 
 const sign = (label: string, takes: number, learnt: boolean | null = true, everyone?: number): TakeSign => ({
   label,
@@ -55,6 +55,23 @@ describe("a take", () => {
     expect(flaw("A", frames(30, 7), 30)).toMatch(/hardly/);
     expect(flaw("A", frames(30, 8), 30)).toBeNull();
     expect(flaw("A", frames(4, 4), 30)).toMatch(/^Too few/);
+  });
+
+  /** One frame for each character: x has a hand. */
+  const seen = (pattern: string) => Array.from(pattern, (c) => frames(1, c === "x" ? 1 : 0)[0]);
+
+  it("says when no hand was seen, and is worth saving with one in half of it", () => {
+    expect(gap("HELP", seen("......xxxxxx"))).toMatchObject({ worthSaving: true, what: "No hand was seen at the start." });
+    expect(gap("HELP", seen(".......xxxxx"))).toMatchObject({ worthSaving: false, what: "No hand was seen at the start." });
+    expect(gap("HELP", seen(".xxxx......."))).toMatchObject({ worthSaving: false, what: "No hand was seen at the end." });
+    expect(gap("HELP", seen("xxxx....xxxx"))).toMatchObject({ worthSaving: true, what: "No hand was seen for part of it." });
+    expect(gap("HELP", seen("..x...x...x."))).toMatchObject({ worthSaving: false, what: "No hand was seen for part of it." });
+  });
+
+  it("is fine without a hand for a moment, and says nothing of no sign or of nobody", () => {
+    expect(gap("HELP", seen("...xxxxxxxxx"))).toBeNull();
+    expect(gap("HELP", seen("............"))).toBeNull(); // see flaw
+    expect(gap(IDLE_LABEL, seen("......xxxxxx"))).toBeNull();
   });
 
   it("of no sign may be of resting hands", () => {

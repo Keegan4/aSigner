@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, forgive, leave, show, signIn, test } from "./test";
+import { expect, forgive, handComesLate, leave, show, signIn, test } from "./test";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
 const target = (page: Page) => page.getByRole("region", { name: "Sign to record" });
@@ -70,6 +70,73 @@ test("a take without a hand is not saved, except of no sign", async ({ page }) =
   await button(page, "Record").click();
   await expect(target(page)).toContainText("1 of 25 from you");
   expect(sent).toBe(1);
+});
+
+const setAside = (page: Page) => page.getByRole("status").filter({ hasText: /takes? (was|were) not saved/ });
+
+for (const path of ["/record", "/train"])
+  test(`${path}: a take with no hand for most of it is not saved, unless it is kept anyway`, async ({ page }) => {
+    let sent = 0;
+    page.on("request", (r) => void (/\/api\/(clips|training\/samples)\?/.test(r.url()) && sent++));
+    await page.goto(path);
+    await expect(button(page, "Record")).toBeEnabled();
+    await handComesLate(page);
+    await button(page, "Record").press("Enter");
+    await expect(setAside(page)).toContainText(
+      "That take was not saved" + "No hand was seen at the start. Have your hand in view before the countdown ends.",
+    );
+    await expect(button(page, "Record")).toBeFocused();
+    await expect(target(page)).toContainText("0 of 25");
+    expect(sent).toBe(0);
+    await button(page, "Keep it anyway").press("Enter");
+    await expect(target(page)).toContainText("1 of 25");
+    await expect(status(page, "The take was saved.")).toBeVisible();
+    await expect(setAside(page)).toHaveCount(0);
+    await expect(status(page, "Press Record.")).toBeFocused(); // the button is gone
+    expect(sent).toBe(1);
+
+    // With a hand in most of it, it is saved at once, and what was off is said.
+    await handComesLate(page, 370);
+    await button(page, "Record").click();
+    await expect(status(page, "The take was saved. No hand was seen at the start.")).toBeVisible();
+    await expect(target(page)).toContainText("2 of 25");
+    await button(page, "Record").click();
+    await expect(target(page)).toContainText("3 of 25");
+    await expect(status(page, "No hand was seen")).toHaveCount(0);
+  });
+
+test("a run goes on after a take with no hand for most of it, and offers it at the end", async ({ page, consoleErrors }) => {
+  await page.goto("/record");
+  await keepGoing(page).press("Space");
+  await handComesLate(page);
+  await button(page, "Record").click();
+  await expect(status(page, "Not saved. Have your hand in view before the countdown ends.")).toBeVisible();
+  await expect(setAside(page)).toHaveCount(0); // nothing moves under somebody who is signing
+  await expect(target(page)).toContainText("1 of 25 for this sign");
+  await page.keyboard.press("Escape");
+  await expect(setAside(page)).toContainText("That take was not saved");
+
+  await page.route("**/api/clips?*", async (route) => {
+    await route.fetch(); // it is stored, but the answer is lost
+    await route.abort();
+  }, { times: 1 });
+  await button(page, "Keep it anyway").press("Enter");
+  await expect(waiting(page)).toBeVisible();
+  await expect(setAside(page)).toHaveCount(0);
+  await button(page, "Save again").click();
+  await expect(target(page)).toContainText("2 of 25 for this sign");
+  expect(await (await page.request.get("/api/clips/counts")).json()).toEqual({ D: 2 });
+
+  // One that is not wanted goes with the next Record.
+  await keepGoing(page).press("Space");
+  await handComesLate(page);
+  await button(page, "Record").click();
+  await expect(setAside(page)).toBeVisible();
+  await button(page, "Record").click();
+  await expect(setAside(page)).toHaveCount(0);
+  await expect(target(page)).toContainText("3 of 25 for this sign");
+  await expect(setAside(page)).toHaveCount(0);
+  forgive(consoleErrors, /ERR_FAILED/);
 });
 
 test("a run on a device too slow for a take stops at once, and says what may help", async ({ page }) => {

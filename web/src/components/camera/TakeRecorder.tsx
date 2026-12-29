@@ -200,12 +200,29 @@ export function TakeRecorder({
             {!cameraRuns && "The first time, about 20 MB is downloaded to track your hands, body and face."}
           </p>
         </div>
+        <Announced>
+          {waiting && takes.aside.length > 0 && (
+            <Callout
+              tone="warning"
+              title={takes.aside.length === 1 ? "That take was not saved" : `${takes.aside.length} takes were not saved`}
+              actions={
+                <Button size="sm" onClick={takes.keepAside} {...busy("saving")}>
+                  {takes.aside.length === 1 ? "Keep it anyway" : "Keep them anyway"}
+                </Button>
+              }
+            >
+              {takes.aside.length === 1 ? takes.aside[0].why : "No hand was seen for more than half of each."}
+            </Callout>
+          )}
+        </Announced>
         {message?.tone === "danger" && (
           <Callout tone="danger" role="alert">
             {message.text}
           </Callout>
         )}
-        <Announced>{message?.tone === "success" && <Callout tone="success">{message.text}</Callout>}</Announced>
+        <Announced>
+          {message && message.tone !== "danger" && <Callout tone={message.tone}>{message.text}</Callout>}
+        </Announced>
 
         <Announced>
           {takes.unsaved > 0 && (

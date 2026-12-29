@@ -20,6 +20,10 @@ export const SIGN_PAUSE_MS = 4000;
 // A sign's take is kept when a hand was tracked in at least this share of its
 // frames. Low, because tracking drops out while a hand moves fast.
 const MIN_HAND_SHARE = 0.25;
+// Below this share it is only kept when asked to be: there is less of the sign in it than of nothing.
+const MOSTLY_SEEN = 0.5;
+/** Below this it is said. Must match WELL_SEEN in server/app/services/clips.py. */
+const WELL_SEEN = 0.75;
 
 /** Must match IDLE_LABEL in server/app/recognition/features.py. */
 export const IDLE_LABEL = "_idle";
@@ -88,6 +92,25 @@ export function flaw(label: string, frames: Float32Array[], rate: number | null)
   if (withHand === 0) return "No hand was in view, so that take was not saved.";
   if (withHand < frames.length * MIN_HAND_SHARE) return "A hand was hardly in view, so that take was not saved.";
   return null;
+}
+
+/** What to say about a take in which no hand was seen for a while, and whether it is worth saving all the same. */
+export type Gap = { worthSaving: boolean; what: string; advice: string };
+
+/** Null when a hand was seen for nearly all of the take, or never. It says when, and never why. */
+export function gap(label: string, frames: Float32Array[]): Gap | null {
+  if (label === IDLE_LABEL) return null;
+  const seen = frames.map(hasHand);
+  const count = seen.filter(Boolean).length;
+  if (count === 0 || count >= frames.length * WELL_SEEN) return null;
+  const half = (frames.length - count) / 2;
+  const [what, advice] =
+    seen.indexOf(true) > half
+      ? ["No hand was seen at the start.", "Have your hand in view before the countdown ends."]
+      : frames.length - 1 - seen.lastIndexOf(true) > half
+        ? ["No hand was seen at the end.", "Keep your hand in view until the recording ends."]
+        : ["No hand was seen for part of it.", "Keep your hand where the camera can see it."];
+  return { worthSaving: count >= frames.length * MOSTLY_SEEN, what, advice };
 }
 
 /** Whether anybody was in front of the camera, which is all a "No sign" take can be asked for. */

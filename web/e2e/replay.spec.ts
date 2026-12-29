@@ -3,7 +3,7 @@ import path from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { drawnOn, expect, result, show, test } from "./test";
+import { drawnOn, expect, handComesLate, result, show, test } from "./test";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const see = (page: Page) => button(page, "See your attempt");
@@ -13,18 +13,6 @@ const drawing = (page: Page) => replay(page).getByRole("img", { name: "The recor
 /** The button under the drawing: a demonstration may have one of the same name. */
 const playback = (page: Page, name: string) =>
   drawing(page).locator("xpath=..").getByRole("button", { name, exact: true });
-
-/** No hand from now on, until 0.6 s into the next recording. Timed in the page, where the recording is timed too. */
-const handComesLate = (page: Page) =>
-  page.evaluate(() => {
-    window.e2eSign = null;
-    const watch = new MutationObserver(() => {
-      if (!document.body.innerText.includes("Recording: keep signing.")) return;
-      watch.disconnect();
-      setTimeout(() => (window.e2eSign = "A"), 600);
-    });
-    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
-  });
 
 /** Demo mode scores by the share of frames with a hand, so this is a miss with some. */
 async function miss(page: Page) {
