@@ -84,6 +84,8 @@ def _load(path: str, version: tuple[int, ...]) -> OnnxRecogniser | None:
 # lru_cache lets everybody who asks before the first is done load the file too: after a start or with
 # a new file that was up to 40 copies at once, and 300 MB that the process then kept.
 _loading = threading.Lock()
+# Where there has been a file. One that was never there is said when the server starts (Settings).
+_seen: set[str] = set()
 
 
 def load_recogniser(model_path: str) -> OnnxRecogniser | None:
@@ -97,9 +99,14 @@ def load_recogniser(model_path: str) -> OnnxRecogniser | None:
     """
     path = Path(model_path)
     if not path.is_file():
+        with _loading:
+            if model_path in _seen:
+                _seen.remove(model_path)
+                logger.warning("There is no sign model at %s any more, so nothing is scored or translated.", path)
         return None
     stat = path.stat()
     # The change time as well: it moves when only the permissions are put right,
     # and when a file is replaced by one with the same modification time.
     with _loading:
+        _seen.add(model_path)
         return _load(str(path), (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size))
