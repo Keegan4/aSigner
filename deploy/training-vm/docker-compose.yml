@@ -35,7 +35,8 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://asigner:${POSTGRES_PASSWORD}@postgres:5432/asigner
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
-      FRONTEND_URL: https://${SITE_ADDRESS:?Set SITE_ADDRESS in .env}
+      # The address people open. Through a tunnel that is another one than the VM's.
+      FRONTEND_URL: ${PUBLIC_URL:-https://${SITE_ADDRESS:?Set SITE_ADDRESS in .env}}
       TRAINING_ACCESS_CODE: ${TRAINING_ACCESS_CODE:?Set TRAINING_ACCESS_CODE in .env}
     volumes:
       # Only to know which signs the model has learnt, so that /train asks for the others first.

@@ -51,6 +51,7 @@ Never verified:
 | `server/app/core/` | Settings (`config.py`) and database session (`db.py`) |
 | `server/app/models.py` | All tables |
 | `server/app/recognition/` | Frame decode and normalise (`features.py`), the model interface (`recogniser.py`), the ONNX loader (`onnx_recogniser.py`). Imports nothing but numpy and onnxruntime, because `ml/` imports it too |
+| `server/app/takes.py` | Command for the owner: who has sent how much on `/train`, and links that ask for what is missing |
 | `server/app/services/` | Logic with no HTTP in it: scoring and review schedule (`practice.py`), segmentation for the translator (`segmentation.py`), the Ollama sentence layer (`sentence.py`), clip storage (`clips.py`), saving translations (`translations.py`), the threads the model runs on (`inference.py`) |
 | `server/app/routes/` | REST endpoints, one module per resource, including Google OAuth (`auth.py`) and the signed-in user dependency (`deps.py`) |
 | `server/app/ws/` | WebSocket endpoints, one module per socket (message formats in their docstrings); `session.py` has `socket_user`, the signed-in user of a socket and the limit on how many each may open; `inbox.py` notes when live frames arrived; `writer.py` writes finished sentences behind the signing |
@@ -132,6 +133,7 @@ So that the home page, a lesson and a sign's practice page can be read before th
 ### Camera and tracking
 
 - Signed out, a sign's practice page, the quiz's "Make the sign" and `/translate` ask to sign in and leave the camera alone. `/check` and the demo mode of practice work signed out.
+- A camera that a phone ended (locked, in a call, in another app) is started again (`useCameraEnd.ts`). Chromium goes on counting `currentTime` on the last picture, so the tracker would go on reading it, and a take would hold a hand that stands still.
 - Until its first frame the camera view says that the video stays in the browser and that the server gets only the points (`Camera.tsx`). See "MediaPipe reports to Google" below before widening that claim. Record waits for that frame (`useCameraRuns`).
 - Practice scrolls the camera, an attempt's outcome and the score at the end into view (`bringIntoView`), because they do not all fit on a phone or a laptop. A page come back to stays at its top. In a very low window the buttons are beside the camera (`short:` in `globals.css`).
 - An attempt or take needs 5 tracked frames in its second (`MIN_FRAMES`), so a device below 4 a second never gets one and below 5 only sometimes. The page then names the measured rate and what may help (`lib/frameRate.ts`). The live translator says the same once it has been below 5 for 5 seconds.
@@ -145,6 +147,9 @@ So that the home page, a lesson and a sign's practice page can be read before th
 ### Takes and recorded clips
 
 - A take is not saved when no hand was seen in more than half of its frames, but set aside: "Keep it anyway" is offered once nothing is being recorded, and it goes with the next Record. From a quarter on it is saved and said (`gap` in `lib/takes.ts`). It says when no hand was seen, never why. "No sign" is left out.
+- A "Keep going" run keeps the phone's screen on (`useScreenOn.ts`), because nobody touches it meanwhile. Practice does not.
+- `/train` tells a first visitor what it is, how long it takes and what is saved before it asks for the code, and only then for the camera. What it says is saved is `PRIVACY` in `Trainer.tsx`: change it with what is stored.
+- `/train?signs=…&takes=…` shows only those signs and says when they are done (`askedFor` in `lib/training.ts`). The link never has the code in it. "Delete all my takes" goes by the browser's random token, so a cleared browser, another phone or another address of the site cannot delete them, and counts as another person.
 - `/record/clips` lists clips newest first by the file's time, because a clip does not say when it was made: copy the folder with times kept. A page of the list opens only its own files and reads only their lengths.
 - Clips the recorder would not save now are marked there and can be shown alone (`GET /api/clips/unseen`; `MOSTLY_SEEN` is on both sides). It unpacks the newest `MAX_CLIPS_PER_SIGN` clips of a sign, so do not ask for it for all signs at once.
 - Why only that (29 Dec 2026, the 565 clips in the repository, looked at by eye): in 80 of the 550 clips of signs no hand was seen for over a quarter of the time, in 25 for more than half; 64 of the 80 lack it at the start, because the hand was not up when the countdown ended. Other checks were wrong about as often as right, or more: distance to the signer's other takes of the sign, nearest takes of another sign, sudden jumps, little movement.
@@ -175,7 +180,7 @@ So that the home page, a lesson and a sign's practice page can be read before th
 - "Correct", there and in the history, keeps what the user says was meant in `translations.corrected`, beside the sentence and the glosses, which never change. It is free text of the user's own: it must not reach the sentence model, the log or training. Show, speak and copy `shownText`.
 - While either is open no frames are sent: the hands in view then hold a phone or type. A sentence begun before goes on after.
 - `/translate` shows the last 50 sentences (`MOST_SHOWN`). With 1,000 on the page every prediction took over three times as long to draw, time that the tracking needs.
-- "Speak sentences aloud" says when the browser has no voice, after 3 s, because some list theirs late. "Speak" in the history does not.
+- "Speak sentences aloud" says when the browser has no voice, after 3 s, because some list theirs late. "Speak" in the history says it once it was pressed.
 
 ### Pages
 
@@ -263,7 +268,7 @@ See Docker under "Current state".
 - Open `/check` in a normal browser and confirm tracking, frame rate and hand labelling.
 - Email `sgsl_linguistics@sadeaf.org.sg` to ask permission to use Sign Bank material for a portfolio project.
 - Choose the ~50-sign vocabulary and get descriptions reviewed by an SgSL signer.
-- Record training clips on `/record`: about 25 per sign plus "No sign" takes, and get a second person to record a set.
+- Record training clips on `/record`: about 25 per sign plus "No sign" takes, and get a second person to record a set ([how](deploy/training-vm/README.md#5-ask-somebody-to-record)). First the 8 words and "No sign", which the model knows from one person.
 - Record reference (demo) clips for each sign.
 - Say how doubled letters are fingerspelled in SgSL (the translator only repeats a letter after a pause).
 - Decide whether a failed attempt resets a sign's mastery to 0 or steps it down one level.
@@ -281,6 +286,7 @@ Questions that came up since, each left as it is until answered:
 ### T8. Training page on a VM: built, not yet deployed
 `/train` (`web/src/components/train/Trainer.tsx`) and `/api/training` (`server/app/routes/training.py`, `server/app/services/training.py`). Takes go into Postgres (`training_samples`: raw frames as bytea, label, frame count, fps, anonymous contributor hash, time); signs added on the page go into `training_signs`. No Google sign-in: a shared `TRAINING_ACCESS_CODE`, required unless `FRONTEND_URL` is localhost. `ml/pull_samples.py` syncs the takes into clip files that `train.py` reads. `deploy/training-vm/` runs Postgres, server, web and Caddy (HTTPS, needed for the camera) on a Linux VM. Optional Cloudflare tunnel profiles (`tunnel` with the owner's free account and a fixed hostname, `quick-tunnel` with none) let people outside the network reach it without opening router ports.
 Guessing the code: a wrong one waits a second and is logged, once a minute with how many more there were. Nobody is counted by address or locked out, because a right code must always work and no address can be trusted to be one person (one room, a tunnel, a made-up header). So a script that does not wait for its answers can still try some hundred a second, and only a code of 16 or more random characters stops it; the server warns at its start about a shorter one.
+Training on takes of two people was tried on 29 Dec 2026 with a made-up second one (the first one's, moved and jittered): pull, test on that person, export and load all work. But `train.py` by itself holds out whoever has the fewest clips, also with one take from trying the page (it then reported 0% on 1 clip), and leaves out without a word what only that person recorded. The VM's README therefore names `--test-signer` each time.
 Tested: server endpoints (pytest, SQLite), the pull script against made-up rows, and the page's code, sign list, add and remove flows in a browser against a stubbed API. The Docker stack was run under Docker Engine in WSL (Ubuntu 22.04): migrations on Postgres 16, takes through Caddy over HTTPS, a pull, and the training container (`ml/Dockerfile`, `deploy/trainer/`) training on the CPU from that database. The tunnel route (Caddy's internal port 8080) was checked inside Docker; no tunnel was connected to Cloudflare. Not yet: a real take recorded through `/train`, a real VM, a live Cloudflare tunnel, or the training container on the GTX 1660 Super (the image has sm_75 kernels, but no NVIDIA GPU was available to run it).
 
 ## Running and testing

@@ -2,7 +2,7 @@
 
 Runs the training page (`/train`) on a separate machine so other people can record signs, and add signs of their own, into a Postgres database. You pull the labelled takes from that database to train on.
 
-What is stored, in the `training_samples` table: the landmark frames, the label, the frame count and rate, the time of the take, a random id for the take (so that sending it again does not store it twice), and an anonymous contributor id (a hash of a random token the browser makes up). There is no account, name, email or video. The contributor id lets `train.py` hold out a whole person when it measures accuracy, and lets people undo their own last take.
+What is stored, in the `training_samples` table: the landmark frames, the label, the frame count and rate, the time of the take, a random id for the take (so that sending it again does not store it twice), and an anonymous contributor id (a hash of a random token the browser makes up). There is no account, name, email or video. The contributor id lets `train.py` hold out a whole person when it measures accuracy, and lets people delete their own takes, the last one or all.
 
 Signs people add go in `training_signs` (name and an optional "how it is made" note). Lesson signs and "No sign" are always on the list.
 
@@ -46,7 +46,7 @@ docker compose ps      # postgres healthy; server, web, caddy up
 
 The first build takes several minutes. The server applies database migrations when it starts, and every container restarts by itself when the VM reboots.
 
-Open `https://<SITE_ADDRESS>/` from a machine on the same network (it goes to `/train`), type the access code and record.
+Open `https://<SITE_ADDRESS>/` from a machine on the same network (it goes to `/train`), type the access code and record a take. Then press **Delete all my takes** at the bottom of the page: a take left over from trying it out counts as a person of its own ([step 6](#6-train)).
 
 If the VM already runs a Postgres on port 5432, set `POSTGRES_PORT` in `.env` to another port.
 
@@ -72,12 +72,12 @@ Tunnels connect out from the VM, so no ports are opened on your router. They sen
 6. On the VM:
 
    ```bash
-   nano .env    # CLOUDFLARE_TUNNEL_TOKEN=<the token>
+   nano .env    # CLOUDFLARE_TUNNEL_TOKEN=<the token>, PUBLIC_URL=https://train.<your domain>
    docker compose --profile tunnel up -d
    docker compose logs tunnel | grep -i "registered tunnel connection"
    ```
 
-7. Open `https://train.<your domain>/`. Send that address and the access code to contributors.
+7. Open `https://train.<your domain>/`, then [ask somebody to record](#5-ask-somebody-to-record). Without `PUBLIC_URL`, iPhones from before iOS 16.4 cannot save a take.
 
 The tunnel keeps running across reboots. To stop it: `docker compose --profile tunnel stop tunnel`. Keep the token secret: it lets anyone run your tunnel. If it leaks, refresh it on the tunnel's page in Zero Trust.
 
@@ -90,7 +90,7 @@ docker compose --profile quick-tunnel up -d
 docker compose logs quick-tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com'
 ```
 
-Anyone with that link reaches the page, and only the access code stops them, so use a long random one. The link changes whenever the container restarts. Stop it with `docker compose --profile quick-tunnel stop quick-tunnel`.
+Anyone with that link reaches the page, and only the access code stops them, so use a long random one. The link changes whenever the container restarts, and with a new link the browser of somebody who has recorded before counts as a new person who cannot see or delete the earlier takes. So use A for anybody who may come back on another day. Stop it with `docker compose --profile quick-tunnel stop quick-tunnel`.
 
 ### C. The VM's address on your network
 
@@ -118,7 +118,25 @@ After every restart, double-click **`start-on-windows.cmd`** in this folder (or 
 
 The site only runs while the PC is on and awake, and the quick-tunnel link changes after each restart.
 
-## 5. Pull the data for training
+## 5. Ask somebody to record
+
+```bash
+docker compose exec server python -m app.takes
+```
+
+This prints how many takes of which sign each contributor has sent, by their random id, and two links that ask for what is missing: signs that the model knows from one person only, and signs it does not know. A link opens the training page with those signs alone, says how long it takes and says when everything is done.
+
+1. Copy the first link, and take signs out if it is too much: `…/train?signs=GOOD,BAD,NO-SIGN&takes=10`. `NO-SIGN` is "No sign"; a sign that is not in a lesson has to be added on the page first. Ten takes of nine signs are about ten minutes. Without `takes` it is 25 of each. With a quick tunnel, put its address in place of the one printed.
+2. Open the link on a phone yourself, record one take and press **Delete all my takes**.
+3. Send the link. Send the access code in another message: it is never part of the link.
+4. Say that they should open the link in Safari or Chrome if the chat app shows the page inside itself, and use the same phone and browser if they go on later. Browsers may forget a page that was not opened for a week (Safari does), and private windows forget it at once: the same person then counts as a new one.
+5. Run the command again to see how it is going. Nobody's name, phone or time is in it.
+
+A sign that the model does not know needs takes from two people, you being one, for example on `/record`: one to learn from and one to test on.
+
+## 6. Train
+
+### Pull the data for training
 
 On your own machine, with the ML environment from the main README:
 
@@ -131,10 +149,23 @@ Leave that running (it forwards your port 5433 to Postgres on the VM), then in a
 ```bash
 cd ml
 .venv/Scripts/python pull_samples.py --db postgresql://asigner:<POSTGRES_PASSWORD>@127.0.0.1:5433/asigner
-.venv/Scripts/python train.py --clips ../server/data/clips data/collected
 ```
 
-`pull_samples.py` writes one clip file per take under `ml/data/collected/<label>/`, in the format `/record` uses. Running it again only fetches new takes, and removes local files for takes deleted since. Leave out `../server/data/clips` to train on collected takes only. Use `127.0.0.1` rather than `localhost`: on Windows, `localhost` may try IPv6 first, which the SSH tunnel does not answer.
+`pull_samples.py` writes one clip file per take under `ml/data/collected/<label>/`, in the format `/record` uses. Running it again only fetches new takes, and removes local files for takes deleted since. Use `127.0.0.1` rather than `localhost`: on Windows, `localhost` may try IPv6 first, which the SSH tunnel does not answer.
+
+Then train twice, each time into a file of its own. **Without `--out`, `train.py` replaces the installed model**, and one trained on these clips alone reads letters much worse ([main README](../../README.md#training-the-sign-model)).
+
+```bash
+# How well does it read somebody it has never seen? The id is the one app.takes prints.
+.venv/Scripts/python train.py --clips ../server/data/clips data/collected --test-signer t0123456789abcdef --out ../server/models/tested.onnx
+# The model to use learns from everybody. "nobody" holds out no one, so it has no accuracy of its own.
+.venv/Scripts/python train.py --clips ../server/data/clips data/collected --test-signer nobody --out ../server/models/new.onnx
+```
+
+- Always name the person to test on. Left to itself, `train.py` holds out whoever has the fewest clips, which may be a single take from trying the page: the accuracy then rests on that one take.
+- What only the person held out has recorded is left out of the model, without a word.
+- To keep the letters of the installed model, add the clips and options it was trained with to both commands ([letters from many signers](../../README.md#letters-from-many-signers-optional)).
+- Takes that somebody deletes are gone from `data/collected` after the next pull. A model trained before keeps what it learnt from them, so train again if you were asked to remove somebody.
 
 To pull and train in one step on an NVIDIA GPU, use the training container in [../trainer](../trainer/README.md).
 
@@ -158,5 +189,6 @@ SELECT id, label, frame_count, fps, contributor, frames FROM training_samples;
 - Remove a sign someone added by mistake: on the page, while it has no takes, or with `DELETE FROM training_signs WHERE label = 'TYPO'` (and its takes, if any, from `training_samples`).
 - Somebody guessing the access code shows in `docker compose logs server` as "Wrong access code for /train", once a minute with their number. A long random code is not found that way; the server says when it starts if yours is short.
 - Change the access code: edit `.env`, then `docker compose up -d`.
+- Delete everything of one contributor who asks you to and no longer has the phone: only they can tell you which id is theirs, by how much they recorded. `DELETE FROM training_samples WHERE contributor = '<id>'`.
 
 Anyone with the access code can add takes and signs. There is no per-person limit, so share the code only with people you trust to record.
