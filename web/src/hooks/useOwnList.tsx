@@ -2,8 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 
-import { Callout } from "@/components/ui/Callout";
-import { InSight, SomebodyElse } from "@/components/ui/States";
+import { Failed, InSight, SomebodyElse } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
 import { actingAs, isOtherUser, request } from "@/lib/request";
 
@@ -47,12 +46,7 @@ export function useOwnList<T extends { user: number }>(load: (shown?: T) => Prom
     refused && refused.user === user ? (
       <SomebodyElse />
     ) : (
-      failed?.user === user &&
-      failed && (
-        <Callout tone="danger" role="alert">
-          {failed.text}
-        </Callout>
-      )
+      failed?.user === user && failed && <Failed text={failed.text} />
     );
   return { state, setData, retry, trouble: trouble && <InSight>{trouble}</InSight>, say, clear, remove };
 }

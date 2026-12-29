@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
-import { Callout } from "@/components/ui/Callout";
-import { SomebodyElse } from "@/components/ui/States";
+import { Failed, type Failure } from "@/components/ui/States";
 import { getJson, type Me } from "@/lib/api";
 import { actingAs, isOtherUser, problem } from "@/lib/request";
 
@@ -15,17 +14,13 @@ import { actingAs, isOtherUser, problem } from "@/lib/request";
 export function DownloadData({ userId }: { userId: number }) {
   const form = useRef<HTMLFormElement>(null);
   const [asking, setAsking] = useState(false);
-  const [replaced, setReplaced] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
-
+  const [failed, setFailed] = useState<Failure | null>(null);
   const visit = useRef(0);
-
   // Leaving the page only hides it, and by the time it is come back to this may be over. It is loaded
   // afresh then, so what was asked before is not answered on it either.
   useEffect(
     () => () => {
       visit.current++;
-      setReplaced(false);
       setFailed(null);
     },
     [],
@@ -34,19 +29,15 @@ export function DownloadData({ userId }: { userId: number }) {
   async function download() {
     const here = form.current; // null once the page is left, which is no reason not to save the file
     const mine = visit.current;
-    const say = (tell: () => void) => mine === visit.current && tell();
+    const say = (failure: Failure) => mine === visit.current && setFailed(failure);
     setAsking(true);
-    setReplaced(false);
     setFailed(null);
     try {
       // Asked first, because the browser would leave the page for the text of a refusal.
       if (await getJson<Me>("/api/me", { headers: actingAs(userId) })) here?.submit();
-      else say(() => setFailed("You are signed out. Sign in again to download your data."));
+      else say({ text: "You are signed out. Sign in again to download your data." });
     } catch (error) {
-      say(() => {
-        if (isOtherUser(error)) setReplaced(true);
-        else setFailed(problem(error));
-      });
+      say({ text: problem(error), otherUser: isOtherUser(error) });
     }
     setAsking(false);
   }
@@ -68,15 +59,7 @@ export function DownloadData({ userId }: { userId: number }) {
           Download my data
         </Button>
       </form>
-      {replaced ? (
-        <SomebodyElse />
-      ) : (
-        failed && (
-          <Callout tone="danger" role="alert">
-            {failed}
-          </Callout>
-        )
-      )}
+      {failed && <Failed {...failed} />}
     </>
   );
 }

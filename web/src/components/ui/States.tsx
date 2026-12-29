@@ -79,6 +79,18 @@ export function SomebodyElse() {
   );
 }
 
+/** What came of something asked of the server for the user the page was opened for. */
+export type Failure = { text: string; otherUser?: boolean };
+
+export function Failed({ text, otherUser }: Failure) {
+  if (otherUser) return <SomebodyElse />;
+  return (
+    <Callout tone="danger" role="alert">
+      {text}
+    </Callout>
+  );
+}
+
 /** A loading placeholder with a spoken "Loading…". `lines` sets how much space it holds. */
 export function LoadingBlock({ label = "Loading…", lines = 3 }: { label?: string; lines?: number }) {
   return (
