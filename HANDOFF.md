@@ -61,6 +61,7 @@ Never verified:
 | `ml/` | Training: `data.py` (loading, augmentation), `train.py` (model, evaluation, export), `pull_samples.py` (takes from the training page's database into clip files) |
 | `deploy/training-vm/` | Docker Compose and Caddy for running the training page on its own Linux VM |
 | `docs/capacity.md` | How many people one server process holds, what gives out first, and when to set `WEB_CONCURRENCY` |
+| `docs/reviewing.md` | For the owner: in which order to read pull request 38, and where a mistake would cost most |
 | `docs/merging.md` | In which order to merge the open pull requests, and how to resolve what conflicts |
 | `deploy/trainer/` | Docker Compose for training on the GPU machine: pulls takes from that VM's Postgres and trains (`ml/Dockerfile`) |
 | `web/src/app/` | Routes only; each page renders one component |
@@ -115,7 +116,7 @@ Another tab shares the cookie.
 ### Loading and connections
 
 - Requests end after 15 s (uploads after 60 s) with a sentence to show. `experimental.useOffline` in `next.config.ts` keeps links followed offline inside the app.
-- A page loads again whenever it is come back to inside the app. Coming back to the tab, or to the app on a phone, does it only for what says `fresh`: what is due, on home, progress and an empty review. After a failure there is "Try again", and being back online does the same.
+- A page loads again whenever it is come back to inside the app. Coming back to the tab, or to the app on a phone, does it only for what says `fresh`: what is due, on home, progress and an empty review. After a failure there is "Try again". Being back online does the same, and so does coming back to the tab once the server answers again.
 - Change what is shown only through `setData`. An answer from before a change is dropped and asked for again: at once, and if that is overtaken too, when nothing has changed for 10 s, or a run on `/record` would ask after every take.
 - A page that holds more than it loaded (a session, a quiz, takes, a list with more loaded) says `stay`, and keeps it when a later load fails. Not after a 409: it is somebody else's then. Lists of one's own things to delete from share `useOwnList`.
 - `/review` and extra practice leave out a lesson that is gone (404); any other failure stops them with "Try again" (`loadLessons`).
