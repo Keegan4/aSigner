@@ -86,6 +86,8 @@ None of these needs a limit of its own: nobody notices a quarter of a second. Wh
   a time, 20 requests of one user made everybody else wait for the full 15 s, and they got the glosses;
   now they wait 1.4 s.
 - Clips on `/record`: `MAX_CLIPS_PER_SIGN`, 200. One user could otherwise store about 30 MB a second.
+  Opening a sign on `/record/clips` also unpacks up to that many, to find those with no hand for most of the time:
+  12 ms for 25 clips, 75-105 ms for 200 (29 December 2026, the function alone). Other lists wait meanwhile.
 
 Without a limit: rows in the history (`POST /api/translations`, about 200 a second) and the attempts,
 which are small, and takes on `/train`, which anyone with the access code can send under any number of names.

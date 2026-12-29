@@ -174,7 +174,7 @@ docker compose exec postgres createdb -U asigner asigner
 ## Training the sign model
 
 1. Add `DEV_LOGIN=true` to `.env` to sign in locally without Google (ignored unless `FRONTEND_URL` is localhost), or set up Google sign-in.
-2. Open `/record` and record takes for each sign. The signs that need takes most come first, and "Keep going" records one take after another without touching the keyboard. Aim for 25 per sign, and vary distance, position and hand angle. Clips are saved under `server/data/clips/`.
+2. Open `/record` and record takes for each sign. The signs that need takes most come first, and "Keep going" records one take after another without touching the keyboard. Aim for 25 per sign, and vary distance, position and hand angle. Have your hand in view before the countdown ends: a take with no hand for more than half of it is not saved unless you ask for it. `/record/clips` marks such clips from before. Clips are saved under `server/data/clips/`.
 3. Train and export:
 
 ```bash
