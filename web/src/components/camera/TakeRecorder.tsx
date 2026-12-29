@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 
 import { CameraNote, CameraStage, type StageOverlay, StagePill } from "@/components/camera/CameraStage";
 import { CameraTracker } from "@/components/camera/Camera";
@@ -16,8 +16,9 @@ import { useScreenOn } from "@/hooks/useScreenOn";
 import { useStepFocus } from "@/hooks/useStepFocus";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type TakeStore, useTakes } from "@/hooks/useTakes";
+import { bringIntoView } from "@/lib/bringIntoView";
 import { watchHand } from "@/lib/handWatch";
-import { byNeed, IDLE_LABEL, minutesToGo, moves, overall, signName, takesToGo, type TakeSign, TARGET_PER_SIGN } from "@/lib/takes";
+import { byNeed, IDLE_LABEL, isDone, minutesToGo, moves, overall, signName, takesToGo, type TakeSign, targetOf } from "@/lib/takes";
 import { CLIP_SECONDS } from "@/lib/tracking/features";
 
 /**
@@ -33,6 +34,8 @@ export function TakeRecorder({
   details,
   about,
   privacy,
+  cameraHelp,
+  ending,
   chip,
   filter = "",
   listAction,
@@ -52,6 +55,10 @@ export function TakeRecorder({
   about?: (sign: TakeSign) => ReactNode;
   /** What is saved and what is not. */
   privacy: ReactNode;
+  /** What to do if no picture comes. Shown until one does. */
+  cameraHelp?: ReactNode;
+  /** Said once every sign has its takes, in place of what a run would say. */
+  ending?: ReactNode;
   /** More about a sign's button in the list. */
   chip?: (sign: TakeSign) => Partial<SignChipItem>;
   /** Shows only the signs with this in their name. */
@@ -68,7 +75,7 @@ export function TakeRecorder({
   const idle = sign.label === IDLE_LABEL;
 
   const [handsFree, setHandsFree] = useStoredFlag("keep-recording", false);
-  const takes = useTakes({ sign, signs, handsFree, onSelect, store });
+  const takes = useTakes({ sign, signs, handsFree, onSelect, store, saysEnd: Boolean(ending) });
   const { phase, running, message } = takes;
   useScreenOn(running);
 
@@ -97,8 +104,14 @@ export function TakeRecorder({
   });
   const saving = phase.name === "saving";
   const undo = takes.canUndo && !takes.undoing && !saving ? takes.undo : undefined;
+  // On a phone Record is so far below the camera that its picture would be cut off while signing.
+  const stage = useRef<HTMLDivElement>(null);
+  const record = () => {
+    bringIntoView(stage.current);
+    takes.record();
+  };
   useShortcuts({
-    space: stop ?? (canRecord ? takes.record : undefined),
+    space: stop ?? (canRecord ? record : undefined),
     escape: stop,
     arrowright: () => step(1),
     arrowleft: () => step(-1),
@@ -111,12 +124,17 @@ export function TakeRecorder({
       ? "Start from the first handshape and make the whole movement during the take."
       : "Have the sign ready before the countdown ends and keep it up for the whole take.";
   const name = signName(sign.label);
+  const target = targetOf(sign);
+  const all = overall(signs);
+  const ended = Boolean(ending) && all.takes === all.target;
   const next = `Next: ${name}`;
   const prompt = {
     idle: running
       ? `${next}. ${how}`
       : cameraRuns
-        ? `Press Record. ${how}`
+        ? ended
+          ? "Every sign has its takes."
+          : `Press Record. ${how}`
         : "You can record once the camera is running.",
     countdown: `Get the sign ready… ${phase.name === "countdown" ? phase.left : ""}`,
     recording: "Recording: keep signing.",
@@ -137,7 +155,6 @@ export function TakeRecorder({
               : { kind: "none" };
   const noHand = !idle && cameraRuns && handInView === false && (phase.name === "idle" || phase.name === "countdown");
 
-  const all = overall(signs);
   const query = filter.trim().toUpperCase();
   const listed = sorted.filter((s) => signName(s.label).toUpperCase().includes(query));
   const chips = (some: TakeSign[]) => (
@@ -147,7 +164,7 @@ export function TakeRecorder({
         label: signName(s.label),
         count: s.takes,
         current: s === sign,
-        done: s.takes >= TARGET_PER_SIGN,
+        done: isDone(s),
         ...chip?.(s),
       }))}
       onSelect={onSelect}
@@ -164,7 +181,7 @@ export function TakeRecorder({
         <CaptureSign
           label={name}
           count={sign.takes}
-          target={TARGET_PER_SIGN}
+          target={target}
           countText={countText(sign)}
           details={details?.(sign)}
         >
@@ -176,28 +193,32 @@ export function TakeRecorder({
       </div>
 
       <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-        <CameraStage
-          overlay={overlay}
-          corner={
-            running && (
-              <StagePill>
-                <span className="font-mono">{name}</span>
-                <span className="tabular-nums">
-                  {sign.takes} of {TARGET_PER_SIGN}
-                </span>
-              </StagePill>
-            )
-          }
-        >
-          <CameraTracker onFrame={onFrame} onEnd={cameraEnded} />
-        </CameraStage>
+        <div ref={stage}>
+          <CameraStage
+            overlay={overlay}
+            corner={
+              (running || phase.name !== "idle") && (
+                <StagePill>
+                  <span className="font-mono">{name}</span>
+                  <span className="tabular-nums">
+                    {sign.takes} of {target}
+                  </span>
+                </StagePill>
+              )
+            }
+          >
+            <CameraTracker onFrame={onFrame} onEnd={cameraEnded} />
+          </CameraStage>
+        </div>
 
         <div className="flex flex-col gap-1">
           <p ref={line} tabIndex={-1} role="status" className="text-lg font-medium text-foreground outline-none">
             {prompt}
           </p>
           <CameraNote noHand={noHand} starting={!cameraRuns} />
+          {!cameraRuns && cameraHelp && <p className="text-sm text-muted">{cameraHelp}</p>}
         </div>
+        <Announced>{waiting && ended && ending}</Announced>
         <Announced>
           {waiting && takes.aside.length > 0 && (
             <Callout
@@ -246,7 +267,7 @@ export function TakeRecorder({
 
         <CaptureControls
           onPrevious={() => step(-1)}
-          onRecord={takes.record}
+          onRecord={record}
           onStop={stop}
           onNext={() => step(1)}
           onUndo={takes.undo}
@@ -280,7 +301,7 @@ export function TakeRecorder({
         </div>
         <div className="flex flex-col gap-2">
           <p className="text-sm text-muted tabular-nums">
-            {all.signs} of {signs.length} signs have {TARGET_PER_SIGN} takes · {all.target - all.takes} takes to go
+            {all.signs} of {signs.length} signs have {target} takes · {all.target - all.takes} takes to go
           </p>
           <Meter
             kind="progress"

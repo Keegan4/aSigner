@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import axe from "axe-core";
 
-import { comeBack, expect, forgive, handComesLate, onDeletion, saveClip, show, signIn, test } from "./test";
+import { askForCode, comeBack, expect, forgive, handComesLate, onDeletion, saveClip, show, signIn, test } from "./test";
 
 /** Every page, and what shows that it has finished loading. */
 const PAGES: [path: string, ready: (page: Page) => Promise<unknown>][] = [
@@ -53,6 +53,20 @@ for (const colorScheme of ["light", "dark"] as const) {
         await expect(page.getByRole("banner").getByRole("link", { name: "aSigner" })).toBeVisible();
         await expectAccessible(page, path);
       }
+    });
+
+    test("so does what somebody sees who was sent a link to record signs", async ({ page, consoleErrors }) => {
+      await askForCode(page);
+      await page.goto("/train?signs=A,HELLO&takes=1");
+      await page.getByLabel("Access code").fill("e2e");
+      await expectAccessible(page, "the code");
+      await page.getByRole("button", { name: "Continue" }).click();
+      await page.getByRole("button", { name: "Record" }).click();
+      await expect(page.getByText("That is all. Thank you!")).toBeVisible();
+      await expectAccessible(page, "the end");
+      await page.getByRole("button", { name: "Delete all my takes" }).click();
+      await expectAccessible(page, "deleting all takes");
+      forgive(consoleErrors, /403 \(Forbidden\)/);
     });
 
     // Several tests, because each check takes a second or more on a slow machine.

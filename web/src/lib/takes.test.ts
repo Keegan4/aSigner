@@ -42,6 +42,12 @@ describe("overall", () => {
 });
 
 describe("what is still to be recorded", () => {
+  it("goes by a sign's own target where it has one", () => {
+    const signs = [{ ...sign("A", 10), target: 10 }, { ...sign("B", 4), target: 10 }];
+    expect([takesToGo(signs), neediest(signs)?.label]).toEqual([6, "B"]);
+    expect(overall(signs)).toEqual({ signs: 1, takes: 14, target: 20 });
+  });
+
   it("counts what each sign lacks, and the time a hands-free run takes for it", () => {
     const signs = [sign("HOME", 0, false), sign("WATER", 24, false), sign("EAT", 40, false)];
     expect(takesToGo(signs)).toBe(26);

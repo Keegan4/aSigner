@@ -9,7 +9,7 @@ import { CLIP_SECONDS, FRAME_SIZE } from "@/lib/tracking/features";
 
 /** Counted down before a take and before a practice attempt, so both start alike. */
 export const COUNTDOWN_SECONDS = 3;
-/** Takes to aim for, per sign and signer. */
+/** Takes to aim for, per sign and signer, unless a sign says otherwise. */
 export const TARGET_PER_SIGN = 25;
 /** The status of a take refused because there are so many of its sign (MAX_CLIPS_PER_SIGN in server/app/core/config.py). */
 export const TOO_MANY_TAKES = 429;
@@ -37,6 +37,8 @@ export type TakeSign = {
   everyone?: number;
   /** False when the installed model has not learnt the sign; null when there is no model to ask. */
   learnt: boolean | null;
+  /** Takes to aim for, where it is not TARGET_PER_SIGN. */
+  target?: number;
 };
 
 export type SavedTake = { id: string | number; label: string };
@@ -61,7 +63,8 @@ export const signName = (label: string) => (label === IDLE_LABEL ? "No sign" : l
 /** The traced letters, and every word: only a single letter can be a held shape. */
 export const moves = (label: string) => label.length > 1 || label === "J" || label === "Z";
 
-const isDone = (sign: TakeSign) => sign.takes >= TARGET_PER_SIGN;
+export const targetOf = (sign: TakeSign) => sign.target ?? TARGET_PER_SIGN;
+export const isDone = (sign: TakeSign) => sign.takes >= targetOf(sign);
 
 /** Signs the model has not learnt first, then those with takes to go, then the fewest takes. */
 export function byNeed<T extends TakeSign>(signs: T[]): T[] {
@@ -79,8 +82,8 @@ export const neediest = (signs: TakeSign[]) => byNeed(signs.filter((s) => !isDon
 export function overall(signs: TakeSign[]) {
   return {
     signs: signs.filter(isDone).length,
-    takes: signs.reduce((n, s) => n + Math.min(s.takes, TARGET_PER_SIGN), 0),
-    target: signs.length * TARGET_PER_SIGN,
+    takes: signs.reduce((n, s) => n + Math.min(s.takes, targetOf(s)), 0),
+    target: signs.reduce((n, s) => n + targetOf(s), 0),
   };
 }
 
@@ -92,7 +95,7 @@ export function minutesToGo(signs: TakeSign[]): number {
   return Math.max(1, Math.round(seconds / 60));
 }
 
-export const takesToGo = (signs: TakeSign[]) => signs.reduce((n, s) => n + Math.max(0, TARGET_PER_SIGN - s.takes), 0);
+export const takesToGo = (signs: TakeSign[]) => signs.reduce((n, s) => n + Math.max(0, targetOf(s) - s.takes), 0);
 
 /** Why a take is not worth saving, or null when it is. `rate` is how many frames a second are tracked. */
 export function flaw(label: string, frames: Float32Array[], rate: number | null): string | null {

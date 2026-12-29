@@ -1,30 +1,36 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { TakeRecorder } from "@/components/camera/TakeRecorder";
-import { Button } from "@/components/ui/Button";
+import { Button, ButtonLink, TextLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
+import { Deletable } from "@/components/ui/Deletable";
 import { Field, Input, SearchInput, Textarea } from "@/components/ui/Field";
 import { IconClose, IconPlus, IconTrash } from "@/components/ui/Icons";
 import { Shell } from "@/components/ui/Shell";
-import { LoadingBlock, ServerUnreachable } from "@/components/ui/States";
+import { Announced, LoadingBlock, ServerUnreachable } from "@/components/ui/States";
 import { retryAll } from "@/hooks/useLoad";
 import type { TakeStore } from "@/hooks/useTakes";
+import { visibleMain } from "@/lib/focusMain";
 import { problem, RequestError } from "@/lib/request";
 import {
   addSign,
+  type Asked,
+  askedFor,
+  deleteAllTakes,
   deleteTake,
   discardTake,
   listSigns,
+  pickAsked,
   removeSign,
   saveAccessCode,
   savedAccessCode,
   saveTake,
   type TrainingSign,
 } from "@/lib/training";
-import { type TakeSign, TARGET_PER_SIGN } from "@/lib/takes";
+import { minutesToGo, overall, type TakeSign, targetOf } from "@/lib/takes";
 
 type Access = "loading" | "open" | "needs-code" | "closed" | "outdated" | "offline";
 
@@ -35,10 +41,21 @@ const asTakeSign = (s: TrainingSign): TakeSign => ({
   learnt: s.can_score,
 });
 
+/** Said before anybody gives the code, and again where the takes are made. */
+const PRIVACY =
+  "Your video stays in this browser. What is saved is the points tracked on your hands, body and face, the sign's name " +
+  "and the time, with a random number for this browser so that you can count and delete your takes. Your name is not saved.";
+
+const minutes = (n: number) => `about ${n} ${n === 1 ? "minute" : "minutes"}`;
+const askedText = (signs: number, takes: number) =>
+  `You are asked for ${takes} ${takes === 1 ? "take" : "takes"} of ${signs === 1 ? "one sign" : `each of ${signs} signs`}`;
+
 /**
  * Collects labelled landmark takes into the training database. Anyone with the
  * access code can record, and add signs that are not in the lessons yet.
  * Only landmark coordinates and the label are uploaded; no video leaves this tab.
+ *
+ * A link may ask for certain signs (`askedFor`). Then only those are shown, and the page says when they are done.
  */
 export function Trainer() {
   const [access, setAccess] = useState<Access>("loading");
@@ -49,6 +66,10 @@ export function Trainer() {
   const [message, setMessage] = useState<string | null>(null);
   const [offline, setOffline] = useState("");
   const [adding, setAdding] = useState(false);
+  const [asked, setAsked] = useState<Asked | null>(null);
+  /** Counts the times that every take was deleted: the recorder starts afresh, so that it offers none of them any more. */
+  const [cleared, setCleared] = useState(0);
+  const [deletion, setDeletion] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
   const load = useCallback(async (tryCode: string) => {
     try {
@@ -73,10 +94,23 @@ export function Trainer() {
   }, []);
 
   useEffect(() => {
-    // Deferred so the stored code is read in the browser, after the first render.
-    const timer = setTimeout(() => void load(savedAccessCode()), 0);
+    // Deferred so the stored code and the address are read in the browser, after the first render.
+    const timer = setTimeout(() => {
+      setAsked(askedFor(window.location.search));
+      void load(savedAccessCode());
+    }, 0);
     return () => clearTimeout(timer);
   }, [load]);
+
+  // The text and the button that were there have gone, and the page starts at its top again.
+  const askedForCode = useRef(false);
+  useEffect(() => {
+    if (access === "open" && askedForCode.current) {
+      window.scrollTo(0, 0);
+      visibleMain()?.focus({ preventScroll: true });
+    }
+    askedForCode.current = access === "needs-code";
+  }, [access]);
 
   const refresh = useCallback(async () => {
     try {
@@ -91,10 +125,10 @@ export function Trainer() {
       save: (take) => saveTake(code, take),
       discard: ({ take }) => discardTake(code, take),
       remove: (take) => deleteTake(code, take.id),
-      count: (label, by) =>
-        setSigns((all) =>
-          all.map((s) => (s.label === label ? { ...s, total: s.total + by, mine: s.mine + by } : s)),
-        ),
+      count: (label, by) => {
+        setDeletion(null); // no longer true with a new take
+        setSigns((all) => all.map((s) => (s.label === label ? { ...s, total: s.total + by, mine: s.mine + by } : s)));
+      },
       recount: refresh,
     }),
     [code, refresh],
@@ -125,8 +159,7 @@ export function Trainer() {
     return (
       <Frame>
         <Callout tone="warning" title="The server needs updating">
-          The aSigner server does not have the training API. Update it, run the database migration
-          and restart it.
+          The aSigner server does not have the training API. Update it, run the database migration and restart it.
         </Callout>
       </Frame>
     );
@@ -135,34 +168,78 @@ export function Trainer() {
     return (
       <Frame>
         <Callout tone="info" title="Not open yet">
-          Training collection is not set up on this server yet. The owner needs to set
-          TRAINING_ACCESS_CODE.
+          Training collection is not set up on this server yet. The owner needs to set TRAINING_ACCESS_CODE.
         </Callout>
       </Frame>
     );
   }
-  if (access === "needs-code") return <CodeForm onSubmit={load} />;
+  if (access === "needs-code") return <CodeForm asked={asked} onSubmit={load} />;
 
   const bySign = new Map(signs.map((s) => [s.label, s]));
   const yours = signs.reduce((a, s) => a + s.mine, 0);
   /** Signs added here can go again, as long as nobody has recorded them. */
   const removable = (label: string) => bySign.get(label)?.source === "custom" && bySign.get(label)?.total === 0;
+  const { found, unknown } = asked ? pickAsked(asked, signs) : { found: [], unknown: [] };
+  // They are wanted whether or not the model knows them, so that is not said.
+  const wanted = asked && found.map((s) => ({ ...asTakeSign(s), learnt: null, target: asked.takes }));
+  const all = wanted?.length ? overall(wanted) : null;
+  const left = all && all.target - all.takes;
+
+  async function deleteAll() {
+    setDeletion(null);
+    try {
+      await deleteAllTakes(code);
+      setSigns((all) => all.map((s) => ({ ...s, total: s.total - s.mine, mine: 0 })));
+      setCleared((n) => n + 1);
+      setDeletion({ tone: "success", text: "All your takes were deleted." });
+      visibleMain()?.focus({ preventScroll: true }); // the button is about to go
+      return true;
+    } catch (err) {
+      setDeletion({ tone: "danger", text: `Your takes could not be deleted. ${problem(err)}` });
+      return false;
+    }
+  }
 
   return (
-    <Frame>
+    <Frame
+      description={
+        asked && all && wanted
+          ? `${askedText(wanted.length, asked.takes)}. ` +
+            (left ? `${left} to go, ${minutes(minutesToGo(wanted))}.` : "You have done them all.")
+          : undefined
+      }
+    >
+      {unknown.length > 0 && (
+        <Callout tone="warning">
+          The link also asks for {unknown.join(", ")}, which {unknown.length === 1 ? "is" : "are"} not in the list here.
+          Please tell the person who sent it.
+        </Callout>
+      )}
       <TakeRecorder
-        signs={signs.map(asTakeSign)}
+        key={cleared}
+        signs={wanted?.length ? wanted : signs.map(asTakeSign)}
         selected={selected}
         onSelect={setSelected}
         store={store}
-        countText={(sign) => `${sign.takes} of ${TARGET_PER_SIGN} from you`}
-        details={(sign) => (
-          <>
-            {sign.everyone} from everyone · {yours} {yours === 1 ? "take" : "takes"} by you in total
-          </>
-        )}
+        countText={(sign) => `${sign.takes} of ${targetOf(sign)} from you`}
+        details={(sign) =>
+          !all && (
+            <>
+              {sign.everyone} from everyone · {yours} {yours === 1 ? "take" : "takes"} by you in total
+            </>
+          )
+        }
         about={({ label }) => (
           <>
+            {bySign.get(label)?.sign_bank_url && (
+              <TextLink
+                href={bySign.get(label)!.sign_bank_url!}
+                external
+                className="relative self-start text-sm after:absolute after:-inset-x-2 after:-inset-y-3"
+              >
+                See it in the SgSL Sign Bank
+              </TextLink>
+            )}
             {bySign.get(label)?.description && (
               <Callout tone="neutral" icon={false}>
                 <span className="text-muted">How it is made: </span>
@@ -196,51 +273,83 @@ export function Trainer() {
             )}
           </>
         )}
-        privacy={
-          <>
-            Your video stays in this browser. Only the points tracked on you and the sign&apos;s name are saved, with a
-            random number for this browser so that you can count and undo your takes. Your name is not saved.
-          </>
+        privacy={PRIVACY}
+        cameraHelp="No picture? Allow the camera when the browser asks. If a chat app opened this page, open the link in Safari or Chrome instead."
+        ending={
+          all && (
+            <Callout tone="success" title="That is all. Thank you!">
+              All {all.target} takes are saved. You can close this page.
+            </Callout>
+          )
         }
         chip={(sign) => ({
-          extra: (sign.everyone ?? 0) > sign.takes ? ` / ${sign.everyone}` : undefined,
+          extra: !all && (sign.everyone ?? 0) > sign.takes ? ` / ${sign.everyone}` : undefined,
           dashed: bySign.get(sign.label)?.source === "custom",
           title: bySign.get(sign.label)?.description || undefined,
         })}
         filter={filter}
         listAction={
-          <Button
-            size="sm"
-            onClick={() => setAdding((a) => !a)}
-            aria-expanded={adding}
-            icon={adding ? <IconClose size={16} /> : <IconPlus size={16} />}
-          >
-            {adding ? "Close" : "Add a sign"}
-          </Button>
+          all ? (
+            // A page load, which asks first if takes are waiting to be saved.
+            <ButtonLink native href="/train" size="sm">
+              All signs
+            </ButtonLink>
+          ) : (
+            <Button
+              size="sm"
+              onClick={() => setAdding((a) => !a)}
+              aria-expanded={adding}
+              icon={adding ? <IconClose size={16} /> : <IconPlus size={16} />}
+            >
+              {adding ? "Close" : "Add a sign"}
+            </Button>
+          )
         }
         listTools={
-          <>
-            <SearchInput
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Find a sign"
-              aria-label="Find a sign"
-            />
-            {adding && (
-              <AddSignForm
-                onAdd={async (label, description) => {
-                  const made = await addSign(code, label, description);
-                  await refresh();
-                  setSelected(made.label);
-                  setFilter("");
-                  setAdding(false);
-                }}
+          !all && (
+            <>
+              <SearchInput
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Find a sign"
+                aria-label="Find a sign"
               />
-            )}
-          </>
+              {adding && (
+                <AddSignForm
+                  onAdd={async (label, description) => {
+                    const made = await addSign(code, label, description);
+                    await refresh();
+                    setSelected(made.label);
+                    setFilter("");
+                    setAdding(false);
+                  }}
+                />
+              )}
+            </>
+          )
         }
-        listNote="Each button shows your takes, then everyone's. Dashed signs were added on this page."
+        listNote={
+          all
+            ? "Each button shows your takes."
+            : "Each button shows your takes, then everyone's. Dashed signs were added on this page."
+        }
       />
+      <div className="flex flex-col gap-4">
+        {yours > 0 && (
+          <Deletable
+            name="all my takes"
+            text="Delete all my takes"
+            question={yours === 1 ? "Delete your take for good?" : `Delete all ${yours} for good?`}
+            onDelete={deleteAll}
+          />
+        )}
+        {deletion?.tone === "danger" && (
+          <Callout tone="danger" role="alert">
+            {deletion.text}
+          </Callout>
+        )}
+        <Announced>{deletion?.tone === "success" && <Callout tone="success">{deletion.text}</Callout>}</Announced>
+      </div>
     </Frame>
   );
 }
@@ -294,13 +403,35 @@ function AddSignForm({ onAdd }: { onAdd: (label: string, description: string) =>
   );
 }
 
-function CodeForm({ onSubmit }: { onSubmit: (code: string) => Promise<boolean> }) {
+/** The first thing somebody sees who was sent a link: what this is, what is kept, and only then the code. */
+function CodeForm({ asked, onSubmit }: { asked: Asked | null; onSubmit: (code: string) => Promise<boolean> }) {
   const [value, setValue] = useState("");
   const [wrong, setWrong] = useState(false);
   const [busy, setBusy] = useState(false); // the server takes a second over a wrong code
 
   return (
     <Frame>
+      <div className="flex max-w-2xl flex-col gap-4 leading-relaxed">
+        <p>
+          You make signs to your camera, and a sign model learns from them to read Singapore Sign Language. The page
+          shows which sign to make. Press Record, wait for 3, 2, 1, and make the sign. Each recording is one second and
+          is called a take. With “Keep going” switched on, the next one starts by itself, so you need not touch the
+          phone: stand it up, so that both hands are free.
+        </p>
+        {asked && (
+          <p className="font-medium">
+            {askedText(asked.signs.length, asked.takes)}:{" "}
+            {minutes(minutesToGo(asked.signs.map((label) => ({ label, takes: 0, learnt: null, target: asked.takes }))))}
+            .
+          </p>
+        )}
+        <p>
+          You can stop at any time and go on another day, with the same link, phone and browser. There you can also
+          delete all your takes. A model that has learnt from them before stays as it is.
+        </p>
+        <p>{PRIVACY}</p>
+        <p>If a chat app opened this page, open the link in Safari or Chrome instead. The camera works best there.</p>
+      </div>
       <Card
         as="form"
         padding="lg"
@@ -314,20 +445,29 @@ function CodeForm({ onSubmit }: { onSubmit: (code: string) => Promise<boolean> }
         }}
       >
         <Field label="Access code" error={wrong ? "That code was not accepted." : undefined}>
-          <Input autoFocus value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />
+          <Input
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            autoComplete="off"
+            autoCapitalize="none" // a phone would begin the code with a capital, and it would be wrong
+            autoCorrect="off"
+            spellCheck={false}
+          />
         </Field>
         <Button type="submit" variant="primary" loading={busy} className="self-start">
           Continue
         </Button>
-        <p className="text-sm text-muted">Ask the person who sent you this page for the code.</p>
+        <p className="text-sm text-muted">
+          If you agree to this, type the code. The person who sent you this page has it.
+        </p>
       </Card>
     </Frame>
   );
 }
 
-function Frame({ children }: { children: React.ReactNode }) {
+function Frame({ description, children }: { description?: string; children: React.ReactNode }) {
   return (
-    <Shell back="/" backLabel="Lessons" title="Help train the sign model" width="default">
+    <Shell back="/" backLabel="Lessons" title="Help train the sign model" description={description} width="default">
       {children}
     </Shell>
   );

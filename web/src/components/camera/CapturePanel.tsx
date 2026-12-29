@@ -187,7 +187,7 @@ export function SignChips({
             dashed={item.dashed}
             title={item.title}
             onClick={() => onSelect(item.key)}
-            className="font-mono"
+            className="flex-wrap font-mono" // the count goes below a long name in large text
           >
             {item.done && <IconCheck size={14} className={item.current ? "" : "text-success-fg"} />}
             {item.label}

@@ -20,7 +20,7 @@ import {
   someoneThere,
   TAKE_PAUSE_MS,
   type TakeSign,
-  TARGET_PER_SIGN,
+  targetOf,
   TOO_MANY_TAKES,
 } from "@/lib/takes";
 import { CLIP_SECONDS } from "@/lib/tracking/features";
@@ -64,14 +64,18 @@ export function useTakes({
   handsFree,
   onSelect,
   store,
+  saysEnd = false,
 }: {
   sign: TakeSign;
   signs: TakeSign[];
   handsFree: boolean;
   onSelect: (label: string) => void;
   store: TakeStore;
+  /** The page says itself that every sign has its takes. */
+  saysEnd?: boolean;
 }) {
   const label = sign.label;
+  const target = targetOf(sign);
   // Tagged with the sign, so a new one starts idle without an effect.
   const [tagged, setTagged] = useState<{ label: string; phase: TakePhase }>({ label, phase: IDLE });
   const phase = tagged.label === label ? tagged.phase : IDLE;
@@ -95,9 +99,9 @@ export function useTakes({
   const misses = useRef(0);
   /** Counts what was begun or left, so that a take saved slowly can tell whether its turn is over. */
   const turn = useRef(0);
-  const latest = useRef({ label, signs, onSelect, store });
+  const latest = useRef({ label, target, signs, onSelect, store, saysEnd });
   useEffect(() => {
-    latest.current = { label, signs, onSelect, store };
+    latest.current = { label, target, signs, onSelect, store, saysEnd };
   });
 
   const setPhase = useCallback((phase: TakePhase) => setTagged({ label, phase }), [label]);
@@ -151,6 +155,7 @@ export function useTakes({
       }
 
       misses.current = wrong ? misses.current + 1 : 0;
+      const { target } = latest.current;
       const step = handsFreeStep({
         passed: !wrong,
         sawHand: someoneThere(label, frames),
@@ -159,18 +164,18 @@ export function useTakes({
       });
       if (step === "stop-no-hand") return stop(wrong ?? "Stopped, because nobody was in view.");
       if (step === "stop-misses") return stop(`Stopped after ${MAX_MISSES} takes in a row that could not be saved. ${wrong}`);
-      if (step === "retry" || takes < TARGET_PER_SIGN) {
+      if (step === "retry" || takes < target) {
         setPhase(
           step === "retry"
             ? { name: "pause", saved: false, label: "Not saved", detail: short ? "Too few frames were tracked." : (missing?.advice ?? "Keep your hand in view.") }
-            : { name: "pause", saved: true, label: `Saved ${takes} of ${TARGET_PER_SIGN}`, detail: missing?.advice ?? changeAfter(takes) },
+            : { name: "pause", saved: true, label: `Saved ${takes} of ${target}`, detail: missing?.advice ?? changeAfter(takes) },
         );
         timer.current = setTimeout(start, TAKE_PAUSE_MS);
         return;
       }
       const next = neediest(latest.current.signs.map((s) => (s.label === label ? { ...s, takes } : s)));
       if (next) latest.current.onSelect(next.label);
-      else stop(`Every sign has its ${TARGET_PER_SIGN} takes.`, "success");
+      else stop(latest.current.saysEnd ? null : `Every sign has its ${target} takes.`, "success");
     };
 
     const tick = (left: number) => {

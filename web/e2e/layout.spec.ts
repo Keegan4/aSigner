@@ -232,6 +232,17 @@ for (const [where, viewport, fontSize] of [
       await expect(page.getByRole("main").getByText(shown).first()).toBeVisible();
       await check(path);
     }
+    await page.goto("/train?signs=UNDERSTAND,HELLO&takes=1");
+    await page.getByRole("button", { name: "Record" }).click();
+    await expect(page.getByText("That is all. Thank you!")).toBeVisible();
+    await check("the end of what a link to /train asks for");
+    await page.getByRole("button", { name: "Delete all my takes" }).click();
+    await check("deleting all takes");
+    await page.route("**/api/training/signs", (route) => route.fulfill({ status: 403 }));
+    await page.reload();
+    await page.getByLabel("Access code").waitFor();
+    await check("the code of /train");
+    forgive(consoleErrors, /403 \(Forbidden\)/);
     await page.goto("/");
     await page.getByLabel("Find a sign").fill("un");
     await expect(page.getByRole("link", { name: "UNDERSTAND" })).toBeVisible();

@@ -39,7 +39,9 @@ export const test = base.extend<Fixtures, { api: ApiServer }>({
       await api.reset();
       await signIn(page, "developer");
       // The access code of /train, as remembered from an earlier visit.
-      await page.addInitScript(() => localStorage.setItem("asigner.training.code", "e2e"));
+      await page.addInitScript(() => {
+        if (!localStorage.getItem("asigner.training.code")) localStorage.setItem("asigner.training.code", "e2e");
+      });
       await page.addInitScript((on) => {
         const { connection } = navigator as unknown as { connection: object };
         Object.defineProperty(connection, "saveData", { value: on });
@@ -50,6 +52,14 @@ export const test = base.extend<Fixtures, { api: ApiServer }>({
     { auto: true },
   ],
 });
+
+/** Has /train ask for the code, which is "e2e", as on a first visit. */
+export const askForCode = (page: Page) =>
+  page.addInitScript(() => {
+    if (localStorage.getItem("been here")) return;
+    localStorage.setItem("been here", "yes");
+    localStorage.removeItem("asigner.training.code");
+  });
 
 /** Empties `consoleErrors`, in which the browser reports what a test had fail on purpose, and nothing else. */
 export function forgive(consoleErrors: string[], expected: RegExp) {

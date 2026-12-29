@@ -7,11 +7,12 @@
  */
 
 import { request, RequestError, UPLOAD_TIMEOUT_MS } from "@/lib/request";
-import { type NewTake, randomId, type SavedTake } from "@/lib/takes";
+import { type NewTake, randomId, type SavedTake, signName, TARGET_PER_SIGN } from "@/lib/takes";
 
 export type TrainingSign = {
   label: string;
   description: string;
+  sign_bank_url: string | null;
   source: "lesson" | "custom" | "idle";
   /** Takes from everyone. */
   total: number;
@@ -97,6 +98,37 @@ export const saveTake = (code: string, { take, label, fps, frames }: NewTake) =>
 export const deleteTake = (code: string, id: SavedTake["id"]) =>
   call<void>(code, `/samples/${id}`, { method: "DELETE" });
 
+/** Every take this browser has ever sent. */
+export const deleteAllTakes = (code: string) => call<void>(code, "/samples/mine", { method: "DELETE" });
+
 /** For a take of which nobody knows whether it was stored. */
 export const discardTake = (code: string, take: string) =>
   call<void>(code, `/samples?${new URLSearchParams({ take })}`, { method: "DELETE" });
+
+/** What a link asks for: `/train?signs=GOOD,THANK-YOU,NO-SIGN&takes=10`. */
+export type Asked = { signs: string[]; takes: number };
+
+/** More than this of one sign helps nobody, and a slip of the finger should not ask for it. */
+const MOST_TAKES = 100;
+
+/** However it was typed: "thank you" is THANK-YOU, and "No sign" goes by its name. */
+const key = (name: string) =>
+  name
+    .toUpperCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-|-$/g, "");
+
+/** Null for a link that asks for no sign in particular. */
+export function askedFor(search: string): Asked | null {
+  const params = new URLSearchParams(search);
+  const signs = [...new Set((params.get("signs") ?? "").split(",").map((s) => key(signName(s.trim()))).filter(Boolean))];
+  const takes = Number(params.get("takes"));
+  if (signs.length === 0) return null;
+  return { signs, takes: Number.isInteger(takes) && takes > 0 && takes <= MOST_TAKES ? takes : TARGET_PER_SIGN };
+}
+
+/** Those of `all` that are asked for, and the names of which there are none. */
+export function pickAsked<T extends { label: string }>({ signs }: Asked, all: T[]): { found: T[]; unknown: string[] } {
+  const names = new Map(all.map((s) => [key(signName(s.label)), s]));
+  return { found: signs.flatMap((s) => names.get(s) ?? []), unknown: signs.filter((s) => !names.has(s)) };
+}
