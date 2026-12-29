@@ -1,14 +1,19 @@
+import logging
 from functools import lru_cache
 from urllib.parse import urlparse
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+logger = logging.getLogger(__name__)
+
 LOCAL_HOSTS = ("localhost", "127.0.0.1")
 # The built-in default and the placeholder in .env.example: anyone can read them,
 # so a session cookie signed with either can be forged for any user id.
 KNOWN_SECRETS = frozenset({"", "dev-only-secret", "change-me-to-a-long-random-string"})
 MIN_SECRET_LENGTH = 32
+# A script can try some hundred codes a second: six digits are found within the hour, 16 random characters never.
+LONG_TRAINING_CODE = 16
 
 
 class Settings(BaseSettings):
@@ -59,6 +64,15 @@ class Settings(BaseSettings):
                 f"SESSION_SECRET must be a random string of at least {MIN_SECRET_LENGTH} "
                 f"characters when FRONTEND_URL ({self.frontend_url}) is not localhost. "
                 "Generate one with: openssl rand -hex 32"
+            )
+
+    def warn_of_short_training_code(self) -> None:
+        """Also on localhost, which a tunnel may lead to. Not refused: people may be recording with it."""
+        if 0 < len(self.training_access_code) < LONG_TRAINING_CODE:
+            logger.warning(
+                "TRAINING_ACCESS_CODE is short enough to be guessed. If others can reach this server, use a "
+                "random one of at least %d characters (openssl rand -hex 8).",
+                LONG_TRAINING_CODE,
             )
 
 

@@ -43,13 +43,13 @@ class TrainingError(Exception):
 
 
 def access_state(settings: Settings, code: str | None) -> str:
-    """"open", "closed" (no code configured off localhost) or "denied"."""
+    """"open", "closed" (no code configured off localhost), "missing" (none was given) or "denied"."""
     expected = settings.training_access_code
     if not expected:
         return "open" if settings.frontend_is_local else "closed"
-    if code and hmac.compare_digest(code.encode(), expected.encode()):
-        return "open"
-    return "denied"
+    if not code:
+        return "missing"
+    return "open" if hmac.compare_digest(code.encode(), expected.encode()) else "denied"
 
 
 def contributor_id(token: str | None) -> str:

@@ -14,6 +14,7 @@ from app.services.sentence import close_client
 
 settings = get_settings()
 settings.check_session_secret()
+settings.warn_of_short_training_code()
 
 
 @asynccontextmanager

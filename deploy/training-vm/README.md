@@ -38,7 +38,8 @@ cd asigner/deploy/training-vm
 cp .env.example .env
 openssl rand -hex 24   # use for POSTGRES_PASSWORD
 openssl rand -hex 32   # use for SESSION_SECRET
-nano .env              # SITE_ADDRESS (the VM's address), the two above, TRAINING_ACCESS_CODE
+openssl rand -hex 8    # use for TRAINING_ACCESS_CODE
+nano .env              # SITE_ADDRESS (the VM's address), the three above
 docker compose up -d --build
 docker compose ps      # postgres healthy; server, web, caddy up
 ```
@@ -155,6 +156,7 @@ SELECT id, label, frame_count, fps, contributor, frames FROM training_samples;
 - Restore, or go back to an older version: as in the [main README](../../README.md#go-back-to-an-older-version), with the commands run in this folder. An older version does not start before the newer migrations are undone.
 - Delete a bad take: `docker compose exec postgres psql -U asigner -c "DELETE FROM training_samples WHERE id = 123"`
 - Remove a sign someone added by mistake: on the page, while it has no takes, or with `DELETE FROM training_signs WHERE label = 'TYPO'` (and its takes, if any, from `training_samples`).
+- Somebody guessing the access code shows in `docker compose logs server` as "Wrong access code for /train", once a minute with their number. A long random code is not found that way; the server says when it starts if yours is short.
 - Change the access code: edit `.env`, then `docker compose up -d`.
 
 Anyone with the access code can add takes and signs. There is no per-person limit, so share the code only with people you trust to record.

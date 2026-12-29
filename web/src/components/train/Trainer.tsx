@@ -297,6 +297,7 @@ function AddSignForm({ onAdd }: { onAdd: (label: string, description: string) =>
 function CodeForm({ onSubmit }: { onSubmit: (code: string) => Promise<boolean> }) {
   const [value, setValue] = useState("");
   const [wrong, setWrong] = useState(false);
+  const [busy, setBusy] = useState(false); // the server takes a second over a wrong code
 
   return (
     <Frame>
@@ -306,13 +307,16 @@ function CodeForm({ onSubmit }: { onSubmit: (code: string) => Promise<boolean> }
         className="flex max-w-md flex-col gap-4"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (busy) return;
+          setBusy(true);
           setWrong(!(await onSubmit(value.trim())));
+          setBusy(false);
         }}
       >
         <Field label="Access code" error={wrong ? "That code was not accepted." : undefined}>
           <Input autoFocus value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />
         </Field>
-        <Button type="submit" variant="primary" className="self-start">
+        <Button type="submit" variant="primary" loading={busy} className="self-start">
           Continue
         </Button>
         <p className="text-sm text-muted">Ask the person who sent you this page for the code.</p>

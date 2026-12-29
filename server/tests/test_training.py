@@ -1,16 +1,18 @@
 import contextlib
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
 from sqlalchemy import event, select
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.main import app
 from app.models import TrainingSample
 from app.recognition.features import FRAME_SIZE
 from app.recognition.recogniser import get_recogniser
+from app.routes import training as training_route
 from app.services.training import contributor_id, save_sample
 
 ME = {"X-Contributor": "a" * 32}
@@ -189,3 +191,58 @@ def test_a_take_id_of_someone_else_reveals_and_changes_nothing(client):
         assert counts(client) == {"A": (1, 1)}
     assert client.delete("/api/training/samples", params={"take": TAKE}, headers=ME).status_code == 204
     assert counts(client) == {}
+
+
+# --- Guessing the access code ------------------------------------------------
+
+
+@pytest.fixture
+def guarded(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "training_access_code", "let-me-in")
+    monkeypatch.setattr(training_route, "WRONG_CODE_SECONDS", 0.3)
+    monkeypatch.setattr(training_route, "_wrong", 0)
+    return client
+
+
+def ask(client, code: str | None, **headers) -> tuple[int, float]:
+    began = time.monotonic()
+    sent = {**headers, **({} if code is None else {"X-Training-Code": code})}
+    status = client.get("/api/training/signs", headers=sent).status_code
+    return status, time.monotonic() - began
+
+
+def test_a_wrong_code_waits_and_nobody_else_does(guarded):
+    assert ask(guarded, None)[1] < 0.2  # a first visit has none yet, and is asked for one at once
+    with ThreadPoolExecutor(60) as pool:  # more than there are threads for requests
+        guesses = [pool.submit(ask, guarded, f"guess-{i}", **{"X-Forwarded-For": f"10.0.0.{i}"}) for i in range(59)]
+        time.sleep(0.05)
+        right = pool.submit(ask, guarded, "let-me-in").result()
+        assert not all(guess.done() for guess in guesses)
+        outcomes = [guess.result() for guess in guesses]
+    assert right[0] == 200 and right[1] < 0.25
+    assert {status for status, _ in outcomes} == {403}
+    assert min(took for _, took in outcomes) >= 0.3
+
+
+def test_wrong_codes_are_logged_but_neither_what_was_sent_nor_each_of_them(guarded, monkeypatch, caplog):
+    monkeypatch.setattr(training_route, "WRONG_CODE_SECONDS", 0)
+    monkeypatch.setattr(training_route, "LOG_SECONDS", 0.3)
+    for code in (None, "", "let-me-in"):
+        ask(guarded, code)
+    assert caplog.messages == []
+    for i in range(5):
+        ask(guarded, f"let-me-{i}")
+    assert caplog.messages == ["Wrong access code for /train."]
+    time.sleep(0.4)
+    ask(guarded, None)  # lets the event loop have its turn
+    assert len(caplog.messages) == 2 and caplog.messages[1].startswith("4 more wrong access codes for /train")
+    assert "let-me" not in caplog.text
+    ask(guarded, "again")
+    assert len(caplog.messages) == 3
+
+
+@pytest.mark.parametrize("code, warned", [("", False), ("x" * 15, True), ("x" * 16, False)])
+def test_a_short_code_is_warned_of_without_showing_it(code, warned, caplog):
+    Settings(training_access_code=code, _env_file=None).warn_of_short_training_code()
+    assert ("TRAINING_ACCESS_CODE" in caplog.text) == warned
+    assert "xx" not in caplog.text
