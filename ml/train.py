@@ -173,10 +173,13 @@ def clip_source(signer: str) -> str:
 
 
 def split(clips: list[Clip], test_signer: str | None, rng: np.random.Generator):
-    """Hold out a whole signer when there is more than one; otherwise 20% of each sign."""
-    signers = Counter(c.signer for c in clips)
-    if len(signers) > 1:
-        held = test_signer or min(signers, key=signers.get)
+    """Hold out a whole signer: the one asked for, or whoever has the fewest clips among those with
+    enough to set a pass score from. Without two such signers, 20% of each sign: a test on a handful
+    of clips says little, and holding out the only one with many would leave little to learn from."""
+    signers = Counter(c.signer for c in clips if c.label != IDLE_LABEL)
+    enough = [s for s in signers if signers[s] >= MIN_CLIPS_FOR_THRESHOLD]
+    if len({c.signer for c in clips}) > 1 and (test_signer or len(enough) > 1):
+        held = test_signer or min(enough, key=signers.get)
         train = [c for c in clips if c.signer != held]
         test = [c for c in clips if c.signer == held]
         return train, test, f"signer {held} held out"
@@ -319,9 +322,13 @@ def train(clips_dir: Path | list[Path], out: Path, epochs: int, seed: int, test_
     # The idle class always exists: windows split evenly between two signs are
     # labelled with it even when nobody has recorded "no sign" takes.
     labels = sorted({c.label for c in train_clips} | {IDLE_LABEL})
+    left_out = sorted({c.label for c in test_clips} - set(labels))
     test_clips = [c for c in test_clips if c.label in labels]
     print(f"{len(train_clips)} training clips, {len(test_clips)} test clips, "
           f"{len(labels) - 1} signs plus no-sign ({split_note})")
+    if left_out:
+        print(f"WARNING: {len(left_out)} signs have clips only by who was held out for the test, so the model "
+              f"will not know them: {', '.join(left_out)}. Record them with somebody else too.")
 
     model = SignNet(len(labels), temporal_conv=temporal_conv)
     if not temporal_conv:
@@ -418,6 +425,7 @@ def train(clips_dir: Path | list[Path], out: Path, epochs: int, seed: int, test_
     tested = {c.label for c in test_clips}
     untested = [label for label in labels if label != IDLE_LABEL and label not in tested]
     report["signs_without_test_clips"] = untested
+    report["signs_left_out"] = left_out
     if untested:
         print(f"WARNING: {len(untested)} of {len(labels) - 1} signs had no held-out clip, so the "
               f"accuracy above does not cover them: {', '.join(untested)}. Record at least 5 clips per sign.")
@@ -482,7 +490,9 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, default=here.parent / "server" / "models" / "signs.onnx")
     parser.add_argument("--epochs", type=int, default=80)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--test-signer", help="signer id to hold out (default: the one with fewest clips)")
+    parser.add_argument("--test-signer",
+                        help="signer id to hold out (default: of those with at least "
+                             f"{MIN_CLIPS_FOR_THRESHOLD} clips the one with fewest; without two such, 20%% of each sign)")
     parser.add_argument("--runs", type=Path, default=here / "runs")
     parser.add_argument("--init", type=Path, help="checkpoint from pretrain.py to start from")
     parser.add_argument("--test-clips", type=Path, nargs="+",

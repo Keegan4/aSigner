@@ -10,7 +10,7 @@ from data import (
     Clip, augment, close_pool, live_windows, load_clips, middle_window, mirror, to_model_input, window,
     window_frames,
 )
-from train import RegionEncoder, SignNet, export, pick_device, probabilities, threshold_curve, train, training_batch
+from train import RegionEncoder, SignNet, export, pick_device, probabilities, split, threshold_curve, train, training_batch
 
 from app.recognition.features import (
     CLIP_FRAMES, COORDINATE_SIZE, FRAME_SIZE, IDLE_LABEL, LEFT_HAND, NORMALISED_PARTS,
@@ -445,3 +445,30 @@ def test_held_out_outside_signers_are_tested_and_one_signer_words_keep_the_cauti
     with pytest.raises(SystemExit, match="share signers"):
         train([tmp_path / "letters"], out, epochs=1, seed=0, test_signer=None, runs=tmp_path / "runs",
               test_dirs=[tmp_path / "letters"])
+
+
+def clips_by(**counts):
+    """Unread clips: `split` looks only at who signed what."""
+    return [Clip(frames=None, label="AB"[n % 2], signer=signer, fps=25) for signer, many in counts.items()
+            for n in range(many)]
+
+
+def test_whoever_has_the_fewest_clips_is_tested_on_only_with_enough_of_them():
+    rng = np.random.default_rng(0)
+    train_clips, test_clips, note = split(clips_by(u1=100, u2=40, visitor=1), None, rng)
+    assert note == "signer u2 held out" and len(test_clips) == 40
+    assert {c.signer for c in train_clips} == {"u1", "visitor"}
+    # Of one person with many clips and one with a few, neither can be spared.
+    train_clips, test_clips, note = split(clips_by(u1=100, visitor=5), None, rng)
+    assert "optimistic" in note and 0 < len(test_clips) < 30 and len(train_clips) + len(test_clips) == 105
+    # Whoever is asked for is held out, however few they have.
+    assert split(clips_by(u1=100, visitor=5), "visitor", rng)[2] == "signer visitor held out"
+
+
+def test_training_says_which_signs_it_leaves_out(tmp_path, capsys):
+    write_clips(tmp_path / "own", signers=("u1",), per_sign=4, counts={"C": 0})
+    write_clips(tmp_path / "other", signers=("u2",), per_sign=2)
+    report = train([tmp_path / "own", tmp_path / "other"], tmp_path / "signs.onnx", epochs=1, seed=0,
+                   test_signer="u2", runs=tmp_path / "runs")
+    assert report["signs_left_out"] == ["C"]
+    assert "will not know them: C." in capsys.readouterr().out

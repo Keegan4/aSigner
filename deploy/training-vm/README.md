@@ -162,8 +162,8 @@ Then train twice, each time into a file of its own. **Without `--out`, `train.py
 .venv/Scripts/python train.py --clips ../server/data/clips data/collected --test-signer nobody --out ../server/models/new.onnx
 ```
 
-- Always name the person to test on. Left to itself, `train.py` holds out whoever has the fewest clips, which may be a single take from trying the page: the accuracy then rests on that one take.
-- What only the person held out has recorded is left out of the model, without a word.
+- Name the person to test on. Left to itself, `train.py` holds out whoever has the fewest clips of those with at least 30, which may not be who recorded the most signs.
+- What only the person held out has recorded is left out of the model; `train.py` warns which signs those are.
 - To keep the letters of the installed model, add the clips and options it was trained with to both commands ([letters from many signers](../../README.md#letters-from-many-signers-optional)).
 - Takes that somebody deletes are gone from `data/collected` after the next pull. A model trained before keeps what it learnt from them, so train again if you were asked to remove somebody.
 
