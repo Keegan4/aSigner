@@ -234,7 +234,8 @@ function LoadedTracker({ onFail, ...props }: ComponentProps<Tracker> & { onFail:
 function NoPicture({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <Stage>
-      <p role="alert" className="max-w-sm">
+      {/* Room for what CameraStage has in its corner, when large text fills the picture. */}
+      <p role="alert" className="max-w-sm pt-6">
         {message}
       </p>
       <Button size="sm" onClick={onRetry}>

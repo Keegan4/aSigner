@@ -66,6 +66,15 @@ test("the camera check says what is seen on a device that tracks few frames as w
   await expect(right).toContainText(/Seen$/);
   await page.evaluate(() => void (window.e2eSign = null));
   await expect(right).toContainText("Not seen");
+  await expect(page.locator("dl > div").filter({ hasText: "Tracking rate" })).toContainText("Reading a sign takes at least 5.");
+});
+
+test("the camera check does not go on seeing a hand once the camera gives no pictures", async ({ page }) => {
+  await page.goto("/check");
+  const right = page.locator("dl > div").filter({ hasText: "Right hand" });
+  await expect(right).toContainText(/Seen$/);
+  await page.evaluate(() => void (window.e2ePaused = true));
+  await expect(right).toContainText("Not seen");
 });
 
 test("a video says in plain words that the browser cannot run the hand tracker", async ({ page }) => {

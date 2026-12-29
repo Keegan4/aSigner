@@ -180,3 +180,27 @@ test.describe("on a small phone with large text", () => {
     }
   });
 });
+
+test("large text about the camera is not covered by the status in the corner", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript((words) => void (window.e2eTrouble = words), REFUSED);
+  await page.goto("/translate");
+  await page.addStyleTag({ content: "html { font-size: 32px }" });
+  const words = said(page, "The camera is not allowed");
+  await expect(words).toBeVisible();
+  const status = main(page).locator("[aria-hidden]").getByText("Connected", { exact: true });
+  const line = await words.evaluate((p) => {
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    return range.getBoundingClientRect().top;
+  });
+  const { y, height } = (await status.boundingBox())!;
+  expect(y + height).toBeLessThanOrEqual(line);
+});
+
+test("the camera check does not call it a fault that nobody is signed in", async ({ page, consoleErrors }) => {
+  await page.request.post("/api/auth/logout");
+  await page.goto("/check");
+  await expect(main(page)).toContainText("Not checked, because you are signed out");
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
+});
