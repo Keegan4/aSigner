@@ -27,13 +27,11 @@ export type StageOverlay =
 export function CameraStage({
   overlay = { kind: "none" },
   corner,
-  className,
   children,
 }: {
   overlay?: StageOverlay;
   /** A small status shown in the top-right corner, for example the connection. */
   corner?: ReactNode;
-  className?: string;
   children: ReactNode;
 }) {
   const recording = overlay.kind === "recording";
@@ -43,7 +41,6 @@ export function CameraStage({
         // Never higher than the screen: on a phone laid on its side the hands would be below its edge.
         "relative mx-auto w-full max-w-[max(17rem,calc((100svh-5rem)*4/3))] rounded-card transition-shadow duration-150",
         recording && "ring-4 ring-danger ring-offset-2 ring-offset-background",
-        className,
       )}
     >
       {children}

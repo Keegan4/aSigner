@@ -7,14 +7,12 @@ import { cn } from "@/lib/cn";
 export function GlossTokens({
   glosses,
   size = "md",
-  className,
 }: {
   glosses: string[];
   size?: "sm" | "md" | "lg";
-  className?: string;
 }) {
   return (
-    <span className={cn("inline-flex flex-wrap gap-1.5", className)}>
+    <span className="inline-flex flex-wrap gap-1.5">
       {glosses.map((gloss, i) => (
         <span key={i} className="contents">
           {i > 0 && " "}

@@ -71,12 +71,6 @@ export const IconCircleX = (p: IconProps) => (
   </Icon>
 );
 
-export const IconCircleDashed = (p: IconProps) => (
-  <Icon {...p}>
-    <circle cx="12" cy="12" r="9" strokeDasharray="3.5 3.6" />
-  </Icon>
-);
-
 export const IconArrowLeft = (p: IconProps) => (
   <Icon {...p}>
     <path d="M19 12H5M11 6l-6 6 6 6" />
@@ -227,21 +221,6 @@ export const IconDownload = (p: IconProps) => (
   </Icon>
 );
 
-export const IconUpload = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M12 16V5M7 9.5l5-5 5 5" />
-    <path d="M5 20h14" />
-  </Icon>
-);
-
-export const IconSignal = (p: IconProps) => (
-  <Icon {...p}>
-    <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
-    <path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8" />
-    <path d="M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14" />
-  </Icon>
-);
-
 export const IconEye = (p: IconProps) => (
   <Icon {...p}>
     <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
@@ -270,12 +249,6 @@ export const IconSignIn = (p: IconProps) => (
   </Icon>
 );
 
-export const IconSparkle = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M12 3.5l2 6.5 6.5 2-6.5 2-2 6.5-2-6.5-6.5-2 6.5-2z" />
-  </Icon>
-);
-
 export const IconShield = (p: IconProps) => (
   <Icon {...p}>
     <path d="M12 3.5l7.5 3v5.5c0 4.5-3.2 7.6-7.5 8.5-4.3-.9-7.5-4-7.5-8.5V6.5z" />
@@ -300,12 +273,5 @@ export const IconWarningOctagon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M8.3 3.5h7.4l4.8 4.8v7.4l-4.8 4.8H8.3l-4.8-4.8V8.3z" />
     <path d="M12 8v4.5M12 15.5v.01" />
-  </Icon>
-);
-
-export const IconLetter = (p: IconProps) => (
-  <Icon {...p}>
-    <rect x="4" y="4" width="16" height="16" rx="2" />
-    <path d="M9 16l3-8 3 8M10 13.5h4" />
   </Icon>
 );

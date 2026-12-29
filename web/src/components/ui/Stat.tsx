@@ -13,14 +13,12 @@ const COLUMNS = {
 /** A row of figures: a description list, so each label stays tied to its value. */
 export function StatGrid({
   columns = 3,
-  className,
   children,
 }: {
   columns?: keyof typeof COLUMNS;
-  className?: string;
   children: ReactNode;
 }) {
-  return <dl className={cn("grid gap-3", COLUMNS[columns], className)}>{children}</dl>;
+  return <dl className={cn("grid gap-3", COLUMNS[columns])}>{children}</dl>;
 }
 
 const TONE = {

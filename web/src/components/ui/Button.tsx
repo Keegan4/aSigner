@@ -152,7 +152,8 @@ export function TextLink({
     return (
       <a href={href} target="_blank" rel="noreferrer" className={cn(classes, "inline-flex items-center gap-1")} {...rest}>
         {children}
-        <ExternalMark />
+        <IconExternal size={14} />
+        <span className="sr-only">(opens in a new tab)</span>
       </a>
     );
   }
@@ -167,16 +168,6 @@ export function TextLink({
     <Link href={href} className={classes} {...rest}>
       {children}
     </Link>
-  );
-}
-
-/** The "opens in a new tab" mark for external links, with a text equivalent. */
-export function ExternalMark() {
-  return (
-    <>
-      <IconExternal size={14} />
-      <span className="sr-only">(opens in a new tab)</span>
-    </>
   );
 }
 
@@ -196,7 +187,6 @@ const OPTION: Record<OptionState, string> = {
 export function OptionButton({
   state = "idle",
   shortcut,
-  className,
   children,
   ...rest
 }: {
@@ -210,7 +200,6 @@ export function OptionButton({
       className={cn(
         "flex min-h-16 w-full items-center justify-between gap-3 rounded-card border-2 px-4 py-3 text-left font-mono text-xl font-semibold transition-colors duration-150 ease-standard disabled:cursor-default",
         OPTION[state],
-        className,
       )}
       {...rest}
     >
@@ -241,7 +230,6 @@ export function OptionButton({
 /** A column header's sort control. Put aria-sort on the <th> around it. */
 export function SortButton({
   direction,
-  className,
   children,
   ...rest
 }: { direction: "ascending" | "descending" | null } & ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -251,7 +239,6 @@ export function SortButton({
       className={cn(
         "inline-flex min-h-7 items-center gap-0.5 rounded-sm font-medium transition-colors hover:text-foreground",
         direction ? "text-foreground" : "text-muted",
-        className,
       )}
       {...rest}
     >
