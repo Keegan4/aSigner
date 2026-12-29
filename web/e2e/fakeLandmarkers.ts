@@ -4,6 +4,8 @@ declare global {
   interface Window {
     /** Loading the trackers takes until this is done. */
     e2eTrackers?: Promise<void>;
+    /** How many of them are there: each takes a lot of memory until it is closed. */
+    e2eTrackersOpen?: number;
   }
 }
 
@@ -12,9 +14,11 @@ type Trackers = { closed: boolean };
 /** Takes the place of src/lib/tracking/landmarkers.ts: a video in which "A" is held up all along (see FakeTracker), or no hand when `e2eSign` is null. */
 export async function loadTrackers(): Promise<Trackers> {
   await window.e2eTrackers;
+  window.e2eTrackersOpen = (window.e2eTrackersOpen ?? 0) + 1;
   return { closed: false };
 }
 export function closeTrackers(trackers: Trackers) {
+  if (!trackers.closed) window.e2eTrackersOpen!--;
   trackers.closed = true;
 }
 

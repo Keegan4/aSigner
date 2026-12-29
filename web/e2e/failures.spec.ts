@@ -390,6 +390,27 @@ test.describe("translating a video", () => {
     await expect(alert(page)).toHaveCount(0);
   });
 
+  test("uses the trackers that came after the connection had failed", async ({ page }) => {
+    await page.addInitScript(() => {
+      let done = () => {};
+      window.e2eTrackers = new Promise((resolve) => (done = resolve));
+      Object.assign(window, { loaded: done });
+    });
+    let away = true;
+    await page.routeWebSocket("**/ws/translate-video", (ws) => {
+      if (away) void ws.close();
+      else ws.connectToServer();
+    });
+    await choose(page);
+    await start(page).click();
+    await expect(alert(page)).toContainText("The aSigner server cannot be reached right now.");
+    away = false;
+    await page.evaluate(() => (window as unknown as { loaded: () => void }).loaded());
+    await start(page).click();
+    await expect(read(page)).toContainText("A sentence.");
+    expect(await page.evaluate(() => window.e2eTrackersOpen)).toBe(1);
+  });
+
   test("asks to sign in after signing out in another tab, also when only the end is awaited", async ({ page }) => {
     await page.routeWebSocket("**/ws/translate-video", (ws) => {
       const server = ws.connectToServer();

@@ -295,16 +295,20 @@ export function VideoTranslator() {
       const [ws, tracker] = await Promise.all([
         connect(),
         trackers.current ??
-          tracking.loadTrackers().catch((error) => {
-            console.warn(error); // MediaPipe's own words are a page of C++
-            throw new Trouble(NO_TRACKER);
-          }),
+          tracking.loadTrackers().then(
+            (loaded) => {
+              // Here, as nobody waits below any more when connecting has failed meanwhile.
+              if (run.current === mine) trackers.current = loaded;
+              else tracking.closeTrackers(loaded);
+              return loaded;
+            },
+            (error) => {
+              console.warn(error); // MediaPipe's own words are a page of C++
+              throw new Trouble(NO_TRACKER);
+            },
+          ),
       ]);
-      if (run.current !== mine) {
-        if (tracker !== trackers.current) tracking.closeTrackers(tracker);
-        return;
-      }
-      trackers.current = tracker;
+      if (run.current !== mine) return;
       const draw = new DrawingUtils(canvasRef.current!.getContext("2d")!);
       // One recorded in a browser does not say how long it is until its end has been looked for.
       if (!Number.isFinite(video.duration)) await seek(video, PAST_THE_END).catch(() => {});
