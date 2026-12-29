@@ -60,6 +60,14 @@ def weak_at(recogniser: Recogniser, gloss: str) -> dict | None:
     return {"misread": misread, "tested": tested} if tested and misread / tested >= WEAK else None
 
 
+def known_from_one(recogniser: Recogniser) -> set[str]:
+    """The signs, "No sign" included, that the model says it has learnt from one signer only."""
+    info = getattr(recogniser, "info", None)
+    signs = info.get("signs") if isinstance(info, dict) else None
+    signs = signs if isinstance(signs, dict) else {}
+    return {label for label, stats in signs.items() if isinstance(stats, dict) and _count(stats.get("signers")) == 1}
+
+
 def _signs(labels, per_sign) -> list[dict]:
     """Every sign the model can output, with its training clips, held-out clips and
     held-out accuracy where the model records them (models from before it did list

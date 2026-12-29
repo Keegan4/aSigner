@@ -136,6 +136,12 @@ def discard_sample(take: TakeId, who: str = Depends(contributor), db: Session = 
     training.discard_take(db, who, take)
 
 
+@router.delete("/samples/mine", status_code=204, dependencies=[Depends(require_access)])
+def delete_mine(who: str = Depends(contributor), db: Session = Depends(get_db)):
+    """Remove every take this browser has sent, whenever that was."""
+    training.delete_all(db, who)
+
+
 @router.delete("/samples/{sample_id}", status_code=204, dependencies=[Depends(require_access)])
 def delete_sample(sample_id: int, who: str = Depends(contributor), db: Session = Depends(get_db)):
     """Remove one of this browser's own takes, for undoing a bad one."""

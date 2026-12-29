@@ -80,6 +80,7 @@ def normalise_label(raw: str) -> str:
 class SignCount:
     label: str
     description: str
+    sign_bank_url: str | None
     source: str  # "lesson", "custom" or "idle"
     total: int
     mine: int
@@ -103,16 +104,16 @@ def list_signs(
             ).all()
         )
 
-    def row(label: str, description: str, source: str) -> SignCount:
+    def row(label: str, description: str, source: str, url: str | None = None) -> SignCount:
         can_score = None if learnt is None else label in learnt
         return SignCount(
-            label, description, source, totals.get(label, 0), mine.get(label, 0), can_score
+            label, description, url, source, totals.get(label, 0), mine.get(label, 0), can_score
         )
 
     lesson = db.scalars(select(Sign).order_by(Sign.id)).all()
     custom = db.scalars(select(TrainingSign).order_by(TrainingSign.label)).all()
     return [
-        *(row(s.gloss, s.description or "", "lesson") for s in lesson),
+        *(row(s.gloss, s.description or "", "lesson", s.sign_bank_url) for s in lesson),
         *(row(s.label, s.description, "custom") for s in custom),
         row(IDLE_LABEL, "", "idle"),
     ]
@@ -204,6 +205,23 @@ def discard_take(db: Session, contributor: str, take: str) -> None:
         delete(TrainingSample).where(TrainingSample.contributor == contributor, TrainingSample.take == take)
     )
     db.commit()
+
+
+def delete_all(db: Session, contributor: str) -> None:
+    db.execute(delete(TrainingSample).where(TrainingSample.contributor == contributor))
+    db.commit()
+
+
+def takes_by_contributor(db: Session) -> dict[str, dict[str, int]]:
+    """How many takes of each sign every contributor has sent, whoever sent most first."""
+    sample = TrainingSample
+    rows = db.execute(
+        select(sample.contributor, sample.label, func.count()).group_by(sample.contributor, sample.label)
+    )
+    found: dict[str, dict[str, int]] = {}
+    for contributor, label, n in rows:
+        found.setdefault(contributor, {})[label] = n
+    return dict(sorted(found.items(), key=lambda item: (-sum(item[1].values()), item[0])))
 
 
 def delete_sample(db: Session, sample_id: int, contributor: str) -> None:

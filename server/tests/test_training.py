@@ -14,6 +14,7 @@ from app.recognition.features import FRAME_SIZE
 from app.recognition.recogniser import get_recogniser
 from app.routes import training as training_route
 from app.services.training import contributor_id, save_sample
+from app.takes import report
 
 ME = {"X-Contributor": "a" * 32}
 OTHER = {"X-Contributor": "b" * 32}
@@ -53,15 +54,16 @@ def test_access_code(client, monkeypatch):
 
 def test_sign_list_has_lessons_custom_and_idle(client):
     rows = client.get("/api/training/signs").json()
-    assert rows[0] == {"label": "A", "description": "", "source": "lesson", "total": 0, "mine": 0, "can_score": None}
+    assert rows[0] == {"label": "A", "description": "", "source": "lesson", "total": 0, "mine": 0, "can_score": None,
+                       "sign_bank_url": "https://blogs.ntu.edu.sg/sgslsignbank/alphabet/"}
     assert rows[-1]["label"] == "_idle" and rows[-1]["source"] == "idle"
 
     made = client.post("/api/training/signs", json={"label": "  thank you ", "description": "Flat hand from chin"})
     assert made.status_code == 201 and made.json()["label"] == "THANK-YOU"
     custom = [r for r in client.get("/api/training/signs").json() if r["source"] == "custom"]
     assert custom == [
-        {"label": "THANK-YOU", "description": "Flat hand from chin", "source": "custom", "total": 0, "mine": 0,
-         "can_score": None}
+        {"label": "THANK-YOU", "description": "Flat hand from chin", "sign_bank_url": None, "source": "custom",
+         "total": 0, "mine": 0, "can_score": None}
     ]
 
 
@@ -131,6 +133,44 @@ def test_counts_and_undo_are_per_contributor(client):
     assert client.delete(f"/api/training/samples/{first}", headers=ME).status_code == 204
     assert client.delete(f"/api/training/samples/{first}", headers=ME).status_code == 404
     assert counts(client) == {"A": (1, 1), "B": (1, 0)}
+
+
+def test_everything_of_ones_own_can_be_deleted(client):
+    for seed, label in enumerate(["A", "A", "B"]):
+        post(client, take(seed=seed), label=label)
+    post(client, take(seed=3), headers=OTHER)
+    assert client.delete("/api/training/samples/mine").status_code == 400  # whose is not said
+    for _ in range(2):  # the second time there is nothing left
+        assert client.delete("/api/training/samples/mine", headers=ME).status_code == 204
+        assert counts(client, OTHER) == {"A": (1, 1)}
+
+
+def test_the_owner_sees_who_sent_how_much_and_what_to_ask_for(client, db_factory):
+    class Model:
+        labels = ["A", "B", "_idle"]
+        info = {"signs": {"A": {"signers": 1}, "B": {"signers": 9}, "_idle": {"signers": 1}}}
+
+    client.post("/api/training/signs", json={"label": "wave"})
+    glosses = [r["label"] for r in client.get("/api/training/signs").json() if r["source"] == "lesson"]
+    unknown = [g for g in glosses if g not in Model.labels]
+
+    def said() -> str:
+        with db_factory() as db:
+            return report(db, Model(), "https://train.example.org")
+
+    assert said().startswith("0 takes from 0 browsers.")
+    assert "https://train.example.org/train?signs=A,NO-SIGN&takes=10\n" in said()
+    assert f"/train?signs={','.join([*unknown, 'WAVE'])}&takes=10\n" in said()
+
+    for seed in range(10):
+        post(client, take(seed=seed))
+        post(client, take(seed=seed), label="WAVE")
+    post(client, take(), label="WAVE", headers=OTHER)
+    me, other = (contributor_id(h["X-Contributor"]) for h in (ME, OTHER))
+    assert said().startswith("21 takes from 2 browsers.")
+    assert f"{me}: 20 takes\n  A 10, WAVE 10\n\n{other}: 1 take\n  WAVE 1\n" in said()
+    assert "/train?signs=NO-SIGN&takes=10\n" in said()  # a second person has given enough of A
+    assert "WAVE&takes" in said()  # and one is not two
 
 
 def test_only_unrecorded_custom_signs_can_be_removed(client):
