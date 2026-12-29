@@ -48,8 +48,10 @@ export function Meter({
       )}
     >
       <div
-        className={cn("h-full rounded-full transition-[width] duration-300 ease-standard", TONE[tone], "forced-colors:bg-[Highlight]")}
-        style={{ width: `${share * 100}%` }}
+        // Moved and not made wider: a width that changes has the page laid out and painted for every frame of it, and
+        // beside the translator, where bars move all the time, that took half of a slow phone's time.
+        className={cn("h-full rounded-full transition-transform duration-300 ease-standard", TONE[tone], "forced-colors:bg-[Highlight]")}
+        style={{ transform: `translateX(${(share - 1) * 100}%)` }}
       />
     </div>
   );
