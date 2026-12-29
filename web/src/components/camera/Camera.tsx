@@ -40,6 +40,13 @@ function hasWebGL(): boolean {
   return webgl;
 }
 
+/** The drawing has the size the picture began with, and would be stretched once a phone is turned. */
+function keepSize(drawing?: HTMLCanvasElement | null, video?: HTMLVideoElement | null) {
+  if (!drawing || !video?.videoWidth) return;
+  if (drawing.width !== video.videoWidth) drawing.width = video.videoWidth;
+  if (drawing.height !== video.videoHeight) drawing.height = video.videoHeight;
+}
+
 function loadTracker(): Promise<Tracker> {
   if (!hasWebGL()) return Promise.reject(new RequestError(NO_WEBGL));
   void trackingAsked();
@@ -137,6 +144,7 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
       // Asked each time: a phone that is turned changes the picture's shape while the camera runs.
       const video = box.current?.querySelector("video");
       onFrame?.(video ? inCameraShape(frame, video.videoWidth, video.videoHeight) : frame);
+      keepSize(box.current?.querySelector("canvas"), video);
     },
     [onFrame, running, start, tracked],
   );
@@ -148,7 +156,9 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
     [onVideoFrame, shown, start],
   );
   return (
-    <div ref={box} className="@container">
+    // All of the picture is shown, with bars beside one that is not 4:3. CameraTracker would cut an upright one off
+    // above and below, hands included, and stretch the drawing over what is left.
+    <div ref={box} className="@container [&_canvas]:object-contain [&_video]:object-contain">
       <div className="relative">
         {trouble ? (
           <NoPicture message={trouble.text} onRetry={ask} />

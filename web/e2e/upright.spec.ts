@@ -1,13 +1,14 @@
 import type { Page } from "@playwright/test";
 
 import { FRAME_SIZE, POSE, RIGHT_HAND } from "../src/lib/tracking/features";
-import { expect, realPractice, record, result, test } from "./test";
+import { expect, main, realPractice, record, result, test } from "./test";
 
 // A phone that is held or stood upright gives a picture of 480 by 640 when asked for 640 by 480.
 
 const upright = (page: Page) => page.addInitScript(() => void (window.e2eCamera = [480, 640]));
 /** Turns the phone, which changes the picture while the camera runs. */
 const turn = (page: Page, size: [number, number]) => page.evaluate((size) => void (window.e2eCamera = size), size);
+const stage = (page: Page) => main(page).getByTestId("fake-camera");
 
 /** The frames of what was sent: how far apart the shoulders are, and whether there is a left hand. The fake camera has them 0.2 apart. */
 function read(sent: Buffer) {
@@ -53,4 +54,15 @@ test("an attempt in front of an upright phone is scored", async ({ page }) => {
   await page.goto("/lessons/alphabet/practice");
   await record(page).click();
   await expect(result(page)).toContainText("Recognised");
+});
+
+test("all of the picture is shown, and what is drawn on it keeps to it when the phone is turned", async ({ page }) => {
+  await upright(page);
+  await page.goto("/check");
+  const [video, drawing] = [stage(page).locator("video"), stage(page).locator("canvas")];
+  for (const part of [video, drawing]) await expect(part).toHaveCSS("object-fit", "contain");
+  const size = () => drawing.evaluate((c: HTMLCanvasElement) => [c.width, c.height]);
+  await expect.poll(size).toEqual([480, 640]);
+  await turn(page, [640, 480]);
+  await expect.poll(size).toEqual([640, 480]);
 });
