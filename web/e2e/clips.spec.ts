@@ -47,6 +47,43 @@ test("saved clips can be found after the visit, replayed and deleted one by one"
   await expect(button(page, /^Replay/)).toHaveCount(0);
 });
 
+test("clips with no hand for a while are marked, and can be shown alone", async ({ page, api, consoleErrors }) => {
+  await api.reset({ clips: { A: 25 } }); // damaged ones, of which nothing can be said
+  await page.goto("/record/clips");
+  await button(page, "Show clips of A").click();
+  await expect(clips(page)).toHaveCount(20);
+  const only = page.getByRole("switch", { name: /^Only those with no hand seen/ });
+  await expect(only).toHaveCount(0);
+
+  await saveClip(page, "A");
+  await saveClip(page, "A");
+  await page.reload();
+  await button(page, "Show clips of A").click();
+  await expect(clips(page).first()).toContainText("1.0 seconds, no hand seen for 0.5 of them");
+  await expect(only).toHaveAccessibleName(/\(2\)$/);
+  await only.press("Space");
+  await expect(only).toBeChecked();
+  await expect(clips(page)).toHaveCount(2);
+  await expect(button(page, "Show more")).toHaveCount(0);
+  await button(page, /^Delete clip of A/).first().click();
+  await button(page, /^Yes, delete clip of A/).click();
+  await expect(clips(page)).toHaveCount(1);
+  await expect(button(page, /^Delete clip of A/)).toBeFocused();
+  await button(page, /^Delete clip of A/).click();
+  await button(page, /^Yes, delete clip of A/).click();
+  await expect(only).toHaveCount(0); // and the whole list is back
+  await expect(clips(page)).toHaveCount(18);
+  await expect(button(page, "Delete all clips of A")).toBeFocused();
+  expect(await counts(page)).toEqual({ A: 25 });
+
+  // The list does not wait for the marks to work.
+  await page.route("**/api/clips/unseen?*", (route) => route.abort());
+  await page.reload();
+  await button(page, "Show clips of A").click();
+  await expect(clips(page)).toHaveCount(20);
+  forgive(consoleErrors, /ERR_FAILED/);
+});
+
 test("all clips of a sign are deleted at once, after asking", async ({ page, api }) => {
   await api.reset({ clips: { A: 45, B: 1 } });
   await page.goto("/record");

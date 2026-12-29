@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from app.core.config import get_settings
+from app.recognition.features import LEFT_HAND, POSE
 
 
 # Reading a folder gives Python's interpreter lock away at every file. Threads that do so at once
@@ -58,13 +59,8 @@ def list_clips(
     the clips of this page are opened, and of those only the lengths are read.
     """
     folder = clips_dir / label
-    found = []  # (time, id)
     with _reading:
-        for path in folder.glob(f"{signer}_*.npz"):
-            try:
-                found.append((path.stat().st_mtime_ns, path.stem))
-            except FileNotFoundError:
-                continue  # deleted since
+        found = _dated(folder, signer)
         if before is not None:
             found = [clip for clip in found if clip < before]
         page = heapq.nlargest(limit, found)
@@ -74,6 +70,43 @@ def list_clips(
         for (at, clip_id), length in zip(page, lengths)
     ]
     return clips, page[-1] if len(found) > limit else None
+
+
+def _dated(folder: Path, signer: str) -> list[tuple[int, str]]:
+    """The time and id of each of the signer's clips in a folder. Called with `_reading` held."""
+    found = []
+    for path in folder.glob(f"{signer}_*.npz"):
+        try:
+            found.append((path.stat().st_mtime_ns, path.stem))
+        except FileNotFoundError:
+            continue  # deleted since
+    return found
+
+
+# The share of a clip's frames with a hand in them below which it is worth another look.
+# Must match WELL_SEEN in web/src/lib/takes.ts.
+WELL_SEEN = 0.75
+
+
+def list_unseen(clips_dir: Path, signer: str, label: str, limit: int) -> list[dict]:
+    """Those of the signer's newest `limit` clips in which no hand was seen for much of the time, newest first.
+
+    `hand` is the number of frames with a hand. Unlike the list, this unpacks the clips, 0.3 ms for each.
+    """
+    folder = clips_dir / label
+    with _reading:
+        unseen = []
+        for at, clip_id in heapq.nlargest(limit, _dated(folder, signer)):
+            try:
+                with np.load(folder / f"{clip_id}.npz") as clip:
+                    frames, fps = clip["frames"], float(clip["fps"])
+                hand = int(frames[:, LEFT_HAND:POSE].any(axis=1).sum())
+            except Exception:  # damaged, as in _length, or deleted since
+                continue
+            if hand < WELL_SEEN * len(frames):
+                saved_at = datetime.fromtimestamp(at / 1e9, timezone.utc)
+                unseen.append({"id": clip_id, "saved_at": saved_at, "frames": len(frames), "fps": fps, "hand": hand})
+    return unseen
 
 
 def _length(path: Path) -> dict:

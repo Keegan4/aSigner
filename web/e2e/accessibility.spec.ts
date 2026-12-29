@@ -114,6 +114,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Delete all clips of B" }).click();
       await expectAccessible(page, "a clip replayed, and others about to be deleted");
 
+      await page.getByRole("switch", { name: /^Only those with no hand seen/ }).press("Space");
+      await expectAccessible(page, "only some of the clips");
       await page.goto("/record");
       await handComesLate(page);
       await page.getByRole("button", { name: "Record", exact: true }).click();

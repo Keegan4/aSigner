@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handText, lengthText, pointsOf, splitFrames } from "./clips";
+import { handText, lengthText, pointsOf, splitFrames, unseenText } from "./clips";
 import { FRAME_SIZE, LEFT_HAND, POSE, RIGHT_HAND } from "./tracking/features";
 
 describe("a clip read back", () => {
@@ -23,5 +23,6 @@ describe("a clip read back", () => {
     const clip = { id: "u1_a", saved_at: "" };
     expect(lengthText({ ...clip, frames: 29, fps: 30 })).toBe("1.0 seconds");
     expect(lengthText({ ...clip, frames: null, fps: null })).toMatch(/Damaged/);
+    expect(unseenText({ ...clip, frames: 20, fps: 20, hand: 9 })).toBe("no hand seen for 0.6 of them");
   });
 });

@@ -5,6 +5,8 @@ import { FRAME_SIZE, HAND_POINTS, POSE, POSE_POINTS } from "@/lib/tracking/featu
 /** One clip saved on /record (GET /api/clips). The length is null when the file is damaged. */
 export type Clip = { id: string; saved_at: string; frames: number | null; fps: number | null };
 export type ClipPage = { clips: Clip[]; next: string | null };
+/** One in which no hand was seen for over a quarter of the time: `hand` is the number of frames with one. */
+export type UnseenClip = Clip & { frames: number; fps: number; hand: number };
 
 const PAGE = 20;
 /** The most the server gives at once. */
@@ -15,6 +17,11 @@ export function fetchClips(user: number, label: string, { before, shown = 0 }: {
   const limit = Math.min(Math.max(PAGE, shown), MAX_PAGE);
   const query = new URLSearchParams({ label, limit: String(limit), ...(before && { before }) });
   return getJson<ClipPage>(`/api/clips?${query}`, { headers: actingAs(user) });
+}
+
+/** Those among the user's clips of a sign, of every page of the list, newest first; null when signed out. */
+export function fetchUnseen(user: number, label: string): Promise<UnseenClip[] | null> {
+  return getJson<UnseenClip[]>(`/api/clips/unseen?${new URLSearchParams({ label })}`, { headers: actingAs(user) });
 }
 
 /** A clip frame by frame; null when signed out. */
@@ -51,3 +58,5 @@ export const handText = (frames: Float32Array[]) =>
 
 export const lengthText = ({ frames, fps }: Clip) =>
   frames && fps ? `${(frames / fps).toFixed(1)} seconds` : "Damaged: length unknown";
+
+export const unseenText = ({ frames, fps, hand }: UnseenClip) => `no hand seen for ${((frames - hand) / fps).toFixed(1)} of them`;

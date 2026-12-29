@@ -25,6 +25,7 @@ from app.services.clips import (
     find_clips,
     get_clips_dir,
     list_clips,
+    list_unseen,
     read_frames,
     signer_id,
     write_clip,
@@ -118,6 +119,22 @@ def own_clips(
         cursor = (int(match[1]), match[2])
     clips, after = list_clips(clips_dir, signer_id(user.id), label, limit, cursor)
     return {"clips": clips, "next": after and f"{after[0]}-{after[1]}"}
+
+
+@router.get("/unseen")
+@uses_clips
+def unseen_clips(
+    label: str,
+    user: User = Depends(current_user),
+    clips_dir: Path = Depends(get_clips_dir),
+):
+    """Those of the user's clips of one sign in which no hand was seen for over a quarter of the time,
+    newest first. None of "No sign", where hands may be out of view."""
+    if not _SAFE.fullmatch(label):
+        raise HTTPException(404, "Unknown sign.")
+    if label == IDLE_LABEL:
+        return []
+    return list_unseen(clips_dir, signer_id(user.id), label, get_settings().max_clips_per_sign)
 
 
 @router.get("/{label}/{clip_id}")

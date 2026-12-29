@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import type { Seed } from "./server";
-import { expect, forgive, handComesLate, realPractice, result, show, test } from "./test";
+import { expect, forgive, handComesLate, realPractice, result, saveClip, show, test } from "./test";
 
 declare global {
   interface Window {
@@ -248,6 +248,11 @@ for (const [where, viewport, fontSize] of [
     await page.getByRole("button", { name: "Record", exact: true }).click();
     await expect(page.getByRole("button", { name: "Keep it anyway" })).toBeVisible();
     await check("a take that was not saved");
+    await saveClip(page, "B");
+    await page.goto("/record/clips");
+    await page.getByRole("button", { name: "Show clips of B" }).click();
+    await expect(page.getByRole("switch", { name: /^Only those with no hand seen/ })).toBeVisible();
+    await check("clips with no hand for a while");
 
     await context.clearCookies();
     for (const path of ["/", "/progress"]) {

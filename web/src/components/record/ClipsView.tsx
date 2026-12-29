@@ -11,11 +11,12 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { IconRecord } from "@/components/ui/Icons";
 import { Shell } from "@/components/ui/Shell";
 import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { Switch } from "@/components/ui/Switch";
 import { useFocusAfter } from "@/hooks/useFocusAfter";
 import { useLoad } from "@/hooks/useLoad";
 import { useOwnList } from "@/hooks/useOwnList";
 import { getJson } from "@/lib/api";
-import { type Clip, type ClipPage, fetchClips, lengthText } from "@/lib/clips";
+import { type Clip, type ClipPage, fetchClips, fetchUnseen, lengthText, type UnseenClip, unseenText } from "@/lib/clips";
 import { timeText } from "@/lib/dates";
 import { isOtherUser, withMe } from "@/lib/request";
 import { signName } from "@/lib/takes";
@@ -193,19 +194,28 @@ function ClipList({
   /** Told when somebody else has signed in. */
   onRefused: (error: unknown) => void;
 }) {
-  const { state, setData, retry } = useLoad<ClipPage | null>(
-    (page) => fetchClips(user, label, { shown: page?.clips.length }),
+  const { state, setData, retry } = useLoad<(ClipPage & { unseen: UnseenClip[] }) | null>(
+    async (page) => {
+      const [list, unseen] = await Promise.all([
+        fetchClips(user, label, { shown: page?.clips.length }),
+        fetchUnseen(user, label).catch(() => null), // the list is of use without it
+      ]);
+      return list && { ...list, unseen: unseen ?? [] };
+    },
     { stay: true }, // with the further ones that were loaded
   );
   const [loadingMore, setLoadingMore] = useState(false);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState<string | null>(null);
+  const [onlyUnseen, setOnlyUnseen] = useState(false);
   const focusAfter = useFocusAfter(state);
 
   if (state.status === "loading") return <LoadingBlock label="Loading the clips…" lines={2} />;
   if (state.status === "error") return <ServerUnreachable message={state.message} onRetry={retry} />;
   if (!state.data) return <SignInPrompt to="see your recorded clips" />;
-  const { clips, next } = state.data;
+  const { unseen, next } = state.data;
+  const only = onlyUnseen && unseen.length > 0;
+  const clips: Clip[] = only ? unseen : state.data.clips;
 
   async function more(before: string) {
     setLoadingMore(true);
@@ -213,7 +223,7 @@ function ClipList({
       const page = await fetchClips(user, label, { before });
       setFailed(false);
       focusAfter(page?.clips.length ? `[data-clip-id="${page.clips[0].id}"]` : null); // reading goes on there
-      setData((p) => page && (p?.next === before ? { clips: [...p.clips, ...page.clips], next: page.next } : p));
+      setData((p) => page && (p?.next === before ? { ...p, clips: [...p.clips, ...page.clips], next: page.next } : p));
     } catch (e) {
       if (isOtherUser(e)) onRefused(e);
       else setFailed(true);
@@ -223,24 +233,36 @@ function ClipList({
 
   return (
     <div className="flex flex-col gap-3">
+      {unseen.length > 0 && (
+        <Switch
+          checked={only}
+          onChange={(e) => setOnlyUnseen(e.target.checked)}
+          label={`Only those with no hand seen for a while (${unseen.length})`}
+        />
+      )}
       <ul className="flex flex-col divide-y divide-line border-t border-line">
         {clips.map((clip, i) => {
           const when = whenText(clip);
           const name = `clip of ${signName(label)} from ${when}`;
           const shown = playing === clip.id;
+          const gap = unseen.find((c) => c.id === clip.id);
           return (
             <li key={clip.id} data-clip-id={clip.id} tabIndex={-1} className="flex flex-col gap-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                 <p className="text-sm">
                   <time dateTime={clip.saved_at}>{when}</time>
                   <span className="text-muted"> · {lengthText(clip)}</span>
+                  {gap && <span className="text-warning-fg">, {unseenText(gap)}</span>}
                 </p>
                 <Deletable
                   name={name}
                   focusId={clip.id}
                   onDelete={async () => {
                     const gone = await onDelete(clip, (clips[i + 1] ?? clips[i - 1])?.id);
-                    if (gone) setData((p) => p && { ...p, clips: p.clips.filter((c) => c.id !== clip.id) });
+                    if (gone) {
+                      const others = <T extends Clip>(some: T[]) => some.filter((c) => c.id !== clip.id);
+                      setData((p) => p && { ...p, clips: others(p.clips), unseen: others(p.unseen) });
+                    }
                     return gone;
                   }}
                 >
@@ -267,7 +289,7 @@ function ClipList({
           More clips could not be loaded. Try again.
         </Callout>
       )}
-      {next && (
+      {next && !only && (
         <Button size="sm" className="self-center" loading={loadingMore} onClick={() => more(next)}>
           Show more
         </Button>

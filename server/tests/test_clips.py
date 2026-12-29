@@ -11,8 +11,8 @@ from sqlalchemy import func, select
 from app.core.config import get_settings
 from app.main import app
 from app.models import User
-from app.recognition.features import FRAME_SIZE, normalise
-from app.services.clips import count_clips, get_clips_dir, list_clips
+from app.recognition.features import FRAME_SIZE, LEFT_HAND, POSE, RIGHT_HAND, normalise
+from app.services.clips import count_clips, get_clips_dir, list_clips, list_unseen
 
 
 @pytest.fixture
@@ -257,6 +257,43 @@ def test_a_page_opens_only_its_own_files_and_unpacks_no_frames(signed_in, clips_
     assert sum(unpacked) < 1000  # one frame alone is 1024 bytes
 
 
+def with_hand(pattern: str) -> bytes:
+    """One frame for each character: L and R have that hand, a dot has none."""
+    frames = np.frombuffer(clip_bytes(len(pattern)), dtype="<f4").reshape(-1, FRAME_SIZE).copy()
+    for frame, seen in zip(frames, pattern):
+        if seen != "L":
+            frame[LEFT_HAND:RIGHT_HAND] = 0
+        if seen != "R":
+            frame[RIGHT_HAND:POSE] = 0
+    return frames.tobytes()
+
+
+def test_clips_with_no_hand_for_a_while_are_named_newest_first(signed_in, user, other, clips_dir, monkeypatch):
+    signed_in.post(f"/test/login/{other.id}")
+    post(signed_in, with_hand("....RRRR"))
+    signed_in.post(f"/test/login/{user.id}")
+    ids = {}
+    for i, pattern in enumerate(["....RRRR", "..RRRRLL", "RRRRR...", "........"]):
+        ids[pattern] = post(signed_in, with_hand(pattern), fps=8).json()["id"]
+        os.utime(clips_dir / "A" / f"{ids[pattern]}.npz", (1_800_000_000 + i, 1_800_000_000 + i))
+    post(signed_in, with_hand("....RRRR"), label="B")
+    post(signed_in, with_hand("....RRRR"), label="_idle")
+    (clips_dir / "A" / f"u{user.id}_damaged.npz").write_bytes(b"")
+
+    found = signed_in.get("/api/clips/unseen?label=A").json()
+    assert [(c["id"], c["hand"]) for c in found] == [(ids["........"], 0), (ids["RRRRR..."], 5), (ids["....RRRR"], 4)]
+    assert found[2] == {"id": ids["....RRRR"], "saved_at": "2027-01-15T08:00:00+00:00", "frames": 8, "fps": 8, "hand": 4}
+    assert signed_in.get("/api/clips/unseen?label=_idle").json() == []  # resting hands may be out of view
+    assert signed_in.get("/api/clips/unseen?label=C").json() == []
+    assert signed_in.get("/api/clips/unseen?label=..").status_code == 404
+
+    os.remove(clips_dir / "A" / f"u{user.id}_damaged.npz")
+    monkeypatch.setattr(get_settings(), "max_clips_per_sign", 2)  # no more are looked at than may be kept
+    assert [c["hand"] for c in signed_in.get("/api/clips/unseen?label=A").json()] == [0, 5]
+    signed_in.post("/api/auth/logout")
+    assert signed_in.get("/api/clips/unseen?label=A").status_code == 401
+
+
 def test_a_damaged_clip_is_listed_and_can_be_deleted(signed_in, user, clips_dir):
     (clips_dir / "A").mkdir()
     whole = post(signed_in, clip_bytes()).json()["id"]
@@ -331,7 +368,8 @@ def test_a_label_or_id_cannot_lead_elsewhere(signed_in, user, clips_dir, trick):
     assert signed_in.get("/api/clips/counts").json() == {"A": 1}
 
 
-@pytest.mark.parametrize("read", [count_clips, lambda folder, signer: list_clips(folder, signer, "A", 20)])
+@pytest.mark.parametrize("read", [count_clips, lambda folder, signer: list_clips(folder, signer, "A", 20),
+                                  lambda folder, signer: list_unseen(folder, signer, "A", 20) == []])
 def test_folders_are_read_by_one_request_at_a_time(signed_in, user, clips_dir, monkeypatch, read):
     """Together, each takes many times as long, and so does everything else."""
     post(signed_in, clip_bytes())
