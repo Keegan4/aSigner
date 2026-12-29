@@ -182,9 +182,9 @@ SELECT id, label, frame_count, fps, contributor, frames FROM training_samples;
 
 ## Looking after it
 
-- Update after new code is merged: back up, then `git pull && docker compose up -d --build` (add `--profile tunnel` if you use it).
-- Back up: `docker compose exec postgres pg_dump -U asigner asigner > backup.sql`, and keep a copy of `.env`.
-- Restore, or go back to an older version: as in the [main README](../../README.md#go-back-to-an-older-version), with the commands run in this folder. An older version does not start before the newer migrations are undone.
+- Back up: `docker compose exec postgres pg_dump -U asigner asigner > ~/asigner-backup.sql`, and keep a copy of `.env`.
+- Update after new code is merged: ask people to pause, back up, write down what `docker compose exec server alembic current` and `git rev-parse --short HEAD` print, then `git pull && docker compose up -d --build` (add `--profile tunnel` if you use it). The page is away for up to half a minute. A take recorded meanwhile waits in the page to be saved again; one in a page opened before 27 December 2026 is lost, and the page says so. If your `.env` is from before then and you use a tunnel with a fixed address, add `PUBLIC_URL` to it ([.env.example](.env.example)).
+- Restore, or [go back to an older version](../../README.md#go-back-to-an-older-version): as in the main README, with the commands run in this folder and without those for the clips and the model.
 - Delete a bad take: `docker compose exec postgres psql -U asigner -c "DELETE FROM training_samples WHERE id = 123"`
 - Remove a sign someone added by mistake: on the page, while it has no takes, or with `DELETE FROM training_signs WHERE label = 'TYPO'` (and its takes, if any, from `training_samples`).
 - Somebody guessing the access code shows in `docker compose logs server` as "Wrong access code for /train", once a minute with their number. A long random code is not found that way; the server says when it starts if yours is short.

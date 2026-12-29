@@ -14,7 +14,7 @@ Built so far:
 - Lesson, practice, quiz, review and progress screens, and a search for a sign by its name on the home page. Progress includes the last two weeks of attempts and the signs recognised least often, which can be practised in one go.
 - Translator: live sign segmentation over a WebSocket, local Ollama sentence layer with a plain-gloss fallback, and a history page with delete and speech.
 - Video translator (`/translate/video`): translate a recorded video instead of the live camera, with every model window's top guesses shown and downloadable as JSON. A debugging aid for the model. The video is tracked in the browser; only landmarks and their video times are sent, and sentences are only saved when asked.
-- Training page (`/train`): anyone with an access code records labelled takes, and can add signs of their own, into Postgres. No account needed; only landmarks and the label are stored. Meant to run on its own VM ([deploy/training-vm](deploy/training-vm/README.md)); A link can ask for certain signs (`/train?signs=GOOD,BAD,NO-SIGN&takes=10`), and `python -m app.takes` shows what has come in ([how to ask somebody](deploy/training-vm/README.md#5-ask-somebody-to-record)). `ml/pull_samples.py` pulls the takes for training.
+- Training page (`/train`): anyone with an access code records labelled takes, and can add signs of their own, into Postgres. No account needed; only landmarks and the label are stored. Meant to run on its own VM ([deploy/training-vm](deploy/training-vm/README.md)). A link can ask for certain signs (`/train?signs=GOOD,BAD,NO-SIGN&takes=10`), and `python -m app.takes` shows what has come in ([how to ask somebody](deploy/training-vm/README.md#5-ask-somebody-to-record)). `ml/pull_samples.py` pulls the takes for training.
 
 - A trained sign model (`server/models/signs.onnx`): the letters A–Z and 8 words (BAD, FRIEND, GOOD, HELP, NAME, NO, PLEASE, YES). Its own report, stored in the file, gives 94% top-1 on 4,553 held-out clips.
 
@@ -74,55 +74,70 @@ npm run e2e
 
 1. In Google Cloud Console, create an OAuth client of type "Web application".
 2. Add the redirect URI `http://localhost:3000/api/auth/callback`.
-3. Copy `.env.example` to `.env` and fill in `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and a long random `SESSION_SECRET`.
+3. Copy `.env.example` to `.env`, fill in `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and a long random `SESSION_SECRET`, and start the server again.
+
+To try the app on your own machine without Google, set `DEV_LOGIN=true` in `.env` instead: "Sign in" then signs in a made-up local user. It is ignored unless `FRONTEND_URL` is localhost.
 
 ### Docker
 
-Copy `.env.example` to `.env` first; Compose does not start without it. `docker compose up --build` starts Postgres, Ollama, the server and the web app. The `ollama` service has not been run yet.
+Copy `.env.example` to `.env` first; Compose does not start without it. `docker compose up -d --build` starts Postgres, Ollama, the server and the web app at http://localhost:3000.
+
+- To have sentences made of signs, name an [Ollama model](https://ollama.com/library) in `SENTENCE_MODEL`, fetch it with `docker compose exec ollama ollama pull <model>` and run `docker compose up -d` again. Not tried with a real model yet.
+- For other computers and phones the app needs HTTPS, or browsers give it no camera: a proxy in front that sends `/ws/*` to port 8000 and the rest to port 3000. Then, for an address like `https://sign.example.org`, set `FRONTEND_URL=https://sign.example.org` and `NEXT_PUBLIC_WS_URL=wss://sign.example.org` in `.env`, add the redirect URI with that address at Google, and build again.
+- If the server stops at once, `docker compose logs server` names the setting that is wrong.
 
 The web app needs the address of the API server twice (`API_URL`): when it is built, for passing on `/api`, and when it runs, for the lessons it puts into its pages. Without the second, pages work but show their lessons later.
 
 ### Back up
 
-Everything that is not in the repository is in four places:
-
-| What | Where |
-|---|---|
-| Accounts, progress, attempts, translations, takes from `/train` | The database |
-| Clips from `/record` | `server/data/clips/` |
-| A model you trained | `server/models/signs.onnx` |
-| Google client, session secret, access code | `.env` |
-
-The database, while it runs:
+Everything that is not in the repository is in four places: the database, the clips from `/record`, a model you trained, and `.env`. Into a new folder each time, while the app runs but nobody records on `/record`:
 
 ```bash
-docker compose exec postgres pg_dump -U asigner -f /tmp/backup.sql asigner
-docker compose cp postgres:/tmp/backup.sql backup.sql
+mkdir ../asigner-backup
+docker compose exec postgres pg_dump -U asigner -f backup.sql asigner
+docker compose cp postgres:backup.sql ../asigner-backup/backup.sql
+cp -a server/data/clips server/models/signs.onnx .env ../asigner-backup/
 ```
 
-Without Docker, stop the server and copy `server/asigner.db`. Copy the clips at the same time as the database: a clip names its signer only by the number of the account (`u1_...`).
+The clips belong to the same backup as the database, because a clip names its signer only by the number of the account (`u1_...`). Without Docker, stop the server and copy `server/asigner.db` in place of the two lines with `docker`.
 
 ### Update
 
-Back up, and write down what `docker compose exec server alembic current` prints: going back needs it. Then:
+1. Ask people to stop recording, and back up.
+2. Write down what these print. Going back needs both:
 
-```bash
-git pull
-docker compose up -d --build
-```
+   ```bash
+   docker compose exec server alembic current
+   git rev-parse --short HEAD
+   ```
 
-The server migrates the database when it starts, and the web app waits for it. Pages open meanwhile work with the new server and get the new version when they are reloaded. A model you trained shows up in git as a change; if `git pull` refuses because of it, move it away, run `git checkout -- server/models/signs.onnx`, pull, and move it back. Without Docker, stop the server, run the `pip install`, `alembic upgrade head` and `app.seed` lines above and start it again, then the same for the web app with `npm install`.
+3. Update. The app is away for up to half a minute at the end of this, once everything is built; if a build fails, the old version goes on running.
+
+   ```bash
+   git pull
+   docker compose up -d --build
+   ```
+
+4. http://localhost:3000/api/ready should say `true` twice. Then sign in and practise a sign.
+
+The server migrates the database when it starts (under a second with a million attempts), and the web app waits for it. Everybody stays signed in. Pages open meanwhile connect again by themselves, keep a take that could not be saved, and get the new version when they are reloaded. Not so those from versions before 27 December 2026: practice and translation have to be reloaded, the signs of a sentence that was not finished are gone, and so is a take recorded in those seconds (`/record` then stays at "Saving…").
+
+- A model you trained shows up in git as a change. If `git pull` refuses because of it, move it away, run `git checkout -- server/models/signs.onnx`, pull, and move it back.
+- If `git pull` says that you are not on a branch, you went back to an older version before: `git checkout main` first.
+- Without Docker, stop the server, `git pull`, run the `pip install`, `alembic upgrade head` and `app.seed` lines above and start it again, then the same for the web app with `npm install`.
 
 ### See whether something is wrong
 
 `/api/ready` says whether the database answers and whether there is a usable sign model. The log says what is wrong, in one line however many requests it fails, and again after an hour if it goes on. Without the lines about each request:
 
 ```bash
-docker compose logs server | grep -v INFO:
+docker compose logs server | grep -v INFO
 ```
 
 | The line begins | What to do |
 |---|---|
+| Wrong settings … | Correct what it names in `.env` |
+| There is no sign model at … | Put the file there, or correct `MODEL_PATH` |
 | Ignoring the sign model at … | Replace the file ([below](#training-the-sign-model)) |
 | The sentence model … does not work | Start Ollama, or pull the model that `SENTENCE_MODEL` names |
 | The disk is full … / The disk of the database is full … | Make room; nothing has to be restarted |
@@ -130,7 +145,7 @@ docker compose logs server | grep -v INFO:
 | The database does not work or cannot be reached … | Look at `docker compose logs postgres` |
 | The folder with the clips has not answered … | See to the disk or the machine that `CLIPS_DIR` is on |
 
-Anything else is a traceback, and a bug.
+A warning about Authlib and `httpx` at every start means nothing. Anything else is a traceback, and a bug.
 
 ### Go back to an older version
 
@@ -139,24 +154,34 @@ An older version does not start on a database that a newer one has migrated ("Ca
 ```bash
 docker compose stop web server
 docker compose run --rm server alembic downgrade a3bd5d901aad
-git checkout <the older version>
+git checkout <the version you wrote down>
 docker compose up -d --build
 ```
 
-Nothing of the users' is lost but what the sign model read in each attempt (`read_as`) and their corrections of past translations, and they stay signed in. But versions from before 29 December 2026 do not know which sessions were ended: a copy of a cookie works there again for the rest of its 14 days, unless you set a new `SESSION_SECRET`. Go back with both the server and the web app: newer pages cannot practise or translate with an older server.
+Without Docker it is `python -m alembic downgrade a3bd5d901aad` in `server/`, before the `git checkout`, and then the steps of an update.
+
+- Kept: accounts, progress, attempts, translations, takes, clips, the model, and who is signed in.
+- Lost for good: what the sign model read in each attempt (`read_as`) and people's corrections of past translations.
+- Versions from before 29 December 2026 do not know which sessions were ended: a copy of a cookie works there again for the rest of its 14 days, unless you set a new `SESSION_SECRET`.
+- Pages open meanwhile have to be reloaded: newer ones cannot practise or translate with an older server. For the same reason go back with both the server and the web app.
+- To update again later, `git checkout main` first.
 
 ### Restore, also on a new machine
 
-Clone the repository, put `.env`, the clips and the model back, and load the database **before the server starts for the first time**:
+Clone the repository, and in it put everything back **before the server starts for the first time**:
 
 ```bash
+cp ../asigner-backup/.env .
+cp ../asigner-backup/signs.onnx server/models/
+rm -r server/data/clips
+cp -a ../asigner-backup/clips server/data/
 docker compose up -d --wait postgres
-docker compose cp backup.sql postgres:/tmp/backup.sql
-docker compose exec postgres psql -U asigner -v ON_ERROR_STOP=1 --single-transaction -f /tmp/backup.sql asigner
+docker compose cp ../asigner-backup/backup.sql postgres:backup.sql
+docker compose exec postgres psql -U asigner -v ON_ERROR_STOP=1 --single-transaction -f backup.sql asigner
 docker compose up -d --build
 ```
 
-The server then migrates a backup from an older version by itself. If `psql` says that something already exists, the database is not empty, and nothing was loaded. To replace what is there:
+The server then migrates a backup from an older version by itself. If `psql` says that something already exists, the database is not empty, and nothing was loaded. To replace what is there, run this first and then everything above again:
 
 ```bash
 docker compose stop web server
@@ -166,13 +191,13 @@ docker compose exec postgres createdb -U asigner asigner
 
 - Whoever has signed in since the backup signs in again. Whoever was signed in when it was made is so again, for the rest of their 14 days, even if they signed out since. If somebody signed out because of a lost or shared device, set a new `SESSION_SECRET`: it signs everybody out.
 - To go on with a version from before 29 December 2026, always set a new `SESSION_SECRET`. The numbers of accounts made after the backup are given out again, and those versions would let a browser that was signed in to one of them into somebody else's account.
-- Do not keep clips that are newer than the backup: they would belong to whoever gets the number of their account.
-- On a new machine with another address, change `FRONTEND_URL` and the redirect URI at Google as well.
+- The `rm` is there because clips newer than the backup would belong to whoever gets the number of their account.
+- On a new machine with another address, see [Docker](#docker).
 - With a new, empty Postgres database the clips in the repository belong to whoever signs in first (`u1`), who can also delete them. Sign in first yourself.
 
 ## Training the sign model
 
-1. Add `DEV_LOGIN=true` to `.env` to sign in locally without Google (ignored unless `FRONTEND_URL` is localhost), or set up Google sign-in.
+1. Sign in, with [Google or without](#google-sign-in).
 2. Open `/record` and record takes for each sign. The signs that need takes most come first, and "Keep going" records one take after another without touching the keyboard. Aim for 25 per sign, and vary distance, position and hand angle. Have your hand in view before the countdown ends: a take with no hand for more than half of it is not saved unless you ask for it. `/record/clips` marks such clips from before. Clips are saved under `server/data/clips/`.
 3. Train and export:
 

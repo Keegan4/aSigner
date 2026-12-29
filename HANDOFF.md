@@ -31,7 +31,8 @@ Everything below is built, and has tests unless it says otherwise. CI runs the s
 - Schema and Alembic migrations (`alembic check` reports no drift); seed with the Alphabet lesson.
 - Frame layout (`web/src/lib/tracking/features.ts` and `server/app/recognition/features.py`, which must match) and normaliser.
 - What README.md lists under "Status". Without a model (`server/models/signs.onnx`, T2) the practice socket answers `no_model`.
-- Docker (T6): both images were built, and `postgres`, `server` and `web` started and served. The `ollama` service was not started. Since then both Dockerfiles have changed (`requirements-prod.txt`, Next's standalone server as a non-root user, `exec uvicorn`) and **have not been built with Docker**; each step was run outside it. The server image stays root because of the clips folder on the host.
+- Docker (T6): both Compose files were built and run on 29 Dec 2026, all services of the main one and the training VM's without a tunnel. `ollama` answered the server, but no model could be fetched there. The server image stays root because of the clips folder on the host.
+- The upgrade was rehearsed that day with the README's own commands, from `main` (as of 11 Dec) to pull request 37, to 38, and straight to 38, with pages open and takes being recorded: 300 users, 200,000 attempts, 20,000 translations, 3,000 takes. Going back, and restoring a backup here and into a fresh clone, left every row and clip as it was. All migrations together take 0.9 s with a million attempts, in one transaction, so nobody else can write (or, for most tables, read) for that long. The app was away for 24 s coming from `main`, whose server has to be killed after 10 s, and for 7 s from 37 to 38.
 
 Never verified:
 
@@ -48,7 +49,7 @@ Never verified:
 | Path | Contents |
 |---|---|
 | `server/app/main.py` | App wiring, session middleware, `/api/health` and `/api/ready` (503 while the database is unreachable; the image's health check) |
-| `server/app/core/` | Settings (`config.py`) and database session (`db.py`) |
+| `server/app/core/` | Settings (`config.py`; a test holds `.env.example` to the same names and defaults) and database session (`db.py`) |
 | `server/app/models.py` | All tables |
 | `server/app/recognition/` | Frame decode and normalise (`features.py`), the model interface (`recogniser.py`), the ONNX loader (`onnx_recogniser.py`). Imports nothing but numpy and onnxruntime, because `ml/` imports it too |
 | `server/app/takes.py` | Command for the owner: who has sent how much on `/train`, and links that ask for what is missing |
@@ -203,7 +204,7 @@ So that the home page, a lesson and a sign's practice page can be read before th
 Web:
 
 - **Next.js is 16.4.** It differs from older versions; read the docs in `web/node_modules/next/dist/docs/` before changing framework-level code.
-- **WebSockets do not go through the Next proxy.** The browser connects straight to the server (`NEXT_PUBLIC_WS_URL`). The cookie still applies because cookies ignore ports. The server checks the `Origin` header against `FRONTEND_URL`.
+- **WebSockets do not go through the Next proxy.** The browser connects straight to the server (`NEXT_PUBLIC_WS_URL`, which is fixed when the web app is built). The cookie still applies because cookies ignore ports. The server checks the `Origin` header against `FRONTEND_URL`.
 - **Route types are generated.** `npx tsc --noEmit` fails on `LayoutProps` in a fresh checkout until `npx next typegen` (or a build) has run.
 - **Dynamic routes need Suspense.** `cacheComponents` is on, so a page that reads `useParams`/`useSearchParams` must sit inside `<Suspense>` or the build fails.
 - **A page that is left has no params.** It is only hidden, and rendered once more with `useParams()` empty. Do not drop state then because it no longer fits the param (`SpellView.tsx`).
@@ -269,7 +270,7 @@ Measured on 29 Dec 2026 with the installed model and the recorded clips (one sig
 - In a row, moving from one sign to the next, it is nearly never read wrongly but left out: 28 of 270 letters held for 1 s, 68 held for 0.7 s, 131 held for 0.5 s. A doubled letter always comes once (COFFEE is COFE).
 - A sentence ends 2.8 s after the hands go down. A pause of 2.5 s inside one cut it in two in 1 of 30, one of 3 s in 26 of 30.
 
-### T6. Infrastructure: done, apart from the `ollama` service, which has not been started
+### T6. Infrastructure: done
 See Docker under "Current state".
 
 ### T7. Human-only tasks (owner)

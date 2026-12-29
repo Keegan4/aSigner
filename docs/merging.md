@@ -8,7 +8,8 @@ tests of the tracker were run.
 
 **Order: 37, this branch, 33, 27.** This branch holds all of 37. The other orders end in the same
 code, but 27 conflicts with `main` as it is, and merging it before 37 means resolving
-`Translator.tsx` twice. For 33 and 27, merge `main` into the pull request, make the changes below
+`Translator.tsx` twice. A running installation can go straight to all of 37 and this branch: one
+[update](../README.md#update) after both are merged. For 33 and 27, merge `main` into the pull request, make the changes below
 there, and let CI run before merging it. There is no second Alembic head: neither has a migration.
 
 ## PR 33: no conflicts, two changes
