@@ -1,8 +1,9 @@
 # Bringing the open pull requests together
 
-Tried on 29 December 2026: this branch (`feat/clip-management`), then PR 33 (demonstrations, drawn
-from recorded takes) and PR 27 (hand tracking in workers), with the changes below. The tests of the
-server and the web app, type-check and lint passed. Delete this file once all are in.
+Tried on 29 December 2026 with all of this branch (`feat/clip-management`) as it was at the end of that
+day, then PR 33 (demonstrations, drawn from recorded takes) and PR 27 (hand tracking in workers), with
+the changes below. All tests of the server and the web app, type-check and lint passed. Delete this
+file once all are in.
 
 **Order: 37, this branch, 33, 27.** This branch holds all of 37. The other orders end in the same
 code, but 27 conflicts with `main` as it is, and merging it before 37 means resolving
@@ -38,7 +39,7 @@ Then run `python -m app.seed` (the Docker image does it at every start).
   "@/components/camera/CameraTracker"`. Keep our `<CameraStage>` and add `onStats={onStats}` to the
   `<CameraTracker>` in it. The linter refuses the other import.
 - `web/src/lib/trackingAhead.ts`: the workers load `vision_wasm_module_internal.js` and `.wasm`.
-  Put those names in the list, or 4 MB are fetched for nothing. In `trackingAhead.test.ts` the first
+  Put those names in the list, or 3 MB are fetched for nothing. In `trackingAhead.test.ts` the first
   test then has to load as a worker does:
 
   ```ts
@@ -50,6 +51,10 @@ Then run `python -m app.seed` (the Docker image does it at every start).
   runtime.add("/mediapipe/wasm/vision_wasm_module_internal.js");
   ```
 
+  The files are still asked for ahead and used by the workers, but a private window of Chromium then
+  fetches the hand model twice on a first visit: workers take it from the cache, which does not keep it there.
+- `CameraTracker.tsx` needs nothing: its messages and roles, which `Camera.tsx` and `cameraTrouble.ts` go
+  by, are as they were.
 - `HANDOFF.md` says "every 0.2 s" under T5. Twice the guesses cost about 45% more CPU
   (`docs/capacity.md`).
 
