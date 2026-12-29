@@ -41,7 +41,10 @@ services:
         condition: service_healthy
 
   web:
-    build: ./web
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:8000}
     environment:
       # For the lessons in the HTML, which the web server asks for itself. The proxy for /api has the
       # address from the build (the argument of the same name in web/Dockerfile): change both.

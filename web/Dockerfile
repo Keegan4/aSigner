@@ -9,6 +9,9 @@ COPY . .
 # Rewrites are resolved at build time, so the API address must be known here.
 ARG API_URL=http://server:8000
 ENV API_URL=$API_URL
+# Where browsers reach the server's sockets, which do not go through /api. Part of the pages, so from the build as well.
+ARG NEXT_PUBLIC_WS_URL=ws://localhost:8000
+ENV NEXT_PUBLIC_WS_URL=$NEXT_PUBLIC_WS_URL
 RUN STANDALONE=1 npm run build && sh scripts/standalone.sh /srv/web
 
 FROM node:24-slim
