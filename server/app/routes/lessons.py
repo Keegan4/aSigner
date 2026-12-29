@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.db import get_db
 from app.models import Lesson, LessonSign, Sign
-from app.routes.deps import learnt_signs
+from app.routes.deps import can_score, learnt_signs
 
 router = APIRouter(prefix="/api/lessons", tags=["lessons"])
 
@@ -14,9 +14,9 @@ def list_lessons(
     db: Session = Depends(get_db), learnt: frozenset[str] | None = Depends(learnt_signs)
 ):
     """`can_score_count` is how many of the signs the model can score, null without a model."""
-    can_score = null() if learnt is None else func.count(case((Sign.gloss.in_(learnt), 1)))
+    scorable = null() if learnt is None else func.count(case((Sign.gloss.in_(learnt), 1)))
     rows = db.execute(
-        select(Lesson, func.count(LessonSign.sign_id), can_score)
+        select(Lesson, func.count(LessonSign.sign_id), scorable)
         .outerjoin(LessonSign, LessonSign.lesson_id == Lesson.id)
         .outerjoin(Sign, Sign.id == LessonSign.sign_id)
         .group_by(Lesson.id)
@@ -59,7 +59,7 @@ def read_lesson(
                 "description": item.sign.description,
                 "demo_path": item.sign.demo_path,
                 "sign_bank_url": item.sign.sign_bank_url,
-                "can_score": None if learnt is None else item.sign.gloss in learnt,
+                "can_score": can_score(learnt, item.sign.gloss),
             }
             for item in lesson.items
         ],

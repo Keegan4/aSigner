@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.models import Lesson, LessonSign, Sign
-from app.routes.deps import learnt_signs
+from app.routes.deps import can_score, learnt_signs
 
 router = APIRouter(prefix="/api/signs", tags=["signs"])
 
@@ -28,6 +28,5 @@ def list_signs(
             continue
         listed.add(sign_id)
         lesson = lessons.setdefault(slug, {"slug": slug, "title": title, "signs": []})
-        can_score = None if learnt is None else gloss in learnt
-        lesson["signs"].append({"id": sign_id, "gloss": gloss, "can_score": can_score})
+        lesson["signs"].append({"id": sign_id, "gloss": gloss, "can_score": can_score(learnt, gloss)})
     return list(lessons.values())

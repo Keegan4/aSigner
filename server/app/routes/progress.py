@@ -7,7 +7,7 @@ from app.core.db import get_db
 from app.models import Progress, Sign, User, now
 from app.recognition.features import IDLE_LABEL
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
-from app.routes.deps import current_user, learnt_signs
+from app.routes.deps import can_score, current_user, learnt_signs
 from app.services.insights import mixed_up, recent_practice, zone_for
 from app.services.model_info import misread_share, weak_at
 from app.services.practice import MAX_MASTERY, in_utc, is_due
@@ -48,8 +48,8 @@ def list_progress(
                     "mastery": row.mastery,
                     "streak": row.streak,
                     "next_review_at": row.next_review_at and in_utc(row.next_review_at).isoformat(),
-                    "can_score": None if learnt is None else row.gloss in learnt,
-                    "due": (learnt is None or row.gloss in learnt) and is_due(row.next_review_at, at),
+                    "can_score": can_score(learnt, row.gloss),
+                    "due": can_score(learnt, row.gloss) is not False and is_due(row.next_review_at, at),
                 }
                 for row in rows
             ],
@@ -72,9 +72,10 @@ def list_recent(
     the model's own test of a sign that it often misreads (`weak_at`).
     """
     recent = recent_practice(db, user.id, zone_for(timezone), now())
+    ids = {gloss: sign_id for sign_id, gloss in db.execute(select(Sign.id, Sign.gloss))}  # at once, not one by one
     for sign in recent["lowest"]:
         gloss, readings = sign["gloss"], sign.pop("readings")
-        sign["can_score"] = None if learnt is None else gloss in learnt
+        sign["can_score"] = can_score(learnt, gloss)
         sign["mixed_with"] = sign["weak"] = None
         if not sign["can_score"]:
             continue
@@ -82,7 +83,6 @@ def list_recent(
         others = [(n, label) for label, n in readings.items() if label not in (gloss, IDLE_LABEL) and label in learnt]
         times, other = max(others, default=(0, ""))
         if mixed_up(times, readings.total(), misread_share(recogniser, gloss)):
-            sign_id = db.scalar(select(Sign.id).where(Sign.gloss == other))
-            if sign_id is not None:  # a model may know signs that no lesson has
-                sign["mixed_with"] = {"sign_id": sign_id, "gloss": other, "times": times}
+            if other in ids:  # a model may know signs that no lesson has
+                sign["mixed_with"] = {"sign_id": ids[other], "gloss": other, "times": times}
     return recent

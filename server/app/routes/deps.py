@@ -56,6 +56,11 @@ def learnt_signs(
     return frozenset(recogniser.labels)
 
 
+def can_score(learnt: frozenset[str] | None, gloss: str) -> bool | None:
+    """Whether the model has learnt the sign, None without a usable model."""
+    return None if learnt is None else gloss in learnt
+
+
 # For the routes that read_take is used in, in place of the app's own limit (app/main.py). Above
 # what read_take allows, so that it is the one to refuse a take that is a little too long.
 TAKE_ROUTE_MAX_BODY = 2 * TAKE_MAX_BYTES
