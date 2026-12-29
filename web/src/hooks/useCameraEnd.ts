@@ -28,9 +28,12 @@ const inSight = (box: HTMLElement | null) => {
  * another program has taken it, or when the tracker broke.
  *
  * Returns what to call for each picture that was tracked, and for each new one that the browser shows, which not
- * every browser tells.
+ * every browser tells. And what to call when the camera is known to have ended.
  */
-export function useCameraEnd(box: RefObject<HTMLElement | null>, then: () => void): [tracked: () => void, shown: () => void] {
+export function useCameraEnd(
+  box: RefObject<HTMLElement | null>,
+  then: () => void,
+): [tracked: () => void, shown: () => void, ended: () => void] {
   /** Since the camera was started. */
   const count = useRef({ tracked: 0, shown: 0 });
   /** How many checks in a row have found nothing new. */
@@ -63,5 +66,6 @@ export function useCameraEnd(box: RefObject<HTMLElement | null>, then: () => voi
   return [
     useCallback(() => void (count.current.tracked += 1), []),
     useCallback(() => void (count.current.shown += 1), []),
+    ended,
   ];
 }

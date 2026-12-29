@@ -100,6 +100,17 @@ for (const [what, flag] of [["gives no more pictures", "e2eEnded"], ["gives the 
     await expect(page.getByRole("region", { name: "Sign to record" })).toContainText("1 of 25");
   });
 
+test("a tracker that breaks is started again at once, and what it was recording is dropped", async ({ page }) => {
+  await page.goto("/record");
+  await record(page).click();
+  await expect(page.getByText("Recording: keep signing.")).toBeVisible({ timeout: 8000 });
+  await page.evaluate(() => void (window.e2eBroken = true));
+  await expect.poll(() => starts(page), { timeout: 2000 }).toBe(2);
+  await expect(camera(page)).toBeVisible();
+  await expect(record(page)).toBeEnabled();
+  await expect(page.getByRole("region", { name: "Sign to record" })).toContainText("0 of 25");
+});
+
 test("the last picture of a camera that has ended is not taken for the first of the next", async ({ page }) => {
   await page.goto("/record");
   await expect(record(page)).toBeEnabled();

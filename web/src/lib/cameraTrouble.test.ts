@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 
 import { expect, it } from "vitest";
 
-import { cameraTrouble, DENIED, NONE_FOUND, NOT_ALLOWED_HERE, NOT_STARTED } from "./cameraTrouble";
+import { cameraTrouble, DENIED, NONE_FOUND, NOT_ALLOWED_HERE, NOT_STARTED, STOPPED } from "./cameraTrouble";
 
 it("knows what CameraTracker says", () => {
   const code = readFileSync(new URL("../components/camera/CameraTracker.tsx", import.meta.url), "utf8");
-  for (const words of [DENIED, NONE_FOUND, NOT_STARTED, NOT_ALLOWED_HERE]) expect(code).toContain(words);
+  for (const words of [DENIED, NONE_FOUND, NOT_STARTED, NOT_ALLOWED_HERE, STOPPED]) expect(code).toContain(words);
   expect(code).toContain('role={status === "error" ? "alert" : "status"}'); // which Camera.tsx looks for
 });
 

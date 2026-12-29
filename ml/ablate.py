@@ -80,7 +80,7 @@ if __name__ == "__main__":
     parser.add_argument("--clips", type=Path, default=here.parent / "server" / "data" / "clips")
     parser.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 3, 4])
     parser.add_argument("--epochs", type=int, default=80)
-    parser.add_argument("--test-signer", help="signer id to hold out (default: the one with fewest clips)")
+    parser.add_argument("--test-signer", help="signer id to hold out (default: as train.py chooses)")
     parser.add_argument("--runs", type=Path, default=here / "runs")
     args = parser.parse_args()
     ablate(args.clips, args.seeds, args.epochs, args.test_signer, args.runs)

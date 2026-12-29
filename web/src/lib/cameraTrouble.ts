@@ -9,6 +9,8 @@ export const KEEPS_STOPPING: CameraTrouble = {
 export const DENIED = "Camera permission was denied.";
 export const NONE_FOUND = "No camera was found on this device.";
 export const NOT_STARTED = "Could not start tracking: ";
+/** Said of a tracker that did run. Camera.tsx starts it again. */
+export const STOPPED = "Tracking has stopped: ";
 export const NOT_ALLOWED_HERE = "This browser does not allow camera access on this page.";
 
 /**

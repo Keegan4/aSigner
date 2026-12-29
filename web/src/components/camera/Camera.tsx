@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { useCameraEnd } from "@/hooks/useCameraEnd";
 import { useCameraRuns } from "@/hooks/useCameraRuns";
 import { useLoad } from "@/hooks/useLoad";
-import { type CameraTrouble, cameraTrouble, KEEPS_STOPPING } from "@/lib/cameraTrouble";
+import { type CameraTrouble, cameraTrouble, KEEPS_STOPPING, STOPPED } from "@/lib/cameraTrouble";
 import { visibleMain } from "@/lib/focusMain";
 import { RequestError } from "@/lib/request";
 import { TRACKING_MB, trackingAsked, watchTracking } from "@/lib/trackingAhead";
@@ -79,7 +79,7 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
     setLong(false);
     setStart((latestStart.current += 1));
   }, []);
-  const [tracked, shown] = useCameraEnd(box, () => {
+  const [tracked, shown, stopped] = useCameraEnd(box, () => {
     latestStart.current += 1;
     ended();
     onEnd?.();
@@ -94,7 +94,14 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
     soon.current = 0;
     startAgain();
   };
-  const failed = useCallback((said: string) => setTrouble(cameraTrouble(said)), []);
+  const latestStopped = useRef(stopped);
+  useEffect(() => {
+    latestStopped.current = stopped;
+  });
+  const failed = useCallback((said: string) => {
+    if (said.includes(STOPPED)) latestStopped.current();
+    else setTrouble(cameraTrouble(said));
+  }, []);
 
   // Not after a refusal: the browser might ask the same question each time.
   const back = useEffectEvent(() => {
