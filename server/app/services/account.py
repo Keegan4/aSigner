@@ -108,7 +108,9 @@ def _attempts(db: Session, user_id: int, last: Row | None) -> Sequence[Row]:
 
 def _translations(db: Session, user_id: int, last: Row | None) -> Sequence[Row]:
     query = (
-        select(Translation.id, Translation.glosses, Translation.sentence, Translation.created_at)
+        select(
+            Translation.id, Translation.glosses, Translation.sentence, Translation.corrected, Translation.created_at
+        )
         .where(of_user(user_id, after=last.id if last else 0))
         .order_by(Translation.user_id, Translation.id)
     )

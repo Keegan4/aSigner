@@ -164,6 +164,47 @@ def test_translation_history_is_per_user(signed_in, user, db_factory):
     assert signed_in.get("/api/translations").json() == []
 
 
+def test_a_correction_is_kept_beside_what_was_read(signed_in, user, db_factory):
+    with db_factory() as db:
+        other = User(google_sub="sub-2", email="other@example.com")
+        db.add(other)
+        db.flush()
+        mine = Translation(user_id=user.id, glosses=["C", "O", "F", "E"], sentence="COFE")
+        theirs = Translation(user_id=other.id, glosses=["A"], sentence="A")
+        db.add_all([mine, theirs])
+        db.commit()
+        mine_id, theirs_id = mine.id, theirs.id
+
+    def correct(words, translation_id=mine_id, **kwargs):
+        return signed_in.patch(f"/api/translations/{translation_id}", json={"corrected": words}, **kwargs)
+
+    before = signed_in.get("/api/translations").json()
+    assert before[0]["corrected"] is None
+    answer = correct("  I want\n coffee ☕ ")
+    assert answer.status_code == 200
+    assert answer.json() == {**before[0], "corrected": "I want coffee ☕"}
+    assert signed_in.get("/api/translations").json() == [answer.json()]
+    [exported] = signed_in.get("/api/me/export").json()["translations"]
+    assert (exported["glosses"], exported["sentence"], exported["corrected"]) == (
+        ["C", "O", "F", "E"], "COFE", "I want coffee ☕")
+
+    # What was written, or nothing, is no correction.
+    for words in ("COFE", None, "", "  "):
+        correct("COFFEE")
+        assert correct(words).json()["corrected"] is None
+
+    assert correct("x" * 500).status_code == 200
+    assert correct("x" * 501).status_code == 422
+    assert signed_in.patch(f"/api/translations/{mine_id}", json={}).status_code == 422
+    assert correct("Mine now", theirs_id).status_code == 404
+    assert correct("Not mine", headers={"X-User-Id": str(user.id + 1000)}).status_code == 409
+    with db_factory() as db:
+        assert db.get(Translation, theirs_id).corrected is None
+        assert db.get(Translation, mine_id).corrected == "x" * 500
+    signed_in.delete(f"/api/translations/{mine_id}")
+    assert correct("Too late").status_code == 404
+
+
 def test_translation_history_pages_through_everything_once(signed_in, user, db_factory):
     at = now()  # all at the same moment, so only the id can order them
     with db_factory() as db:

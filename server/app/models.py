@@ -131,6 +131,8 @@ class Translation(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     glosses: Mapped[list] = mapped_column(Json, default=list)
     sentence: Mapped[str] = mapped_column(Text)
+    # What the user says was meant instead. Beside the sentence, so that it stays clear what was read.
+    corrected: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
