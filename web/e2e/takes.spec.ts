@@ -510,3 +510,32 @@ for (const [when, words] of [["while it is recorded", "Recording: keep signing."
     await button(page, "Record").click();
     await expect(target(page)).toContainText("1 of 25");
   });
+
+test("/train: a take that waits is still there after a moment in which the server was in trouble", async ({ page, consoleErrors }) => {
+  await page.goto("/train");
+  await page.route("**/api/training/samples?*", (route) => route.abort(), { times: 1 });
+  await button(page, "Record").click();
+  await expect(waiting(page)).toBeVisible();
+  await leave(page);
+  // As out_of_order in server/app/main.py answers without a database.
+  const trouble = { status: 503, json: { detail: "The server has a problem right now." } };
+  await page.route("**/api/training/signs", (route) => route.fulfill(trouble));
+  const answered = page.waitForResponse("**/api/training/signs");
+  await page.goBack();
+  await answered;
+  await page.waitForTimeout(500);
+  await expect(waiting(page)).toBeVisible();
+  await page.unroute("**/api/training/signs");
+  await button(page, "Save again").click();
+  await expect(target(page)).toContainText("1 of 25 from you");
+
+  // Nor is somebody who comes to the page then told that it was never set up.
+  await page.route("**/api/training/signs", (route) => route.fulfill(trouble));
+  await page.goto("/train");
+  await expect(page.getByRole("main")).toContainText("The server has a problem right now.");
+  await expect(page.getByText("Not open yet")).toHaveCount(0);
+  await page.unroute("**/api/training/signs");
+  await button(page, "Try again").click();
+  await expect(target(page)).toContainText("1 take by you in total");
+  forgive(consoleErrors, /ERR_FAILED|503 \(Service Unavailable\)/);
+});

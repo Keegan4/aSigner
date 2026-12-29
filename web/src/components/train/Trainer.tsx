@@ -23,6 +23,7 @@ import {
   deleteTake,
   discardTake,
   listSigns,
+  NOT_SET_UP,
   pickAsked,
   removeSign,
   saveAccessCode,
@@ -82,7 +83,7 @@ export function Trainer() {
     } catch (err) {
       const status = err instanceof RequestError ? err.status : null;
       if (status === 403) setAccess("needs-code");
-      else if (status === 503) setAccess("closed");
+      else if (status === 503 && problem(err) === NOT_SET_UP) setAccess("closed");
       else if (status === 404) setAccess("outdated");
       else {
         setOffline(problem(err));

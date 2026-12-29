@@ -39,7 +39,9 @@ def counts(client, headers=ME) -> dict[str, tuple[int, int]]:
 def test_open_without_a_code_on_localhost_only(client, monkeypatch):
     assert client.get("/api/training/signs").status_code == 200
     monkeypatch.setattr(get_settings(), "frontend_url", "https://train.example.org")
-    assert client.get("/api/training/signs").status_code == 503
+    refused = client.get("/api/training/signs")
+    # Word for word in web/src/lib/training.ts, which tells this from a server in trouble by it.
+    assert (refused.status_code, refused.json()["detail"]) == (503, "Training collection is not set up on this server.")
     assert post(client, take()).status_code == 503
 
 

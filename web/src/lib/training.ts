@@ -76,6 +76,9 @@ async function call<T>(code: string, path: string, init: RequestInit = {}, timeo
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
+/** What the server says when it has no access code; its other 503s pass. Must match require_access in server/app/routes/training.py. */
+export const NOT_SET_UP = "Training collection is not set up on this server.";
+
 export const listSigns = (code: string) => call<TrainingSign[]>(code, "/signs");
 
 export const addSign = (code: string, label: string, description: string) =>
