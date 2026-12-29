@@ -13,6 +13,7 @@ import { Shell } from "@/components/ui/Shell";
 import { Announced, LoadingBlock, ServerUnreachable } from "@/components/ui/States";
 import { retryAll } from "@/hooks/useLoad";
 import type { TakeStore } from "@/hooks/useTakes";
+import { useTrackingAhead } from "@/hooks/useTrackingAhead";
 import { bringIntoView } from "@/lib/bringIntoView";
 import { visibleMain } from "@/lib/focusMain";
 import { problem, RequestError } from "@/lib/request";
@@ -503,6 +504,7 @@ function CodeCard({ onSubmit, children }: { onSubmit: (code: string) => Promise<
   const [value, setValue] = useState("");
   const [wrong, setWrong] = useState<string | null>(null);
   const [busy, setBusy] = useState(false); // the server takes a second over a wrong code
+  useTrackingAhead(value !== ""); // whoever types a code has read the page and is about to record
   return (
     <Card
       as="form"

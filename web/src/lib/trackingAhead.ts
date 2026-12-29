@@ -65,7 +65,46 @@ export function fetchTrackingAhead(): () => void {
   };
 }
 
-/** The camera is being shown: the tracker fetches the rest by itself, and nothing is needed ahead any more. */
-export function trackingAsked() {
+/**
+ * The camera is being shown, and nothing is needed ahead any more. The tracker itself asks for its program once the
+ * camera runs, and for the models once that is compiled, so on a first visit all of it is asked for here.
+ *
+ * While the browser may still ask for the camera it goes by `allowed`, because the answer may be no.
+ */
+export async function trackingAsked() {
+  const files = left;
   left = [];
+  if (files.length === 0) return;
+  const devices = await navigator.mediaDevices?.enumerateDevices().catch(() => []);
+  if (!devices?.some((device) => device.kind === "videoinput")) return;
+  // Not every browser knows this name.
+  const camera = await navigator.permissions?.query({ name: "camera" as PermissionName }).catch(() => undefined);
+  if (camera?.state === "granted" || (camera?.state !== "denied" && allowed())) void preloadAll(files);
+  else camera?.addEventListener("change", () => camera.state === "granted" && void preloadAll(files), { once: true });
+}
+
+/**
+ * The small one first: when the browser had it, it has the others too, and reading them all at once would hold up the
+ * camera. The others side by side: one that waits for the program is asked for late, as the page is busy starting that.
+ */
+async function preloadAll([first, ...others]: string[]) {
+  await preload(first);
+  if (first !== TRACKING_FILES[0] || !hadAlready(first)) others.forEach(preload);
+}
+
+/** Whether the last answer about a file of our own was less than the file itself: from the cache, or that it still holds. */
+function hadAlready(url: string) {
+  const [timing] = performance.getEntriesByName(new URL(url, window.location.href).href).slice(-1);
+  return timing instanceof PerformanceResourceTiming && timing.transferSize < timing.encodedBodySize;
+}
+
+/**
+ * Resolves once the file is there. If it never is, the tracker will ask again and say so. Not `fetch`: a preload is
+ * handed on from memory, while a private window would fetch the hand model again.
+ */
+function preload(href: string) {
+  const link = document.createElement("link");
+  Object.assign(link, { rel: "preload", as: href.endsWith(".js") ? "script" : "fetch", crossOrigin: "anonymous", href });
+  document.head.append(link);
+  return new Promise((resolve) => link.addEventListener("load", resolve, { once: true }));
 }

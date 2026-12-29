@@ -38,7 +38,7 @@ function hasWebGL(): boolean {
 
 function loadTracker(): Promise<Tracker> {
   if (!hasWebGL()) return Promise.reject(new RequestError(NO_WEBGL));
-  trackingAsked();
+  void trackingAsked();
   return new Promise((resolve, reject) => {
     const failed = () => reject(new RequestError("The camera view could not be loaded. Check your connection."));
     const timer = setTimeout(failed, TIMEOUT_MS);

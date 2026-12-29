@@ -9,8 +9,8 @@ const SETTLE_MS = 1000;
 
 /**
  * For a page whose main button leads to the camera: fetches the hand tracker while the page is
- * shown and `when` holds, starting once the page has loaded. Only for signed-in users, since
- * nobody else can practise.
+ * shown and `when` holds, starting once the page has loaded. Only for whoever can go on to the
+ * camera: signed in, or with a code for the training page.
  */
 export function useTrackingAhead(when: boolean) {
   useEffect(() => {

@@ -1,7 +1,13 @@
 import type { Page } from "@playwright/test";
 
 import { TRACKING_FILES } from "../src/lib/trackingAhead";
-import { expect, forgive, test } from "./test";
+import { askForCode, expect, forgive, test } from "./test";
+
+declare global {
+  interface Window {
+    e2eAllow?: () => void;
+  }
+}
 
 // That the real tracker then finds the files in the browser's cache is not covered here: the
 // camera is made up, and Playwright turns the cache off for what it answers itself.
@@ -108,6 +114,52 @@ test("nothing is fetched ahead where no attempt could be scored", async ({ page,
   expect(asked).toEqual([]);
 });
 
+/** A browser that has a camera, and what it says of the permission: this one has neither a camera nor a question. */
+const hasCamera = (page: Page, permission: PermissionState) =>
+  page.addInitScript((state) => {
+    navigator.mediaDevices.enumerateDevices = async () => [{ kind: "videoinput" } as MediaDeviceInfo];
+    const camera = Object.assign(new EventTarget(), { state });
+    navigator.permissions.query = async () => camera as PermissionStatus;
+    window.e2ePaused = true; // the camera view goes on waiting
+    window.e2eAllow = () => {
+      camera.state = "granted";
+      camera.dispatchEvent(new Event("change"));
+    };
+  }, permission);
+
+const inAnyOrder = (files: string[]) => [...files].sort();
+
+test("a page with a camera asks for all of it at once", async ({ page }) => {
+  await hasCamera(page, "prompt");
+  const { asked } = await trackingFiles(page);
+  await page.goto("/check");
+  await expect.poll(() => inAnyOrder(asked)).toEqual(inAnyOrder(TRACKING_FILES));
+});
+
+test("whoever types the code of the training page gets it meanwhile, and whoever only reads does not", async ({ page, consoleErrors }) => {
+  await askForCode(page);
+  const { asked } = await trackingFiles(page);
+  await page.goto("/train");
+  await expect(page.getByLabel("Access code")).toBeVisible();
+  forgive(consoleErrors, /403/);
+  await wait(page);
+  expect(asked).toEqual([]);
+  await page.getByLabel("Access code").fill("e");
+  await expect.poll(() => asked).toEqual(TRACKING_FILES);
+});
+
+test("nothing is fetched where there is no camera, or it is refused", async ({ page }) => {
+  const { asked } = await trackingFiles(page);
+  await page.goto("/check"); // this browser has none
+  await expect(page.getByTestId("fake-camera")).toBeVisible();
+  await wait(page);
+  await hasCamera(page, "denied");
+  await page.reload();
+  await expect(page.getByTestId("fake-camera")).toBeVisible();
+  await wait(page);
+  expect(asked).toEqual([]);
+});
+
 test.describe("with data saver on", () => {
   test.use({ saveData: true });
 
@@ -117,5 +169,16 @@ test.describe("with data saver on", () => {
     await expect(page.getByRole("link", { name: START })).toBeVisible();
     await wait(page);
     expect(asked).toEqual([]);
+  });
+
+  test("on a page with a camera nothing is fetched before that is allowed", async ({ page }) => {
+    await hasCamera(page, "prompt");
+    const { asked } = await trackingFiles(page);
+    await page.goto("/check");
+    await expect(page.getByTestId("fake-camera")).toBeVisible();
+    await wait(page);
+    expect(asked).toEqual([]);
+    await page.evaluate(() => window.e2eAllow!());
+    await expect.poll(() => inAnyOrder(asked)).toEqual(inAnyOrder(TRACKING_FILES));
   });
 });
