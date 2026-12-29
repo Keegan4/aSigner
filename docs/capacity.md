@@ -109,6 +109,9 @@ those of the queries alone, unless the request is named.
 | A page of 500 rows of the download | 0.5 ms | 0.5 ms (was up to 120 ms) |
 | Deleting the account, whole request | 50 ms | 0.6 s |
 
+- What the pages of a learner ask for does not grow with their history, but for the counts on the account page (29 December 2026, 5,000 people
+  with a month of practice each, whole requests, medians of 60): with a month and then three years at 100 attempts a day, progress took 6.5 and 6.7 ms,
+  the last 14 days 8.3 and 10.5 ms, the counts 6.8 and 34 ms.
 - Nothing sorts on disk. Only the small tables of lessons and signs are read whole.
 - One count grows with everybody's data: the takes of each sign on `/train`, 19-31 ms for 200,000. That is far
   more than are asked for (25 a sign), so it was left.
