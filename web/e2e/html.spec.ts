@@ -9,13 +9,23 @@ import { expect, forgive, realPractice, test } from "./test";
 const LESSON = "/lessons/alphabet";
 const PAGES = [LESSON, `${LESSON}/practice`];
 
-/** The home page once it has the lessons: the first copies are from before there was an API server. */
-async function home(request: APIRequestContext) {
-  let html = "";
+/**
+ * A page once it has its lessons. Of the home page the first copies are from before there was an API
+ * server, and any page goes without when that takes over 0.3 s, as on a busy machine, and says so for 5 s.
+ */
+async function withLessons(request: APIRequestContext, path = "/") {
+  let answer!: { html: string; caching: string };
   await expect
-    .poll(async () => (html = await (await request.get("/")).text()), { intervals: [500] })
-    .toContain("The one-handed manual alphabet");
-  return html;
+    .poll(
+      async () => {
+        const response = await request.get(path);
+        answer = { html: await response.text(), caching: response.headers()["cache-control"] };
+        return answer.html;
+      },
+      { intervals: [500], message: path },
+    )
+    .toContain(path === "/" ? "The one-handed manual alphabet" : "Fingerspelling A-Z");
+  return answer;
 }
 
 /** Puts `listener` in the place of the API server while `run` runs. */
@@ -48,14 +58,13 @@ test("nothing of whoever is signed in is in the HTML", async ({ page, api, playw
   const nobody = await playwright.request.newContext({ baseURL });
   try {
     // One copy for everybody. It may be made again meanwhile, but not differently.
-    const theirs = await home(page.request);
-    expect(await home(nobody)).toBe(theirs);
+    const theirs = await withLessons(page.request);
+    expect((await withLessons(nobody)).html).toBe(theirs.html);
     for (const path of ["/", ...PAGES]) {
-      const answer = await page.request.get(path);
-      const html = await answer.text();
+      const { html, caching } = await withLessons(page.request, path);
       expect(html, path).toContain("Fingerspelling A-Z");
       expect(html, path).not.toMatch(/Local developer|dev@localhost|next_review_at|max_mastery|Mastery \d/);
-      if (path !== "/") expect(answer.headers()["cache-control"], path).toMatch(/private.*no-store/);
+      if (path !== "/") expect(caching, path).toMatch(/private.*no-store/);
     }
   } finally {
     await nobody.dispose();
@@ -63,7 +72,8 @@ test("nothing of whoever is signed in is in the HTML", async ({ page, api, playw
 });
 
 test("a lesson can be read, and its links used, before the page's code is there", async ({ page, consoleErrors }) => {
-  await home(page.request);
+  await withLessons(page.request);
+  await withLessons(page.request, LESSON);
   const main = page.getByRole("main");
   const start = await withoutCode(page);
   await page.goto("/", { waitUntil: "commit" });
@@ -84,6 +94,7 @@ test("a lesson can be read, and its links used, before the page's code is there"
   await page.unroute("**/_next/static/chunks/**/*.js*");
   const again = await withoutCode(page);
   for (const path of PAGES) {
+    await withLessons(page.request, path);
     await page.goto(path, { waitUntil: "commit" });
     await expect(main.getByRole("link", { name: "Sign in with Google" })).toBeVisible();
   }
