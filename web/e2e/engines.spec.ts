@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, signIn, test } from "./test";
+import { expect, realPractice, signIn, test } from "./test";
 
 // What Safari does, made up in Chromium: it keeps a page with a camera in its back/forward cache.
 
@@ -31,6 +31,59 @@ test("a camera that a phone ended while it was locked starts again", async ({ pa
   await expect(page.locator("[data-ended]")).toHaveCount(0);
   await record.click();
   await expect(target).toContainText("2 of 25");
+});
+
+/** Has the camera end 0.4 s into the next recording. As browsers do, it goes on giving its last picture. */
+const cameraEndsMidway = (page: Page) =>
+  page.evaluate(() => {
+    const stream = document.createElement("canvas").captureStream();
+    const video = Object.assign(document.createElement("video"), { hidden: true, srcObject: stream });
+    document.querySelector("[data-testid=fake-camera]")!.append(video);
+    new MutationObserver((_, watching) => {
+      if (!document.body.innerText.includes("Recording: keep signing.")) return;
+      watching.disconnect();
+      setTimeout(() => stream.getTracks().forEach((track) => track.stop()), 400);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+
+for (const path of ["/record", "/train"])
+  test(`${path}: a take during which the camera ended is not kept`, async ({ page }) => {
+    let sent = 0;
+    page.on("request", (r) => void (/\/api\/(clips|training\/samples)\?/.test(r.url()) && sent++));
+    await page.goto(path);
+    await expect(page.getByTestId("fake-camera")).toBeVisible();
+    await cameraEndsMidway(page);
+    const record = page.getByRole("button", { name: "Record", exact: true });
+    await record.click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("The camera stopped during that take.");
+    expect(sent).toBe(0);
+    await record.click(); // it is back
+    await expect(page.getByRole("region", { name: "Sign to record" })).toContainText("1 of 25");
+  });
+
+test("an attempt cut short by the camera or by leaving the page is not scored", async ({ page }) => {
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/practice");
+  const record = page.getByRole("button", { name: /^(Record|Try again)$/ });
+  const alert = page.getByRole("main").getByRole("alert");
+  await expect(page.getByTestId("fake-camera")).toBeVisible();
+  await cameraEndsMidway(page);
+  await record.click();
+  await expect(alert).toContainText("The camera stopped during that attempt. Try it again.");
+
+  await record.click();
+  await expect(page.getByText("Recording: keep signing.")).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(alert).toContainText("That attempt was cut short when you left the page. Try it again.");
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, "visibilityState");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await record.click();
+  await expect(page.getByRole("main")).toContainText("Recognised");
 });
 
 test("a page out of the back/forward cache is loaded again when somebody else is signed in", async ({ page }) => {

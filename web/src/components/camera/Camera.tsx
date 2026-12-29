@@ -28,13 +28,16 @@ function loadTracker(): Promise<Tracker> {
  * every link in view, so pages with no camera downloaded it too. It is not
  * `next/dynamic`, because that never asks again for code that failed to load.
  *
- * A camera that has ended is started again.
+ * A camera that has ended is started again, and `onEnd` called.
  */
-export function CameraTracker({ onFrame, ...props }: ComponentProps<Tracker>) {
+export function CameraTracker({ onFrame, onEnd, ...props }: ComponentProps<Tracker> & { onEnd?: () => void }) {
   const { state, retry } = useLoad(loadTracker);
   const [start, setStart] = useState(0);
   const box = useRef<HTMLDivElement>(null);
-  const picture = useCameraEnd(box, () => setStart((n) => n + 1));
+  const picture = useCameraEnd(box, () => {
+    onEnd?.();
+    setStart((n) => n + 1);
+  });
   const seen = useCallback(
     (frame: Float32Array) => {
       picture();

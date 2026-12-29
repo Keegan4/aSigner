@@ -169,7 +169,7 @@ export function TakeRecorder({
             )
           }
         >
-          <CameraTracker onFrame={onFrame} />
+          <CameraTracker onFrame={onFrame} onEnd={takes.cameraEnded} />
         </CameraStage>
 
         <div className="flex flex-col gap-1">

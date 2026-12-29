@@ -4,9 +4,10 @@ import { type RefObject, useCallback, useEffect, useEffectEvent, useRef } from "
 
 import { useBroughtBack } from "@/hooks/useBroughtBack";
 
-const CHECK_MS = 1000;
+/** Often enough to know of it within the one second of a take or attempt. */
+const CHECK_MS = 200;
 /** How many checks a camera may give no picture for, once the page is in front again. */
-const PATIENCE = 4;
+const PATIENCE = 20;
 
 /** Whether the camera shown in `box` was ended by something other than this page. */
 const trackEnded = (box: HTMLElement | null) => {

@@ -34,6 +34,9 @@ import { COUNTDOWN_SECONDS } from "@/lib/takes";
 // (hooks/useTakes.ts), so that an attempt looks like them.
 const RECORD_MS = CLIP_SECONDS * 1000;
 
+const LEFT = "That attempt was cut short when you left the page. Try it again.";
+const CAMERA_ENDED = "The camera stopped during that attempt. Try it again.";
+
 type Link_ = "connecting" | "open" | "reconnecting" | "signed-out" | "too-many" | "closed";
 type Phase =
   | { name: "idle"; error?: string }
@@ -118,6 +121,15 @@ export function PracticeSession({
     setTagged(({ tag, phase }) => ({ tag, phase: dropped(phase, error) }));
   }, [setRun]);
 
+  // The camera stops with the page, and what is left of the attempt would be scored as if it were the whole sign.
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === "hidden" && recording.current) abandon(LEFT);
+    };
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [abandon]);
+
   /** Counts down, then asks the server to start. */
   const begin = useCallback(() => {
     setUnavailable(null);
@@ -165,6 +177,10 @@ export function PracticeSession({
           if (event.sign_id !== signId || !awaitingReady.current) break;
           awaitingReady.current = false;
           setModel(event.model);
+          if (document.visibilityState === "hidden") {
+            abandon(LEFT); // during the countdown
+            break;
+          }
           sawHand.current = false;
           recording.current = true;
           setPhase({ name: "recording" });
@@ -317,7 +333,12 @@ export function PracticeSession({
         </Callout>
       )}
       <CameraStage overlay={overlay}>
-        <CameraTracker onFrame={onFrame} />
+        <CameraTracker
+          onFrame={onFrame}
+          onEnd={() => {
+            if (recording.current) abandon(CAMERA_ENDED); // its last picture was tracked until this was noticed
+          }}
+        />
       </CameraStage>
 
       {status === "signed-out" ? (
