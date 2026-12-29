@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { TakeRecorder } from "@/components/camera/TakeRecorder";
 import { Button, ButtonLink, TextLink } from "@/components/ui/Button";
@@ -13,6 +13,7 @@ import { Shell } from "@/components/ui/Shell";
 import { Announced, LoadingBlock, ServerUnreachable } from "@/components/ui/States";
 import { retryAll } from "@/hooks/useLoad";
 import type { TakeStore } from "@/hooks/useTakes";
+import { bringIntoView } from "@/lib/bringIntoView";
 import { visibleMain } from "@/lib/focusMain";
 import { problem, RequestError } from "@/lib/request";
 import {
@@ -71,7 +72,9 @@ export function Trainer() {
   /** Counts the times that every take was deleted: the recorder starts afresh, so that it offers none of them any more. */
   const [cleared, setCleared] = useState(0);
   const [deletion, setDeletion] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
-
+  /** The code no longer opens the page that is open. What it holds stays, and the new one is asked for on it. */
+  const [refused, setRefused] = useState(false);
+  /** Resolves with what went wrong, or null. */
   const load = useCallback(async (tryCode: string) => {
     try {
       const rows = await listSigns(tryCode);
@@ -79,18 +82,20 @@ export function Trainer() {
       setCode(tryCode);
       saveAccessCode(tryCode);
       setAccess("open");
-      return true;
+      setRefused(false);
+      return null;
     } catch (err) {
       const status = err instanceof RequestError ? err.status : null;
-      if (status === 403) setAccess("needs-code");
-      else if (status === 503 && problem(err) === NOT_SET_UP) setAccess("closed");
-      else if (status === 404) setAccess("outdated");
-      else {
-        setOffline(problem(err));
-        // Come back to, the page keeps what it had, and with it the takes that wait to be saved.
-        setAccess((now) => (now === "open" ? now : "offline"));
-      }
-      return false;
+      setOffline(problem(err));
+      if (status === 403) setRefused(true);
+      // Come back to, the page keeps what it had, and with it the takes that wait to be saved.
+      setAccess((now) => {
+        if (now === "open") return now;
+        if (status === 403) return "needs-code";
+        if (status === 503 && problem(err) === NOT_SET_UP) return "closed";
+        return status === 404 ? "outdated" : "offline";
+      });
+      return status === 403 ? "That code was not accepted." : problem(err);
     }
   }, []);
 
@@ -113,6 +118,14 @@ export function Trainer() {
     askedForCode.current = access === "needs-code";
   }, [access]);
 
+  /** Passes on what was asked for, and notices when the code was not accepted. */
+  const noting = useCallback(<T,>(asked: Promise<T>) => {
+    asked.catch((err) => {
+      if (err instanceof RequestError && err.status === 403) setRefused(true);
+    });
+    return asked;
+  }, []);
+
   const refresh = useCallback(async () => {
     try {
       setSigns(await listSigns(code));
@@ -129,7 +142,7 @@ export function Trainer() {
   const store = useMemo<TakeStore>(
     () => ({
       save: (take) => {
-        const saving = saveTake(code, take);
+        const saving = noting(saveTake(code, take));
         sent.current += 1;
         sending.current.add(saving);
         const id = take.take; // it may get another
@@ -139,15 +152,15 @@ export function Trainer() {
         saving.then(over, over);
         return saving;
       },
-      discard: ({ take }) => discardTake(code, take),
-      remove: (take) => deleteTake(code, take.id),
+      discard: ({ take }) => noting(discardTake(code, take)),
+      remove: (take) => noting(deleteTake(code, take.id)),
       count: (label, by) => {
         setDeletion(null); // no longer true with a new take
         setSigns((all) => all.map((s) => (s.label === label ? { ...s, total: s.total + by, mine: s.mine + by } : s)));
       },
       recount: refresh,
     }),
-    [code, refresh],
+    [code, noting, refresh],
   );
 
   if (access === "loading") {
@@ -211,10 +224,10 @@ export function Trainer() {
         await Promise.allSettled(sending.current);
         // One that was given up may arrive after the deletion too, unless the server is told of it.
         for (const take of [...unsure.current]) {
-          await discardTake(code, take);
+          await noting(discardTake(code, take));
           unsure.current.delete(take);
         }
-        await deleteAllTakes(code);
+        await noting(deleteAllTakes(code));
       } while (sent.current !== before);
       setSigns((all) => all.map((s) => ({ ...s, total: s.total - s.mine, mine: 0 })));
       setCleared((n) => n + 1);
@@ -242,6 +255,7 @@ export function Trainer() {
           Please tell the person who sent it.
         </Callout>
       )}
+      {refused && <NewCode onSubmit={load} />}
       <TakeRecorder
         key={cleared}
         signs={wanted?.length ? wanted : signs.map(asTakeSign)}
@@ -282,7 +296,7 @@ export function Trainer() {
                 onClick={async () => {
                   setMessage(null);
                   try {
-                    await removeSign(code, label);
+                    await noting(removeSign(code, label));
                     setSelected(null);
                     await refresh();
                   } catch (err) {
@@ -344,7 +358,7 @@ export function Trainer() {
               {adding && (
                 <AddSignForm
                   onAdd={async (label, description) => {
-                    const made = await addSign(code, label, description);
+                    const made = await noting(addSign(code, label, description));
                     await refresh();
                     setSelected(made.label);
                     setFilter("");
@@ -431,11 +445,7 @@ function AddSignForm({ onAdd }: { onAdd: (label: string, description: string) =>
 }
 
 /** The first thing somebody sees who was sent a link: what this is, what is kept, and only then the code. */
-function CodeForm({ asked, onSubmit }: { asked: Asked | null; onSubmit: (code: string) => Promise<boolean> }) {
-  const [value, setValue] = useState("");
-  const [wrong, setWrong] = useState(false);
-  const [busy, setBusy] = useState(false); // the server takes a second over a wrong code
-
+function CodeForm({ asked, onSubmit }: { asked: Asked | null; onSubmit: (code: string) => Promise<string | null> }) {
   return (
     <Frame>
       <div className="flex max-w-2xl flex-col gap-4 leading-relaxed">
@@ -459,40 +469,72 @@ function CodeForm({ asked, onSubmit }: { asked: Asked | null; onSubmit: (code: s
         <p>{PRIVACY}</p>
         <p>If a chat app opened this page, open the link in Safari or Chrome instead. The camera works best there.</p>
       </div>
-      <Card
-        as="form"
-        padding="lg"
-        className="flex max-w-md flex-col gap-4"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (busy) return;
-          setBusy(true);
-          setWrong(!(await onSubmit(value.trim())));
-          setBusy(false);
-        }}
-      >
-        <Field label="Access code" error={wrong ? "That code was not accepted." : undefined}>
-          <Input
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            autoComplete="off"
-            autoCapitalize="none" // a phone would begin the code with a capital, and it would be wrong
-            autoCorrect="off"
-            spellCheck={false}
-          />
-        </Field>
-        <Button type="submit" variant="primary" loading={busy} className="self-start">
-          Continue
-        </Button>
+      <CodeCard onSubmit={onSubmit}>
         <p className="text-sm text-muted">
           If you agree to this, type the code. The person who sent you this page has it.
         </p>
-      </Card>
+      </CodeCard>
     </Frame>
   );
 }
 
-function Frame({ description, children }: { description?: string; children: React.ReactNode }) {
+/** Asks for the code on the page itself, which may hold takes that wait to be saved. */
+function NewCode({ onSubmit }: { onSubmit: (code: string) => Promise<string | null> }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => bringIntoView(box.current), []); // it comes up above the camera, and whoever pressed something is below
+  return (
+    <div ref={box} className="flex scroll-my-4 flex-col gap-4">
+      <Callout tone="warning" role="alert" title="The access code has changed">
+        Type the new one to go on. The person who sent you this page has it. Takes that wait to be saved stay here
+        meanwhile, as long as you do not reload the page.
+      </Callout>
+      <CodeCard
+        onSubmit={async (code) => {
+          const wrong = await onSubmit(code);
+          if (!wrong) visibleMain()?.focus({ preventScroll: true }); // the form is gone
+          return wrong;
+        }}
+      />
+    </div>
+  );
+}
+
+function CodeCard({ onSubmit, children }: { onSubmit: (code: string) => Promise<string | null>; children?: ReactNode }) {
+  const [value, setValue] = useState("");
+  const [wrong, setWrong] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false); // the server takes a second over a wrong code
+  return (
+    <Card
+      as="form"
+      padding="lg"
+      className="flex max-w-md flex-col gap-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        setWrong(await onSubmit(value.trim()));
+        setBusy(false);
+      }}
+    >
+      <Field label="Access code" error={wrong ?? undefined}>
+        <Input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          autoComplete="off"
+          autoCapitalize="none" // a phone would begin the code with a capital, and it would be wrong
+          autoCorrect="off"
+          spellCheck={false}
+        />
+      </Field>
+      <Button type="submit" variant="primary" loading={busy} className="self-start">
+        Continue
+      </Button>
+      {children}
+    </Card>
+  );
+}
+
+function Frame({ description, children }: { description?: string; children: ReactNode }) {
   return (
     <Shell back="/" backLabel="Lessons" title="Help train the sign model" description={description} width="default">
       {children}

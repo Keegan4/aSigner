@@ -593,6 +593,44 @@ test("/train: a take that waits is still there after a moment in which the serve
   forgive(consoleErrors, /ERR_FAILED|503 \(Service Unavailable\)/);
 });
 
+test("/train: takes that wait outlast a change of the access code, and are saved with the new one", async ({ page, consoleErrors }) => {
+  await page.goto("/train");
+  await page.route("**/api/training/samples?*", (route) => route.abort(), { times: 1 });
+  await button(page, "Record").click();
+  await expect(waiting(page)).toBeVisible();
+
+  // The server's code is still "e2e", so what the page has must be another: the server refuses that now.
+  let changed = true;
+  await page.route("**/api/training/**", (route) => {
+    const code = route.request().headers()["x-training-code"];
+    if (changed && code === "e2e") return route.fulfill({ status: 403, json: { detail: "Wrong or missing access code." } });
+    return route.continue({ headers: { ...route.request().headers(), "x-training-code": "e2e" } });
+  });
+  const asked = page.getByRole("main").getByRole("alert").filter({ hasText: "The access code has changed" });
+  await button(page, "Save again").click();
+  await expect(asked).toBeInViewport();
+  await expect(waiting(page)).toBeVisible();
+  await leave(page);
+  await page.goBack(); // which asks for the signs again
+  await expect(asked).toBeVisible();
+  await expect(waiting(page)).toBeVisible();
+
+  const code = page.getByLabel("Access code");
+  await code.fill("e2e");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("That code was not accepted.")).toBeVisible();
+  await expect(waiting(page)).toBeVisible();
+  await code.fill("another");
+  await page.keyboard.press("Enter");
+  await expect(asked).toHaveCount(0);
+  await expect(page.locator("main:focus")).toHaveCount(1); // the form is gone
+  await button(page, "Save again").click();
+  await expect(target(page)).toContainText("1 of 25 from you");
+  changed = false;
+  expect(await storedOnTrain(page)).toBe(1);
+  forgive(consoleErrors, /ERR_FAILED|403 \(Forbidden\)/);
+});
+
 const storedOnTrain = async (page: Page) => {
   const signs = await page.request.get("/api/training/signs", { headers: { "X-Training-Code": "e2e" } });
   return (await signs.json()).reduce((n: number, s: { total: number }) => n + s.total, 0);
