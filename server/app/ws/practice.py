@@ -121,6 +121,7 @@ async def practice(
                             "passed": result.passed,
                             "closest": result.closest,
                             "no_sign": result.no_sign,
+                            "unsure": result.unsure,
                             "mastery": progress.mastery,
                             "streak": progress.streak,
                             "next_review_at": progress.next_review_at.isoformat(),

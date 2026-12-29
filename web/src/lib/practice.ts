@@ -11,6 +11,8 @@ export type PracticeResult = {
   closest: string | null;
   /** The model saw no sign at all, not a different one. */
   no_sign: boolean;
+  /** The model read the right sign, but not clearly. */
+  unsure?: boolean;
   mastery: number;
   streak: number;
   next_review_at: string;

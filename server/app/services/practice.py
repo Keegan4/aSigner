@@ -30,6 +30,8 @@ class Score:
     """The sign the model thought more likely than the target, if any."""
     no_sign: bool = False
     """The model saw no sign at all, rather than a different one."""
+    unsure: bool = False
+    """The model thought the target likeliest, but not by enough to pass."""
 
 
 def pass_score(recogniser: Recogniser) -> float:
@@ -56,15 +58,13 @@ def score_clip(recogniser: Recogniser, frames: list[np.ndarray], target: str) ->
     index = recogniser.labels.index(target)
     score = float(probabilities[index])
     best = int(probabilities.argmax())
-    passed = best == index and score >= pass_score(recogniser)
     if best == index:
-        others = probabilities.copy()
-        others[index] = -1.0
-        best = int(others.argmax())
-    closest = None if passed or len(probabilities) < 2 else recogniser.labels[best]
+        passed = score >= pass_score(recogniser)
+        return Score(score=score, passed=passed, closest=None, unsure=not passed)
+    closest = recogniser.labels[best]
     if closest == IDLE_LABEL:
         return Score(score=score, passed=False, closest=None, no_sign=True)
-    return Score(score=score, passed=passed, closest=closest)
+    return Score(score=score, passed=False, closest=closest)
 
 
 def record_attempt(

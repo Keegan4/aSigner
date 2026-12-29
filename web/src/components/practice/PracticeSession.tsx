@@ -468,6 +468,9 @@ function ResultBanner({
             tone={result.passed ? "success" : "warning"}
           />
           {result.closest && <p className="text-sm text-foreground">It looked more like {result.closest}.</p>}
+          {result.unsure && (
+            <p className="text-sm text-foreground">It looked most like {gloss}, but not clearly enough to count.</p>
+          )}
           {result.no_sign && (
             <p className="text-sm text-foreground">No clear sign was seen. Check that your hand is in view.</p>
           )}
