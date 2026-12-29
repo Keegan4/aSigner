@@ -1,8 +1,7 @@
 import type { Page } from "@playwright/test";
 
-import { expect, forgive, leave, result, saveClip, signIn, test } from "./test";
+import { expect, forgive, leave, main, result, saveClip, signIn, test } from "./test";
 
-const main = (page: Page) => page.getByRole("main").filter({ visible: true });
 const button = (page: Page, name: string | RegExp) => main(page).getByRole("button", { name });
 
 /** Leaves the page and comes back to it while the server fails for what matches `broken`. */
@@ -49,8 +48,7 @@ test("a session begun while the page is loading again outlasts that load failing
   for (let i = 0; i < 5; i++) await button(page, "Skip").click();
   await expect(button(page, /^Go over these 5 again/)).toBeVisible();
   await leave(page);
-  let fail = () => {};
-  const slow = new Promise<void>((resolve) => (fail = resolve));
+  const { promise: slow, resolve: fail } = Promise.withResolvers<void>();
   await page.route("**/api/progress", async (route) => {
     await slow;
     await route.abort();

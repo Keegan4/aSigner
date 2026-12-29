@@ -1,11 +1,10 @@
 import type { Page } from "@playwright/test";
 
-import { drawnOn, expect, forgive, saveClip, signIn, test } from "./test";
+import { alert, drawnOn, expect, forgive, saveClip, signIn, test } from "./test";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const clips = (page: Page) => page.getByRole("listitem").filter({ hasNot: page.getByRole("heading") }).filter({ has: page.getByRole("time") });
 const counts = async (page: Page) => (await page.request.get("/api/clips/counts")).json();
-const alert = (page: Page) => page.getByRole("main").getByRole("alert");
 
 test("saved clips can be found after the visit, replayed and deleted one by one", async ({ page, api }) => {
   await api.reset({ clips: { B: 1, _idle: 2 } }); // empty files, as damaged ones are
@@ -121,8 +120,7 @@ test("clips deleted while the lists are being loaded again stay away", async ({ 
   await expect(clips(page)).toHaveCount(2);
   await page.getByRole("link", { name: "Progress", exact: true }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "Your progress" })).toBeVisible();
-  let arrive = () => {};
-  const held = new Promise<void>((resolve) => (arrive = resolve));
+  const { promise: held, resolve: arrive } = Promise.withResolvers<void>();
   const asked: string[] = [];
   let answered = 0;
   for (const url of ["**/api/clips?*", "**/api/clips/counts"])
@@ -169,8 +167,7 @@ test("reading goes on from the first clip that was not there, also when one is d
   await page.goto("/record/clips");
   await button(page, "Show clips of A").click();
   await expect(clips(page)).toHaveCount(20);
-  let answer = () => {};
-  const held = new Promise<void>((resolve) => (answer = resolve));
+  const { promise: held, resolve: answer } = Promise.withResolvers<void>();
   await page.route("**/api/clips?*before=*", async (route) => {
     await held;
     await route.continue();

@@ -1,18 +1,11 @@
 import type { Page } from "@playwright/test";
 
-import { expect, realPractice, result, show, signIn, test } from "./test";
+import { expect, realPractice, record, result, schedule, show, signIn, test } from "./test";
 
 /** Attempts at a sign yesterday, for `api.reset`. */
 const of = (gloss: string, passed: number, missed: number) =>
   Array.from({ length: passed + missed }, (_, i): [string, number, boolean] => [gloss, 1, i < passed]);
 const offer = (page: Page) => page.getByRole("region", { name: "Last 14 days" }).getByRole("link", { name: /^Practise / });
-const record = (page: Page) => page.getByRole("button", { name: /^(Record|Try again)/ });
-
-async function schedule(page: Page, gloss: string) {
-  const { signs } = await (await page.request.get("/api/progress")).json();
-  const { mastery, streak, next_review_at, due } = signs.find((s: { gloss: string }) => s.gloss === gloss);
-  return { mastery, streak, next_review_at, due };
-}
 
 // The stand-in model has not learnt D.
 test("the signs recognised least are practised in one go, and one that is not due keeps its schedule", async ({ page, api }) => {

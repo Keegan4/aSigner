@@ -92,8 +92,7 @@ test("a translation deleted while the list is being loaded again stays away", as
   await expect(page.getByText("Sentence 2.", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Progress", exact: true }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "Your progress" })).toBeVisible();
-  let arrive = () => {};
-  const held = new Promise<void>((resolve) => (arrive = resolve));
+  const { promise: held, resolve: arrive } = Promise.withResolvers<void>();
   let fetched = 0;
   let answered = 0;
   await page.route("**/api/translations?*", async (route) => {
@@ -121,8 +120,7 @@ test("a deletion that failed while the list was being loaded again is still said
   await page.goto("/translations");
   await expect(page.getByText("Sentence 2.", { exact: true })).toBeVisible();
   await leave(page);
-  let arrive = () => {};
-  const held = new Promise<void>((resolve) => (arrive = resolve));
+  const { promise: held, resolve: arrive } = Promise.withResolvers<void>();
   await page.route("**/api/translations?*", async (route) => {
     await held;
     await route.continue();
@@ -183,6 +181,20 @@ for (const remembered of [true, false])
     await show(page, null);
     await expect.poll(() => page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(["A sentence."]);
   });
+
+test("a browser that has no voice says so, but not before it has had time to list them", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.speechSynthesis.getVoices = () => ("voice" in window ? [{} as SpeechSynthesisVoice] : []);
+  });
+  await page.goto("/translate");
+  const none = page.getByText("This browser has no voice, so sentences are not read aloud.");
+  await page.getByRole("switch", { name: "Speak sentences aloud" }).press("Space");
+  await page.waitForTimeout(1000);
+  await expect(none).toHaveCount(0);
+  await expect(none).toBeVisible();
+  await page.evaluate(() => Object.assign(window, { voice: true }));
+  await expect(none).toHaveCount(0);
+});
 
 const slow = "Tracking runs at about";
 

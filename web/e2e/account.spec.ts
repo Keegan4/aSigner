@@ -3,10 +3,9 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
 import { API, WEB } from "./ports";
-import { expect, forgive, onDeletion, realPractice, signIn, test } from "./test";
+import { alert, expect, forgive, onDeletion, realPractice, signIn, test } from "./test";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const alert = (page: Page) => page.getByRole("main").getByRole("alert");
 const word = (page: Page) => page.getByLabel("Type “delete” to confirm");
 const forGood = (page: Page) => button(page, "Delete my account for good");
 const account = async (page: Page) => (await page.request.get("/api/me")).status();
@@ -45,8 +44,7 @@ test("the account page says what is stored and gives a copy of it", async ({ pag
 
 test("the download asked for comes also when the page is left meanwhile", async ({ page }) => {
   await page.goto("/account");
-  let answer = () => {};
-  const held = new Promise<void>((resolve) => (answer = resolve));
+  const { promise: held, resolve: answer } = Promise.withResolvers<void>();
   await page.route("**/api/me", async (route) => {
     if (route.request().headers()["x-user-id"]) await held; // not the header's own question
     await route.continue();
@@ -62,10 +60,8 @@ test("the download asked for comes also when the page is left meanwhile", async 
 test("a refusal that comes after the page was left is not said to whoever comes back", async ({ page, consoleErrors }) => {
   await page.goto("/account");
   await expect(button(page, "Download my data")).toBeVisible(); // so it is the page of the first person
-  let answer = () => {};
-  const held = new Promise<void>((resolve) => (answer = resolve));
-  let decided = () => {};
-  const refusal = new Promise<void>((resolve) => (decided = resolve));
+  const { promise: held, resolve: answer } = Promise.withResolvers<void>();
+  const { promise: refusal, resolve: decided } = Promise.withResolvers<void>();
   await page.route("**/api/me", async (route) => {
     if (!route.request().headers()["x-user-id"]) return route.fallback();
     const response = await route.fetch(); // while somebody else is signed in

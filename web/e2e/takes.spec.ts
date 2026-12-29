@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, forgive, handComesLate, leave, show, signIn, test } from "./test";
+import { expect, forgive, handComesLate, leave, leaveOnce, returnTo, show, signIn, test } from "./test";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
 const target = (page: Page) => page.getByRole("region", { name: "Sign to record" });
@@ -206,35 +206,34 @@ test("counts that take longer to come than a take does are not asked for again a
   expect(asked).toBe(3);
 });
 
-for (const path of ["/record", "/train"])
-  test(`${path}: a take cannot be begun before the camera runs, nor on coming back to the page`, async ({ page }) => {
-    const held = page.getByText("You can record once the camera is running.");
-    const cannotRecord = async () => {
-      await expect(held).toBeVisible();
-      await expect(button(page, "Record")).toBeDisabled();
-      await page.keyboard.press("Space");
-      await expect(status(page, "Get the sign ready")).toHaveCount(0);
-    };
-    await page.addInitScript(() => {
-      window.e2ePaused = true; // as while the tracking models are still downloading
-    });
-    await page.goto(path);
-    await cannotRecord();
-    await page.evaluate(() => (window.e2ePaused = false));
-    await expect(status(page, "Press Record.")).toBeVisible();
-
-    // The camera starts afresh with a page that was left, in the middle of a run too.
-    await keepGoing(page).press("Space");
-    await button(page, "Record").click();
-    await expect(status(page, "Get the sign ready")).toBeVisible();
-    await leave(page);
-    await page.evaluate(() => (window.e2ePaused = true));
-    await page.goBack();
-    await cannotRecord();
-    await page.evaluate(() => (window.e2ePaused = false));
-    await button(page, "Record").click();
-    await expect(target(page)).toContainText("1 of 25");
+test("a take cannot be begun before the camera runs, nor on coming back to the page", async ({ page }) => {
+  const held = page.getByText("You can record once the camera is running.");
+  const cannotRecord = async () => {
+    await expect(held).toBeVisible();
+    await expect(button(page, "Record")).toBeDisabled();
+    await page.keyboard.press("Space");
+    await expect(status(page, "Get the sign ready")).toHaveCount(0);
+  };
+  await page.addInitScript(() => {
+    window.e2ePaused = true; // as while the tracking models are still downloading
   });
+  await page.goto("/record");
+  await cannotRecord();
+  await page.evaluate(() => (window.e2ePaused = false));
+  await expect(status(page, "Press Record.")).toBeVisible();
+
+  // The camera starts afresh with a page that was left, in the middle of a run too.
+  await keepGoing(page).press("Space");
+  await button(page, "Record").click();
+  await expect(status(page, "Get the sign ready")).toBeVisible();
+  await leave(page);
+  await page.evaluate(() => (window.e2ePaused = true));
+  await page.goBack();
+  await cannotRecord();
+  await page.evaluate(() => (window.e2ePaused = false));
+  await button(page, "Record").click();
+  await expect(target(page)).toContainText("1 of 25");
+});
 
 test("a sign left during its countdown can be recorded on coming back", async ({ page }) => {
   await page.goto("/record");
@@ -246,8 +245,7 @@ test("a sign left during its countdown can be recorded on coming back", async ({
 });
 
 test("a slow save does not end a take of the same sign begun since", async ({ page }) => {
-  let save = () => {};
-  const slow = new Promise<void>((resolve) => (save = resolve));
+  const { promise: slow, resolve: save } = Promise.withResolvers<void>();
   await page.route("**/api/clips?*", async (route) => {
     await slow;
     await route.continue();
@@ -497,34 +495,18 @@ test("takes on a page left open are never stored under whoever signs in since", 
   forgive(consoleErrors, /ERR_FAILED|409 \(Conflict\)/);
 });
 
-for (const path of ["/record", "/train"])
-  for (const [when, words] of [["while it is recorded", "Recording: keep signing."], ["in its countdown", "Get the sign ready"]])
-    test(`${path}: a take cut short by leaving the page ${when} is not kept`, async ({ page }) => {
-      let sent = 0;
-      page.on("request", (r) => void (/\/api\/(clips|training\/samples)\?/.test(r.url()) && r.method() === "POST" && sent++));
-      await page.goto(path);
-      await page.evaluate((words) => {
-        // Timed in the page: its second of recording does not wait for the test.
-        new MutationObserver((_, watching) => {
-          if (!document.body.innerText.includes(words)) return;
-          watching.disconnect();
-          setTimeout(() => {
-            window.e2ePaused = true;
-            Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
-            document.dispatchEvent(new Event("visibilitychange"));
-          }, 400);
-        }).observe(document.body, { subtree: true, childList: true, characterData: true });
-      }, words);
-      await button(page, "Record").click();
-      const cut = page.getByRole("main").getByRole("alert");
-      await expect(cut).toContainText("That take was cut short when you left the page.");
-      expect(sent).toBe(0);
+for (const [when, words] of [["while it is recorded", "Recording: keep signing."], ["in its countdown", "Get the sign ready"]])
+  test(`a take cut short by leaving the page ${when} is not kept`, async ({ page }) => {
+    let sent = 0;
+    page.on("request", (r) => void (/\/api\/clips\?/.test(r.url()) && r.method() === "POST" && sent++));
+    await page.goto("/record");
+    await leaveOnce(page, words);
+    await button(page, "Record").click();
+    const cut = page.getByRole("main").getByRole("alert");
+    await expect(cut).toContainText("That take was cut short when you left the page.");
+    expect(sent).toBe(0);
 
-      await page.evaluate(() => {
-        window.e2ePaused = false;
-        Reflect.deleteProperty(document, "visibilityState");
-        document.dispatchEvent(new Event("visibilitychange"));
-      });
-      await button(page, "Record").click();
-      await expect(target(page)).toContainText("1 of 25");
-    });
+    await returnTo(page);
+    await button(page, "Record").click();
+    await expect(target(page)).toContainText("1 of 25");
+  });

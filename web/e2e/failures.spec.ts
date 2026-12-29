@@ -2,7 +2,7 @@ import path from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { expect, forgive, realPractice, show, test } from "./test";
+import { alert, expect, forgive, realPractice, show, test } from "./test";
 
 /** Every page that asks the server for something, and what it shows once it has it. */
 const PAGES: [path: string, content: (page: Page) => ReturnType<Page["locator"]>][] = [
@@ -22,7 +22,6 @@ const PAGES: [path: string, content: (page: Page) => ReturnType<Page["locator"]>
   ["/record", (p) => p.getByRole("region", { name: "Sign to record" })],
 ];
 
-const alert = (page: Page) => page.getByRole("main").getByRole("alert");
 const retry = (page: Page) => alert(page).getByRole("button", { name: "Try again" });
 
 /** Fails the test if the page is loaded afresh from here on. */
@@ -348,8 +347,7 @@ test.describe("translating a video", () => {
     let connections = 0;
     await page.routeWebSocket("**/ws/translate-video", () => void connections++);
     await choose(page);
-    let load = () => {};
-    const slow = new Promise<void>((resolve) => (load = resolve));
+    const { promise: slow, resolve: load } = Promise.withResolvers<void>();
     await page.route("**/_next/static/chunks/**", async (route) => {
       await slow;
       await route.fallback();

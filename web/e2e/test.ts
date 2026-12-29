@@ -76,6 +76,18 @@ export const handComesLate = (page: Page, after = 600) =>
     watch.observe(document.body, { childList: true, subtree: true, characterData: true });
   }, after);
 
+/** The page's own part: one that was left is only hidden. */
+export const main = (page: Page) => page.getByRole("main").filter({ visible: true });
+export const alert = (page: Page) => page.getByRole("main").getByRole("alert");
+export const record = (page: Page) => page.getByRole("button", { name: /^(Record|Try again)/ });
+
+/** When a sign that was practised comes back, as the server has it. */
+export async function schedule(page: Page, gloss: string) {
+  const { signs } = await (await page.request.get("/api/progress")).json();
+  const { mastery, streak, next_review_at, due } = signs.find((s: { gloss: string }) => s.gloss === gloss);
+  return { mastery, streak, next_review_at, due };
+}
+
 /** The banner under the camera with the outcome of an attempt. */
 export const result = (page: Page) =>
   page.getByRole("status").filter({ has: page.getByRole("meter", { name: /^Match for/ }) });
@@ -119,6 +131,28 @@ export async function leave(page: Page) {
 /** Comes back to the page, as to a tab that was not in front. */
 export const comeBack = (page: Page) =>
   page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
+
+/** Goes to another tab, with no picture from the camera, 0.4 s after the page says `words`. Timed in the page, as `handComesLate`. */
+export const leaveOnce = (page: Page, words: string) =>
+  page.evaluate((words) => {
+    new MutationObserver((_, watching) => {
+      if (!document.body.innerText.includes(words)) return;
+      watching.disconnect();
+      setTimeout(() => {
+        window.e2ePaused = true;
+        Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, 400);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }, words);
+
+/** Comes back after `leaveOnce`. */
+export const returnTo = (page: Page) =>
+  page.evaluate(() => {
+    window.e2ePaused = false;
+    Reflect.deleteProperty(document, "visibilityState");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
 
 /** Stores a take for whoever is signed in: a hand moving to the side for so many frames of 30, then nothing. */
 export async function saveClip(page: Page, label: string, seen = 15) {

@@ -1,17 +1,9 @@
 import type { Page } from "@playwright/test";
 
-import { comeBack, expect, forgive, realPractice, result, show, signIn, test } from "./test";
+import { comeBack, expect, forgive, leaveOnce, main, realPractice, record, result, returnTo, schedule, show, signIn, test } from "./test";
 
 // Somebody who knows the app and comes back to it.
 
-const record = (page: Page) => page.getByRole("button", { name: /^(Record|Try again)/ });
-const main = (page: Page) => page.getByRole("main").filter({ visible: true });
-
-async function schedule(page: Page, gloss: string) {
-  const { signs } = await (await page.request.get("/api/progress")).json();
-  const { mastery, next_review_at } = signs.find((s: { gloss: string }) => s.gloss === gloss);
-  return { mastery, next_review_at };
-}
 const attempts = async (page: Page) => (await (await page.request.get("/api/me/stored")).json()).attempts;
 
 test("an app left open says what has fallen due since", async ({ page, api, consoleErrors }) => {
@@ -131,8 +123,7 @@ test("the review moves once as well when the sign is made again only after anoth
 test("a sign skipped while its attempt is checked and then made again moves its review once", async ({ page, api }) => {
   await api.reset({ due: ["A", "B"] });
   await realPractice(page);
-  let deliver = () => {};
-  const held = new Promise<void>((resolve) => (deliver = resolve));
+  const { promise: held, resolve: deliver } = Promise.withResolvers<void>();
   await page.routeWebSocket(/\/ws\/practice/, (ws) => {
     const server = ws.connectToServer();
     server.onMessage(async (message) => {
@@ -181,8 +172,7 @@ test("a review ended before it is known what was practised elsewhere still says 
   await page.goto("/review");
   await page.getByRole("button", { name: "Skip" }).click();
   await practiseElsewhere(page, "A");
-  let arrive = () => {};
-  const held = new Promise<void>((resolve) => (arrive = resolve));
+  const { promise: held, resolve: arrive } = Promise.withResolvers<void>();
   let asked = 0;
   await page.route("**/api/progress", async (route) => {
     asked++;
@@ -283,8 +273,7 @@ test("an attempt begun before that is known is not lost, and moves nothing again
   await page.goBack();
   await expect(page).toHaveURL(/\/progress$/);
   await expect(main(page)).toContainText("1 sign is due.");
-  let answer = () => {};
-  const held = new Promise<void>((resolve) => (answer = resolve));
+  const { promise: held, resolve: answer } = Promise.withResolvers<void>();
   await page.route("**/api/progress", async (route) => {
     await held;
     await route.fallback();
@@ -341,25 +330,14 @@ test("signs that a new model cannot score are not due, and their reviews wait", 
   await expect(main(page)).toContainText("Sign 1 of 1");
 });
 
-for (const [when, sign] of [["while it is recorded", "Recording: keep signing."], ["in its countdown", "Get the sign ready"]])
+for (const [when, words] of [["while it is recorded", "Recording: keep signing."], ["in its countdown", "Get the sign ready"]])
 test(`an attempt cut short by leaving the page ${when} is not scored`, async ({ page, api }) => {
   await api.reset({ tried: ["A"] });
   await realPractice(page);
   await page.goto("/lessons/alphabet/practice");
   const before = await schedule(page, "A");
   await show(page, "B"); // on the way to the sign
-  await page.evaluate((sign) => {
-    // Timed in the page: its second of recording does not wait for the test.
-    new MutationObserver((_, watching) => {
-      if (!document.body.innerText.includes(sign)) return;
-      watching.disconnect();
-      setTimeout(() => {
-        window.e2ePaused = true;
-        Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
-        document.dispatchEvent(new Event("visibilitychange"));
-      }, 400);
-    }).observe(document.body, { subtree: true, childList: true, characterData: true });
-  }, sign);
+  await leaveOnce(page, words);
   await record(page).click();
   const cut = page.getByRole("main").getByRole("alert");
   await expect(cut.or(result(page))).toBeVisible();
@@ -367,12 +345,8 @@ test(`an attempt cut short by leaving the page ${when} is not scored`, async ({ 
   expect(await attempts(page)).toBe(0);
   expect(await schedule(page, "A")).toEqual(before);
 
-  await page.evaluate(() => {
-    window.e2ePaused = false;
-    window.e2eSign = "A";
-    Reflect.deleteProperty(document, "visibilityState");
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
+  await show(page, "A");
+  await returnTo(page);
   await record(page).click();
   await expect(result(page)).toContainText("Recognised");
 });

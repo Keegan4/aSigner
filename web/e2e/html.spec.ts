@@ -44,8 +44,7 @@ async function inPlaceOf(api: ApiServer, listener: RequestListener, run: () => P
 
 /** Holds the page's code back until what it gives back is called. */
 async function withoutCode(page: Page) {
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await page.route("**/_next/static/chunks/**/*.js*", async (route) => {
     await held;
     await route.fallback();

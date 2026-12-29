@@ -205,10 +205,8 @@ test("a tab opened signed out hears of a sign-in in another one", async ({ page,
 test("the header asks again when somebody signed in while it was asking", async ({ page }) => {
   await page.goto("/");
   await expect(named(page, "Local developer")).toBeVisible();
-  let answer = () => {};
-  const held = new Promise<void>((resolve) => (answer = resolve));
-  let decided = () => {};
-  const early = new Promise<void>((resolve) => (decided = resolve));
+  const { promise: held, resolve: answer } = Promise.withResolvers<void>();
+  const { promise: early, resolve: decided } = Promise.withResolvers<void>();
   await page.route("**/api/me", async (route) => {
     const response = await route.fetch();
     decided();

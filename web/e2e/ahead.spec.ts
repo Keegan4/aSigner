@@ -12,8 +12,7 @@ const START = /^Start/; // the link to the guided lesson, on both pages
 /** Notes what is asked for, answers with next to nothing, and can keep one file on its way. */
 async function trackingFiles(page: Page, held?: string) {
   const asked: string[] = [];
-  let release = () => {};
-  const released = new Promise<void>((resolve) => (release = resolve));
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
   await page.route(
     (url) => url.pathname.startsWith("/mediapipe/") || url.hostname === "storage.googleapis.com",
     async (route) => {
