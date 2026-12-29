@@ -385,7 +385,7 @@ export function PracticeSession({
 
   const overlay: StageOverlay =
     phase.name === "countdown"
-      ? { kind: "countdown", left: phase.left }
+      ? { kind: "countdown", left: phase.left, sign: sign.gloss }
       : phase.name === "recording"
         ? { kind: "recording", seconds: CLIP_SECONDS }
         : phase.name === "starting"

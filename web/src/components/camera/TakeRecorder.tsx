@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { CameraNote, CameraStage, type StageOverlay, StagePill } from "@/components/camera/CameraStage";
 import { CameraTracker } from "@/components/camera/Camera";
@@ -106,12 +106,13 @@ export function TakeRecorder({
   const undo = takes.canUndo && !takes.undoing && !saving ? takes.undo : undefined;
   // On a phone Record is so far below the camera that its picture would be cut off while signing.
   const stage = useRef<HTMLDivElement>(null);
-  const record = () => {
-    bringIntoView(stage.current);
-    takes.record();
-  };
+  // For each take of a run: turning the phone moves everything on the page.
+  const countingDown = phase.name === "countdown";
+  useEffect(() => {
+    if (countingDown) bringIntoView(stage.current);
+  }, [countingDown]);
   useShortcuts({
-    space: stop ?? (canRecord ? record : undefined),
+    space: stop ?? (canRecord ? takes.record : undefined),
     escape: stop,
     arrowright: () => step(1),
     arrowleft: () => step(-1),
@@ -143,7 +144,7 @@ export function TakeRecorder({
   }[phase.name];
   const overlay: StageOverlay =
     phase.name === "countdown"
-      ? { kind: "countdown", left: phase.left }
+      ? { kind: "countdown", left: phase.left, sign: name }
       : phase.name === "recording"
         ? { kind: "recording", seconds: CLIP_SECONDS }
         : phase.name === "saving"
@@ -193,7 +194,7 @@ export function TakeRecorder({
       </div>
 
       <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-        <div ref={stage}>
+        <div ref={stage} className="scroll-my-3">
           <CameraStage
             overlay={overlay}
             corner={
@@ -273,7 +274,7 @@ export function TakeRecorder({
 
         <CaptureControls
           onPrevious={() => step(-1)}
-          onRecord={record}
+          onRecord={takes.record}
           onStop={stop}
           onNext={() => step(1)}
           onUndo={takes.undo}

@@ -46,7 +46,7 @@ const DAYS = [0, 4, 9, 0, 0, 12, 7, 3, 0, 15, 6, 0, 2, 8].map((attempts, i) => (
 
 const OVERLAYS: StageOverlay[] = [
   { kind: "none" },
-  { kind: "countdown", left: 3 },
+  { kind: "countdown", left: 3, sign: "A" },
   { kind: "recording", seconds: 1 },
   { kind: "busy", label: "Checking…" },
   { kind: "result", passed: true, label: "Recognised" },

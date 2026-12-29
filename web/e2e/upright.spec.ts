@@ -66,3 +66,26 @@ test("all of the picture is shown, and what is drawn on it keeps to it when the 
   await turn(page, [640, 480]);
   await expect.poll(size).toEqual([640, 480]);
 });
+
+test("the picture fits on a phone that is laid on its side", async ({ page }) => {
+  await page.setViewportSize({ width: 780, height: 340 });
+  for (const path of ["/record", "/train", "/translate", "/check"]) {
+    await page.goto(path);
+    await expect(stage(page)).toBeVisible();
+    expect((await stage(page).boundingBox())!.height, path).toBeLessThan(340);
+  }
+});
+
+test("a run brings the camera back into view once the phone was turned, with the sign to make on it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto("/record");
+  await page.getByRole("switch", { name: /^Keep going/ }).press("Space");
+  await record(page).click();
+  const name = await page.getByRole("region", { name: "Sign to record" }).locator("p.font-mono").innerText();
+  await page.setViewportSize({ width: 780, height: 340 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page.getByText(/^Saved 1 of 25\./)).toBeVisible();
+  await expect(page.getByText("Get the sign ready…")).toBeVisible();
+  await expect(stage(page)).toBeInViewport({ ratio: 0.99 });
+  await expect(stage(page).locator("xpath=ancestor::*[contains(@class, 'max-w-')][1]").getByText(name, { exact: true }).last()).toBeVisible();
+});

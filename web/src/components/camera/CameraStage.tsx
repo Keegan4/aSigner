@@ -6,7 +6,8 @@ import { cn } from "@/lib/cn";
 /** What the camera view shows on top of the video. */
 export type StageOverlay =
   | { kind: "none" }
-  | { kind: "countdown"; left: number }
+  /** `sign` is what to make: its name on the page is too small for somebody standing back. */
+  | { kind: "countdown"; left: number; sign: string }
   /** A take in progress; the bar fills over `seconds`. */
   | { kind: "recording"; seconds: number }
   /** Waiting on something, for example "Checking…" or "Saving…". */
@@ -39,13 +40,14 @@ export function CameraStage({
   return (
     <div
       className={cn(
-        "relative rounded-card transition-shadow duration-150",
+        // Never higher than the screen: on a phone laid on its side the hands would be below its edge.
+        "relative mx-auto w-full max-w-[max(17rem,calc((100svh-5rem)*4/3))] rounded-card transition-shadow duration-150",
         recording && "ring-4 ring-danger ring-offset-2 ring-offset-background",
         className,
       )}
     >
       {children}
-      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-card">
+      <div aria-hidden className="@container pointer-events-none absolute inset-0 overflow-hidden rounded-card">
         {overlay.kind === "countdown" && (
           <div className="absolute inset-0 flex items-center justify-center bg-stage/25">
             <span
@@ -53,6 +55,10 @@ export function CameraStage({
               className="flex size-24 animate-pop items-center justify-center rounded-full bg-stage/75 text-5xl font-semibold text-on-stage tabular-nums ring-2 ring-on-stage/40 sm:size-32 sm:text-7xl"
             >
               {overlay.left}
+            </span>
+            {/* Left out where large text leaves room for the number alone. */}
+            <span className="absolute bottom-2 hidden max-w-[calc(100%-1rem)] truncate rounded-full bg-stage/75 px-4 py-1 font-mono text-3xl font-semibold text-on-stage @min-[17rem]:block sm:text-4xl">
+              {overlay.sign}
             </span>
           </div>
         )}
