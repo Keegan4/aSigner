@@ -55,8 +55,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       }
     });
 
-    test("so does what only shows up in use", async ({ page, api, consoleErrors }) => {
-      await api.reset({ translations: 1, due: ["A", "B"] });
+    // Several tests, because each check takes a second or more on a slow machine.
+    test("so does what only shows up in practice", async ({ page, api, consoleErrors }) => {
+      await api.reset({ due: ["A", "B"] });
       await page.goto("/");
       await page.getByLabel("Find a sign").fill("a");
       await expect(page.getByRole("status").filter({ hasText: "1 sign matches" })).toBeVisible();
@@ -99,7 +100,11 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Record" }).click();
       await expect(page.getByText("Letter 3 of 3")).toBeVisible();
       await expectAccessible(page, "a word being spelt");
+      forgive(consoleErrors, /404 \(Not Found\)/); // of the page that is not there
+    });
 
+    test("so does what only shows up among one's own things", async ({ page, api, consoleErrors }) => {
+      await api.reset({ translations: 1 });
       await page.goto("/translations");
       await page.getByRole("button", { name: /^Delete translation/ }).click();
       await expect(page.getByText("Delete for good?")).toBeVisible();
@@ -140,7 +145,10 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Delete my account for good" }).click();
       await expect(page.getByText("so this did nothing")).toBeVisible();
       await expectAccessible(page, "a deletion that failed");
+      forgive(consoleErrors, /401 \(Unauthorized\)/);
+    });
 
+    test("so does what only shows up while translating", async ({ page, api }) => {
       await page.goto("/translate");
       await api.sentences("hold");
       await page.getByRole("button", { name: "End sentence" }).click();
@@ -158,7 +166,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.getByRole("button", { name: "Menu" }).click();
       await expectAccessible(page, "phone menu");
+    });
 
+    test("so does every page signed out", async ({ page, consoleErrors }) => {
       await page.context().clearCookies();
       for (const path of ["/", "/progress", "/progress/practice", "/review", "/translations", "/account", "/record/clips"]) {
         await page.goto(path);
@@ -169,7 +179,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.getByRole("heading", { name: "Your account is deleted" })).toBeVisible();
       await expectAccessible(page, "account deleted");
       // The browser reports each question the server answers with "sign in first", and nothing else.
-      forgive(consoleErrors, /401 \(Unauthorized\)|404 \(Not Found\)/);
+      forgive(consoleErrors, /401 \(Unauthorized\)/);
     });
   });
 }
