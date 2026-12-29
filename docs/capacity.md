@@ -34,6 +34,12 @@ else. At N = 112, three runs each:
 | 4 (one per core) | 76-155 ms | 117-347 ms | 351-488 ms |
 | 2 (now the default) | 21-23 ms | 18 ms | 51-70 ms |
 
+## Measured again
+
+On 29 December 2026 the same kind of machine was slower: one process kept up at N = 64, mostly at 80,
+and not at 96. Pull request 37 did the same beside it, so that is the machine and not the code, and the
+figures above are for a good day. `main` kept up at 48 in two runs of three, and never at 64.
+
 ## Sizing
 
 - Up to about 100 people signing at once: one process and 2 cores.
