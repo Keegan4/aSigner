@@ -12,6 +12,10 @@ declare global {
     e2ePaused?: boolean;
     /** Ends the camera that is running, for good, as Safari does with a page it puts into its back/forward cache. */
     e2eEnded?: boolean;
+    /** Whether it gives the same picture again and again, as browsers do with one that has stopped. */
+    e2eFrozen?: boolean;
+    /** Whether a camera that is taken off the page gives one more picture at the last moment. */
+    e2eLate?: boolean;
     /** Has the camera not start when it is asked for next, and say this. */
     e2eTrouble?: string;
     /** How often the camera was started. */
@@ -42,11 +46,17 @@ function frameOf(sign: "A" | "B" | "C" | null): Float32Array {
  * no camera, no MediaPipe and no models to download, just a steady stream of frames. When told to fail it says so
  * as the real one does: src/lib/cameraTrouble.test.ts has its words.
  */
-export function CameraTracker({ onFrame }: { onFrame?: (frame: Float32Array) => void }) {
-  const latest = useRef(onFrame);
+export function CameraTracker({
+  onFrame,
+  onVideoFrame,
+}: {
+  onFrame?: (frame: Float32Array) => void;
+  onVideoFrame?: (presentedFrames: number) => void;
+}) {
+  const latest = useRef({ onFrame, onVideoFrame });
   useEffect(() => {
-    latest.current = onFrame;
-  }, [onFrame]);
+    latest.current = { onFrame, onVideoFrame };
+  }, [onFrame, onVideoFrame]);
   const [trouble, setTrouble] = useState<string>();
   useEffect(() => {
     let due = 0;
@@ -55,16 +65,22 @@ export function CameraTracker({ onFrame }: { onFrame?: (frame: Float32Array) => 
       const timer = setTimeout(() => setTrouble(window.e2eTrouble));
       return () => clearTimeout(timer);
     }
-    window.e2eEnded = false;
+    window.e2eEnded = window.e2eFrozen = false;
+    let shown = 0;
+    const give = () => latest.current.onFrame?.(frameOf(window.e2eSign === undefined ? "A" : window.e2eSign));
     const timer = setInterval(() => {
       if (window.e2eEnded) return clearInterval(timer);
       due += (window.e2eFps ?? FPS) / FPS;
       if (due < 1) return;
       due -= 1;
       if (window.e2ePaused) return;
-      latest.current?.(frameOf(window.e2eSign === undefined ? "A" : window.e2eSign));
+      if (!window.e2eFrozen) latest.current.onVideoFrame?.((shown += 1));
+      give();
     }, 1000 / FPS);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      if (window.e2eLate) give();
+    };
   }, []);
   const video = useCallback((element: HTMLVideoElement | null) => {
     if (!element) return;

@@ -60,7 +60,7 @@ function loadTracker(): Promise<Tracker> {
  * A camera that has ended is started again, and `onEnd` called. One that cannot be started says why and is tried
  * again when asked, and once by itself whenever the page is come back to: whoever took it may have given it back.
  */
-export function CameraTracker({ onFrame, onEnd, ...props }: ComponentProps<Tracker> & { onEnd?: () => void }) {
+export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: ComponentProps<Tracker> & { onEnd?: () => void }) {
   const [runs, running, ended] = useCameraRuns();
   const [start, setStart] = useState(0);
   const [trouble, setTrouble] = useState<CameraTrouble | null>(null);
@@ -74,7 +74,7 @@ export function CameraTracker({ onFrame, onEnd, ...props }: ComponentProps<Track
     setLong(false);
     setStart((n) => n + 1);
   }, []);
-  const picture = useCameraEnd(box, () => {
+  const [tracked, shown] = useCameraEnd(box, () => {
     ended();
     onEnd?.();
     const now = Date.now();
@@ -116,10 +116,17 @@ export function CameraTracker({ onFrame, onEnd, ...props }: ComponentProps<Track
   const seen = useCallback(
     (frame: Float32Array) => {
       running();
-      picture();
+      tracked();
       onFrame?.(frame);
     },
-    [onFrame, picture, running],
+    [onFrame, running, tracked],
+  );
+  const videoFrame = useCallback(
+    (presented: number) => {
+      shown();
+      onVideoFrame?.(presented);
+    },
+    [onVideoFrame, shown],
   );
   return (
     <div ref={box} className="@container">
@@ -127,7 +134,7 @@ export function CameraTracker({ onFrame, onEnd, ...props }: ComponentProps<Track
         {trouble ? (
           <NoPicture message={trouble.text} onRetry={ask} />
         ) : (
-          <LoadedTracker key={start} {...props} onFrame={seen} onFail={failed} />
+          <LoadedTracker key={start} {...props} onFrame={seen} onVideoFrame={videoFrame} onFail={failed} />
         )}
         {waits && (
           // On the picture, so that nothing moves when it goes; below it where the text is too large for that.

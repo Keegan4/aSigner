@@ -78,14 +78,27 @@ test("a camera that failed starts by itself on a page that was left and is come 
   await expect(camera(page)).toBeVisible();
 });
 
-test("a camera that stops giving pictures while the page is in front is started again", async ({ page }) => {
-  await page.goto("/record");
-  await expect(record(page)).toBeEnabled();
-  await take(page); // as after a laptop's lid was closed: no event, and the last picture stays
-  await expect.poll(() => starts(page), { timeout: 8000 }).toBe(2);
-  await record(page).click();
-  await expect(page.getByRole("region", { name: "Sign to record" })).toContainText("1 of 25");
-});
+for (const [what, flag] of [["gives no more pictures", "e2eEnded"], ["gives the same picture again and again", "e2eFrozen"]] as const)
+  test(`a camera that ${what} while the page is in front is started again`, async ({ page }) => {
+    await page.goto("/record");
+    await expect(record(page)).toBeEnabled();
+    // As after a laptop's lid was closed: nothing tells of it, and the last picture stays.
+    await page.evaluate((flag) => void (window[flag] = true), flag);
+    if (flag === "e2eFrozen") {
+      // Out of sight, a browser need not show the video, so that says nothing.
+      await page.evaluate(() => {
+        document.body.style.paddingTop = "3000px";
+      });
+      await page.waitForTimeout(5000);
+      expect(await starts(page)).toBe(1);
+      await page.evaluate(() => {
+        document.body.style.paddingTop = "";
+      });
+    }
+    await expect.poll(() => starts(page), { timeout: 8000 }).toBe(2);
+    await record(page).click();
+    await expect(page.getByRole("region", { name: "Sign to record" })).toContainText("1 of 25");
+  });
 
 test("a camera that keeps stopping is given up, until it is asked for", async ({ page }) => {
   await page.addInitScript(() => {
