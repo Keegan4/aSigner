@@ -341,3 +341,35 @@ test("takes on a page left open are never stored under whoever signs in since", 
   expect(consoleErrors.filter((e) => !/ERR_FAILED|409 \(Conflict\)/.test(e))).toEqual([]);
   consoleErrors.length = 0;
 });
+
+for (const path of ["/record", "/train"])
+  for (const [when, words] of [["while it is recorded", "Recording: keep signing."], ["in its countdown", "Get the sign ready"]])
+    test(`${path}: a take cut short by leaving the page ${when} is not kept`, async ({ page }) => {
+      let sent = 0;
+      page.on("request", (r) => void (/\/api\/(clips|training\/samples)\?/.test(r.url()) && r.method() === "POST" && sent++));
+      await page.goto(path);
+      await page.evaluate((words) => {
+        // Timed in the page: its second of recording does not wait for the test.
+        new MutationObserver((_, watching) => {
+          if (!document.body.innerText.includes(words)) return;
+          watching.disconnect();
+          setTimeout(() => {
+            window.e2ePaused = true;
+            Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+            document.dispatchEvent(new Event("visibilitychange"));
+          }, 400);
+        }).observe(document.body, { subtree: true, childList: true, characterData: true });
+      }, words);
+      await button(page, "Record").click();
+      const cut = page.getByRole("main").getByRole("alert");
+      await expect(cut).toContainText("That take was cut short when you left the page.");
+      expect(sent).toBe(0);
+
+      await page.evaluate(() => {
+        window.e2ePaused = false;
+        Reflect.deleteProperty(document, "visibilityState");
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await button(page, "Record").click();
+      await expect(target(page)).toContainText("1 of 25");
+    });

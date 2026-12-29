@@ -46,6 +46,8 @@ export type TakeStore = {
 
 const IDLE: TakePhase = { name: "idle" };
 
+const LEFT = "That take was cut short when you left the page. Record it again.";
+
 /**
  * Records takes of `sign`: one for each `record()`, or with `handsFree` one after
  * another, going on to the sign that needs takes most once this one has enough.
@@ -158,6 +160,7 @@ export function useTakes({
         timer.current = setTimeout(() => tick(left - 1), 1000);
         return;
       }
+      if (document.visibilityState === "hidden") return stop(LEFT); // during the countdown
       setPhase({ name: "recording" });
       const frames: Float32Array[] = (buffer.current = []);
       const startedAt = performance.now();
@@ -185,6 +188,20 @@ export function useTakes({
       setTagged({ label, phase: IDLE });
     };
   }, [begin, label]);
+
+  // The camera stops with the page, and what is left of the take would be kept as if it were the whole sign.
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState !== "hidden" || !buffer.current) return;
+      clearTimeout(timer.current);
+      buffer.current = null;
+      setRun(false);
+      setPhase(IDLE);
+      setMessage({ tone: "danger", text: LEFT });
+    };
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [setPhase, setRun]);
 
   // Leaving the page only hides it, and nothing may be recorded meanwhile.
   useEffect(() => () => setRun(false), [setRun]);
