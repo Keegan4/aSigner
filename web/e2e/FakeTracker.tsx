@@ -10,6 +10,8 @@ declare global {
     e2eSign?: "A" | "B" | "C" | null;
     /** Whether the camera gives no frames, as in a browser tab that is not in front. */
     e2ePaused?: boolean;
+    /** Ends the camera that is running, for good, as a phone may do while it is locked. */
+    e2eEnded?: boolean;
   }
 }
 
@@ -37,7 +39,9 @@ export function CameraTracker({ onFrame }: { onFrame?: (frame: Float32Array) => 
     latest.current = onFrame;
   }, [onFrame]);
   useEffect(() => {
+    window.e2eEnded = false;
     const timer = setInterval(() => {
+      if (window.e2eEnded) return clearInterval(timer);
       if (window.e2ePaused) return;
       latest.current?.(frameOf(window.e2eSign === undefined ? "A" : window.e2eSign));
     }, 1000 / FPS);

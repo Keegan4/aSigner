@@ -1,9 +1,9 @@
 "use client";
 
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, useCallback, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
-import { useBroughtBack } from "@/hooks/useBroughtBack";
+import { useCameraEnd } from "@/hooks/useCameraEnd";
 import { useLoad } from "@/hooks/useLoad";
 import { RequestError } from "@/lib/request";
 
@@ -27,15 +27,28 @@ function loadTracker(): Promise<Tracker> {
  * import puts MediaPipe in the page's own code, which Next.js prefetches for
  * every link in view, so pages with no camera downloaded it too. It is not
  * `next/dynamic`, because that never asks again for code that failed to load.
+ *
+ * A camera that has ended is started again.
  */
-export function CameraTracker(props: ComponentProps<Tracker>) {
+export function CameraTracker({ onFrame, ...props }: ComponentProps<Tracker>) {
   const { state, retry } = useLoad(loadTracker);
-  // Safari has ended the camera then, and the tracker would wait for its next picture for ever.
   const [start, setStart] = useState(0);
-  useBroughtBack(() => setStart((n) => n + 1));
+  const box = useRef<HTMLDivElement>(null);
+  const picture = useCameraEnd(box, () => setStart((n) => n + 1));
+  const seen = useCallback(
+    (frame: Float32Array) => {
+      picture();
+      onFrame?.(frame);
+    },
+    [onFrame, picture],
+  );
   if (state.status === "ready") {
     const Tracker = state.data;
-    return <Tracker key={start} {...props} />;
+    return (
+      <div ref={box}>
+        <Tracker key={start} {...props} onFrame={seen} />
+      </div>
+    );
   }
   return (
     <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-3 rounded-card bg-stage p-6 text-center text-sm text-on-stage">

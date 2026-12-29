@@ -310,7 +310,15 @@ function CodeForm({ onSubmit }: { onSubmit: (code: string) => Promise<boolean> }
         }}
       >
         <Field label="Access code" error={wrong ? "That code was not accepted." : undefined}>
-          <Input autoFocus value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />
+          <Input
+            autoFocus
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            autoComplete="off"
+            autoCapitalize="none" // a phone would begin the code with a capital, and it would be wrong
+            autoCorrect="off"
+            spellCheck={false}
+          />
         </Field>
         <Button type="submit" variant="primary" className="self-start">
           Continue

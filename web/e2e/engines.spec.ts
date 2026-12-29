@@ -17,6 +17,22 @@ test("the camera starts again on a page out of the back/forward cache", async ({
   await expect(camera).toBeVisible();
 });
 
+test("a camera that a phone ended while it was locked starts again", async ({ page }) => {
+  await page.goto("/record");
+  const target = page.getByRole("region", { name: "Sign to record" });
+  const record = page.getByRole("button", { name: "Record", exact: true });
+  await record.click();
+  await expect(target).toContainText("1 of 25");
+  await page.getByTestId("fake-camera").evaluate((el) => el.setAttribute("data-ended", ""));
+  await page.evaluate(() => {
+    window.e2eEnded = true;
+    document.dispatchEvent(new Event("visibilitychange")); // in front again
+  });
+  await expect(page.locator("[data-ended]")).toHaveCount(0);
+  await record.click();
+  await expect(target).toContainText("2 of 25");
+});
+
 test("a page out of the back/forward cache is loaded again when somebody else is signed in", async ({ page }) => {
   await page.goto("/translations");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
