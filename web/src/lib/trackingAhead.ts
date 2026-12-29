@@ -7,17 +7,20 @@
 const MODELS = "https://storage.googleapis.com/mediapipe-models";
 
 /**
- * What `loadTrackers` in lib/tracking/landmarkers.ts loads; trackingAhead.test.ts compares the two.
- * The hand model comes last because a private window does not keep a file that large, so that
- * fetching it ahead is for nothing there.
+ * What `loadTrackers` in lib/tracking/landmarkers.ts loads, with about how many MB each is on its way;
+ * trackingAhead.test.ts compares the two. The hand model comes last because a private window does not keep a
+ * file that large, so that fetching it ahead is for nothing there.
  */
-export const TRACKING_FILES = [
-  "/mediapipe/wasm/vision_wasm_internal.js",
-  "/mediapipe/wasm/vision_wasm_internal.wasm",
-  `${MODELS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`,
-  `${MODELS}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`,
-  `${MODELS}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`,
+const FILES: [url: string, mb: number][] = [
+  ["/mediapipe/wasm/vision_wasm_internal.js", 0.1],
+  ["/mediapipe/wasm/vision_wasm_internal.wasm", 3.3],
+  [`${MODELS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`, 3.8],
+  [`${MODELS}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`, 5.8],
+  [`${MODELS}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`, 7.8],
 ];
+export const TRACKING_FILES = FILES.map(([url]) => url);
+const sum = (files: typeof FILES) => files.reduce((mb, file) => mb + file[1], 0);
+export const TRACKING_MB = sum(FILES);
 
 /** navigator.connection, which only Chromium has. `type` is on phones only. */
 type Connection = { saveData?: boolean; effectiveType?: string; type?: string };
@@ -107,4 +110,20 @@ function preload(href: string) {
   Object.assign(link, { rel: "preload", as: href.endsWith(".js") ? "script" : "fetch", crossOrigin: "anonymous", href });
   document.head.append(link);
   return new Promise((resolve) => link.addEventListener("load", resolve, { once: true }));
+}
+
+/**
+ * Calls `told` with how many MB of the tracker have come, now and as each file is there, the cache included. By whole
+ * files, because the browser does not say how much of one on its way it has. Returns what ends it.
+ */
+export function watchTracking(told: (mb: number) => void): () => void {
+  const there = new Set<string>();
+  const observer = new PerformanceObserver((list) => {
+    for (const { name, responseStatus = 200 } of list.getEntries() as PerformanceResourceTiming[]) {
+      if (responseStatus >= 200 && responseStatus < 400) there.add(name); // 0 when it never came
+    }
+    told(sum(FILES.filter(([url]) => there.has(new URL(url, window.location.href).href))));
+  });
+  observer.observe({ type: "resource", buffered: true });
+  return () => observer.disconnect();
 }

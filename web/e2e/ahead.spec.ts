@@ -129,11 +129,15 @@ const hasCamera = (page: Page, permission: PermissionState) =>
 
 const inAnyOrder = (files: string[]) => [...files].sort();
 
-test("a page with a camera asks for all of it at once", async ({ page }) => {
+test("a page with a camera asks for all of it at once, and says how much has come", async ({ page }) => {
   await hasCamera(page, "prompt");
-  const { asked } = await trackingFiles(page);
+  const { asked, release } = await trackingFiles(page, TRACKING_FILES[4]);
   await page.goto("/check");
   await expect.poll(() => inAnyOrder(asked)).toEqual(inAnyOrder(TRACKING_FILES));
+  await expect(page.getByText("Hand tracker: 13 of 21 MB loaded.")).toBeVisible();
+  release();
+  await expect(page.getByText("The hand tracker is loaded.")).toBeVisible();
+  await expect(page.getByText("The server gets only the points tracked in it.")).toBeVisible();
 });
 
 test("whoever types the code of the training page gets it meanwhile, and whoever only reads does not", async ({ page, consoleErrors }) => {
@@ -175,8 +179,7 @@ test.describe("with data saver on", () => {
     await hasCamera(page, "prompt");
     const { asked } = await trackingFiles(page);
     await page.goto("/check");
-    await expect(page.getByTestId("fake-camera")).toBeVisible();
-    await wait(page);
+    await expect(page.getByText("Hand tracker: 21 MB to load.")).toBeVisible();
     expect(asked).toEqual([]);
     await page.evaluate(() => window.e2eAllow!());
     await expect.poll(() => inAnyOrder(asked)).toEqual(inAnyOrder(TRACKING_FILES));

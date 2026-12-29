@@ -9,7 +9,7 @@ import { useLoad } from "@/hooks/useLoad";
 import { type CameraTrouble, cameraTrouble, KEEPS_STOPPING } from "@/lib/cameraTrouble";
 import { visibleMain } from "@/lib/focusMain";
 import { RequestError } from "@/lib/request";
-import { trackingAsked } from "@/lib/trackingAhead";
+import { TRACKING_MB, trackingAsked, watchTracking } from "@/lib/trackingAhead";
 
 type Tracker = typeof import("@/components/camera/CameraTracker").CameraTracker;
 
@@ -18,6 +18,9 @@ const TIMEOUT_MS = 30_000;
 
 /** How long the camera may take before starting it again is offered. The models may still be on their way. */
 const LONG_MS = 60_000;
+
+/** After this it is said how much of the hand tracker has come. From the browser's cache it is there sooner. */
+const SHOW_LOADED_MS = 3000;
 
 /** A camera that ends this soon after it last did has not come back for good, and is started so often by itself. */
 const SOON_MS = 20_000;
@@ -143,6 +146,7 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
         {waits && (
           // On the picture, so that nothing moves when it goes; below it where the text is too large for that.
           <p className="mt-2 text-xs text-muted @min-[17rem]:absolute @min-[17rem]:inset-x-2 @min-[17rem]:bottom-2 @min-[17rem]:mt-0 @min-[17rem]:text-center @min-[17rem]:text-balance @min-[17rem]:text-on-stage">
+            <Loaded key={start} />
             Your video stays in this browser. The server gets only the points tracked in it.
           </p>
         )}
@@ -161,6 +165,27 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
         )}
       </div>
     </div>
+  );
+}
+
+/** How much of the hand tracker has come. Not on a picture that is too small for it, where it would move what is below. */
+function Loaded() {
+  const [shown, setShown] = useState(false);
+  const [mb, setMb] = useState(0);
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(true), SHOW_LOADED_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => watchTracking(setMb), []);
+  if (!shown) return null;
+  const all = Math.round(TRACKING_MB);
+  const some = Math.round(mb); // 0 for long on a slow connection, until the first large file is there
+  return (
+    <span className="mb-1 hidden tabular-nums @min-[17rem]:block">
+      {mb === TRACKING_MB
+        ? "The hand tracker is loaded."
+        : `Hand tracker: ${some ? `${some} of ${all} MB loaded` : `${all} MB to load`}.`}
+    </span>
   );
 }
 
