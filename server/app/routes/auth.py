@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -29,6 +30,14 @@ oauth.register(
 
 
 def upsert_user(db: Session, info: dict) -> User:
+    try:
+        return _upsert_user(db, info)
+    except IntegrityError:  # somebody new who signs in twice at once: the other was first
+        db.rollback()
+        return _upsert_user(db, info)
+
+
+def _upsert_user(db: Session, info: dict) -> User:
     user = db.scalar(select(User).where(User.google_sub == info["sub"]))
     if user is None:
         user = User(google_sub=info["sub"])

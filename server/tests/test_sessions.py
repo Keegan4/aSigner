@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from itsdangerous import TimestampSigner
-from sqlalchemy import func, select, text
+from sqlalchemy import event, func, select, text
 from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import get_settings
@@ -18,6 +18,7 @@ from app.core.db import Base
 from app.main import app
 from app.models import Attempt, Translation, User, UserSession, now
 from app.recognition.recogniser import get_recogniser
+from app.routes.auth import upsert_user
 from app.services import sessions
 from tests import test_practice, test_translate
 from tests.test_practice import ORIGIN, recorded_frame, sign_id
@@ -190,3 +191,17 @@ def test_the_migration_keeps_people_signed_in_and_can_be_undone(client, db_facto
         Base.metadata.drop_all(engine)
         with engine.begin() as connection:
             connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+
+
+def test_somebody_new_who_signs_in_twice_at_once_gets_one_account(db_factory):
+    """As after a second tap on Google's button. The other sign-in stores its row between this one's look and its own."""
+    info = {"sub": "new", "email": "new@example.org", "name": "New"}
+    with db_factory() as db:
+
+        def other_is_first(*_):
+            with db_factory() as other:
+                upsert_user(other, info)
+
+        event.listen(db, "before_flush", other_is_first, once=True)
+        user = upsert_user(db, info)
+        assert db.scalars(select(User.id).where(User.google_sub == "new")).all() == [user.id]
