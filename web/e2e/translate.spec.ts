@@ -215,7 +215,7 @@ test("a device too slow for any sign to be read is told so, once, until it is fa
   await page.goto("/translate");
   const alert = page.getByRole("main").getByRole("alert");
   await expect(alert).toHaveText(/^Tracking runs at about [23]\.?\d? frames a second here\. Below 5, signs are missed\. Closing/);
-  await expect(page.getByText("Sign to the camera. Pause to end a sentence.")).toBeVisible(); // nothing was read
+  await expect(page.getByText("Sign left- or right-handed. Pause to end a sentence.")).toBeVisible(); // nothing was read
   const first = await alert.textContent();
   await page.waitForTimeout(3000);
   expect(await alert.textContent()).toBe(first);

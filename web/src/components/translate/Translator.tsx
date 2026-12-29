@@ -245,7 +245,7 @@ export function Translator() {
                   ) : (
                     <span className="text-sm text-muted">
                       {link === "open"
-                        ? "Sign to the camera. Pause to end a sentence."
+                        ? "Sign left- or right-handed. Pause to end a sentence."
                         : link === "reconnecting"
                           ? "Connection lost. Reconnecting… Finished sentences are kept."
                           : linkState.text}

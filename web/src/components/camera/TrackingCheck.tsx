@@ -90,7 +90,7 @@ export function TrackingCheck() {
       backLabel="Lessons"
       title="Camera check"
       width="default"
-      description="Your head, shoulders and both hands should be in the picture, and be tracked."
+      description="Your head, shoulders and both hands should be in the picture, and be tracked. Face the camera, and have it level with you: seen from the side, from above or from below, signs are misread more often."
     >
       <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
         <CameraStage>
