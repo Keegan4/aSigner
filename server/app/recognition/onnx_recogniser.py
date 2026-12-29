@@ -75,7 +75,9 @@ def _load(path: str, version: tuple[int, ...]) -> OnnxRecogniser | None:
     try:
         return OnnxRecogniser(Path(path))
     except Exception as exc:  # onnxruntime raises its own types for corrupt files
-        logger.warning("Ignoring the sign model at %s: %s", path, exc)
+        logger.warning(
+            "Ignoring the sign model at %s, so nothing is scored or translated until it is replaced: %s", path, exc
+        )
         return None
 
 

@@ -1,15 +1,17 @@
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from sqlalchemy.exc import DataError, SQLAlchemyError
+from sqlalchemy.exc import DataError, OperationalError, SQLAlchemyError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import routes, ws
+from app.core import trouble
 from app.core.config import get_settings
 from app.core.db import get_session_factory
 from app.core.origin import OwnPagesOnly
@@ -57,6 +59,20 @@ def refused_by_the_database(request: Request, exc: Exception):
     return JSONResponse({"detail": "That holds a value that cannot be looked up or stored."}, status_code=422)
 
 
+@app.exception_handler(PoolTimeout)
+@app.exception_handler(OperationalError)
+@app.exception_handler(OSError)
+async def out_of_order(connection: Request | WebSocket, exc: Exception):
+    """A full disk or a database that does not answer fails every request, so it gets one line and not a traceback for each."""
+    if not trouble.explain(exc):
+        raise exc
+    if isinstance(connection, WebSocket):
+        with suppress(RuntimeError):  # it may be closed already
+            await connection.close(code=1011)  # as for any other error; the page tries again
+        return None
+    return JSONResponse({"detail": "The server has a problem right now."}, status_code=503)
+
+
 @app.exception_handler(RequestValidationError)
 def not_as_expected(_: Request, exc: RequestValidationError):
     """FastAPI's own answer, but without a copy of what was sent: that may not be text, and could not be answered with."""
@@ -83,7 +99,8 @@ def ready(
         with sessions() as db:
             db.execute(text("SELECT 1"))
         database = True
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+        trouble.explain(exc)
         database = False
         response.status_code = 503
     return {

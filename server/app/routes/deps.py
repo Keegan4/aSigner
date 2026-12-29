@@ -8,6 +8,7 @@ from fastapi import Depends, Header, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
+from app.core.trouble import say
 from app.models import User
 from app.recognition.features import TAKE_MAX_BYTES
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
@@ -94,6 +95,7 @@ async def on_clip_thread(fn: Callable[..., T], *args, **kwargs) -> T:
     answer = asyncio.wrap_future(work)
     await asyncio.wait([answer], timeout=CLIP_WAIT_SECONDS)
     if work.cancel():  # only if it has not begun
+        say("clips", "The folder with the clips has not answered for %g s, so requests for them are refused.", CLIP_WAIT_SECONDS)
         raise HTTPException(503, "The folder with the clips does not answer.")
     return await answer
 

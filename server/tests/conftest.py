@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core import trouble
 from app.core.db import Base, get_db, get_session_factory, make_engine
 from app.main import app
 from app.models import User
@@ -84,6 +85,13 @@ def user(db_factory):
 def signed_in(client, user):
     assert client.post(f"/test/login/{user.id}").status_code == 200
     return client
+
+
+@pytest.fixture(autouse=True)
+def nothing_said_yet():
+    """What one test had logged must not keep another from logging it."""
+    trouble._said.clear()
+    trouble._since.clear()
 
 
 @pytest.fixture(autouse=True)
