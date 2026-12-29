@@ -79,7 +79,8 @@ test("names that could not be loaded are said to be missing, not that nothing ma
   await alert.getByRole("button", { name: "Try again" }).click();
   await expect(found(page)).toHaveCount(1);
 
-  await page.reload();
+  // The lessons are in the HTML, before the page has asked for them itself. Cut off then, they would be missing as well.
+  await page.reload({ waitUntil: "networkidle" });
   await expect(page.getByRole("link", { name: "Basic words", exact: true })).toBeVisible();
   await context.setOffline(true);
   await field(page).fill("yes");
