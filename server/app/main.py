@@ -9,6 +9,7 @@ from sqlalchemy.exc import DataError, OperationalError, SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.requests import ClientDisconnect
 
 from app import routes, ws
 from app.core import trouble
@@ -78,6 +79,12 @@ async def out_of_order(connection: Request | WebSocket, exc: Exception):
 def not_as_expected(_: Request, exc: RequestValidationError):
     """FastAPI's own answer, but without a copy of what was sent: that may not be text, and could not be answered with."""
     return JSONResponse({"detail": [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]}, status_code=422)
+
+
+@app.exception_handler(ClientDisconnect)
+def gone(_: Request, exc: ClientDisconnect):
+    """A phone that lost its connection while it was sending a take. No fault of the server's, and nobody is there to answer."""
+    return Response(status_code=400)
 
 
 # Not a plain function: that would wait for a thread, which it does not get while all of them wait for the database.

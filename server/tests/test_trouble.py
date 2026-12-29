@@ -4,14 +4,16 @@ from inspect import iscoroutinefunction
 
 import httpx
 import pytest
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
+from starlette.requests import ClientDisconnect
 from starlette.websockets import WebSocketDisconnect
 
 from app.core import trouble
 from app.core.config import get_settings
 from app.core.db import get_session_factory
 from app.main import app, health
+from app.models import User
 from app.services import clips, sentence
 from tests.test_clips import clip_bytes
 from tests.test_practice import ORIGIN
@@ -100,6 +102,22 @@ def test_a_sentence_model_that_fails_is_one_line(signed_in, monkeypatch, caplog,
     mine = [r.getMessage() for r in caplog.records if r.name == trouble.__name__]
     assert len(mine) == 1 and mine[0].startswith("The sentence model 'm' at http") and mine[0].endswith(line)
     assert "GOOD" not in mine[0]
+
+
+def test_an_error_nobody_expected_has_nothing_of_a_users_in_the_log(db_factory, user):
+    with db_factory() as db, pytest.raises(IntegrityError) as refused:
+        db.add(User(google_sub=user.google_sub, email="secret@example.com"))
+        db.commit()
+    assert "INSERT INTO users" in str(refused.value) and "secret@" not in str(refused.value)
+
+
+def test_a_phone_that_goes_while_sending_a_take_is_no_error(signed_in, monkeypatch, caplog):
+    async def gone(_):
+        raise ClientDisconnect
+
+    monkeypatch.setattr("app.routes.clips.read_take", gone)
+    assert signed_in.post("/api/clips?label=A&fps=30", content=clip_bytes()).status_code == 400
+    assert not caplog.messages
 
 
 def test_health_needs_no_thread():

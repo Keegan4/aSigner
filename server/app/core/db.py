@@ -29,7 +29,8 @@ def make_engine(url: str, **kwargs):
         kwargs.setdefault("max_overflow", settings.db_max_overflow)
         kwargs.setdefault("pool_timeout", settings.db_pool_timeout)
         kwargs.setdefault("connect_args", GIVE_UP)
-    engine = create_engine(url, pool_pre_ping=True, **kwargs)
+    # Without hide_parameters an error's traceback has people's names, addresses and sentences in it.
+    engine = create_engine(url, pool_pre_ping=True, hide_parameters=True, **kwargs)
     if engine.dialect.name == "sqlite":
         # Off by default, for each connection: ON DELETE CASCADE would do nothing.
         event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON").close())
