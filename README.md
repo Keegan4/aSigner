@@ -14,7 +14,6 @@ Built so far:
 - Lesson, practice, quiz, review and progress screens, and a search for a sign by its name on the home page. Progress includes the last two weeks of attempts and the signs recognised least often, which can be practised in one go.
 - Translator: live sign segmentation over a WebSocket, local Ollama sentence layer with a plain-gloss fallback, and a history page with delete and speech.
 - Video translator (`/translate/video`): translate a recorded video instead of the live camera, with every model window's top guesses shown and downloadable as JSON. A debugging aid for the model. The video is tracked in the browser; only landmarks and their video times are sent, and sentences are only saved when asked.
-
 - Training page (`/train`): anyone with an access code records labelled takes, and can add signs of their own, into Postgres. No account needed; only landmarks and the label are stored. Meant to run on its own VM ([deploy/training-vm](deploy/training-vm/README.md)); `ml/pull_samples.py` pulls the takes for training.
 
 - A trained sign model (`server/models/signs.onnx`): the letters A–Z and 8 words (BAD, FRIEND, GOOD, HELP, NAME, NO, PLEASE, YES). Its own report, stored in the file, gives 94% top-1 on 4,553 held-out clips.
