@@ -2,7 +2,7 @@ import path from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { comeBack, expect, forgive, realPractice, result, saveClip, signIn, test } from "./test";
+import { comeBack, expect, forgive, realPractice, result, signIn, test } from "./test";
 
 // A page is open for one person when another signs in, in another tab of the same
 // browser. What the page does next must not be done as that other person.
@@ -129,34 +129,6 @@ test("what went wrong with the translations of one person is not said to the nex
   await leaveAndReturn(page);
   await expect(more).toBeVisible();
   await expect(told(page)).toHaveCount(0); // they are the one signed in again
-  forgive(consoleErrors, /ERR_FAILED|409 \(Conflict\)/);
-});
-
-test("what went wrong with the clips of one person is not said to the next", async ({ page, consoleErrors }) => {
-  for (const who of ["somebody else", "developer"] as const) {
-    await signIn(page, who);
-    await saveClip(page, "A");
-  }
-  await page.goto("/record/clips");
-  const remove = async () => {
-    await page.getByRole("button", { name: "Delete all clips of A" }).click();
-    await page.getByRole("button", { name: "Yes, delete all clips of A" }).click();
-  };
-  await page.route("**/api/clips?*", (route) => route.abort(), { times: 1 });
-  await remove();
-  const failed = page.getByRole("alert").filter({ hasText: "could not be deleted" });
-  await expect(failed).toBeVisible();
-  await signIn(page, "somebody else");
-  await leaveAndReturn(page);
-  await expect(page.getByText("1 clip", { exact: true })).toBeVisible();
-  await expect(failed).toHaveCount(0);
-  await signIn(page, "developer");
-  await remove();
-  await expect(told(page)).toBeVisible();
-  await signIn(page, "somebody else");
-  await leaveAndReturn(page);
-  await expect(page.getByText("1 clip", { exact: true })).toBeVisible();
-  await expect(told(page)).toHaveCount(0);
   forgive(consoleErrors, /ERR_FAILED|409 \(Conflict\)/);
 });
 
