@@ -164,3 +164,26 @@ test("two signs that cannot be practised in turn say so", async ({ page }) => {
     await expect(page.getByText("These signs cannot be practised in turn.")).toBeVisible();
   }
 });
+
+test("going over some of two signs in turn again does not say that it is both, twice each", async ({ page }) => {
+  const { signs } = await (await page.request.get("/api/lessons/alphabet")).json();
+  const id = (gloss: string) => signs.find((s: { gloss: string }) => s.gloss === gloss).id;
+  await realPractice(page);
+  await page.goto(`/progress/practice/${id("A")}-${id("B")}`);
+  await expect(page.getByText("A and B, twice each.")).toBeVisible();
+  await show(page, "C");
+  for (const [sign, tried, next] of [["A", true, "Next: B"], ["B", false, ""], ["A", true, "Next: B"], ["B", true, "Finish"]] as const) {
+    await expect(page.getByRole("heading", { level: 1, name: `In turn: ${sign}` })).toBeVisible();
+    if (!tried) {
+      await page.getByRole("button", { name: "Skip" }).click();
+      continue;
+    }
+    if (next === "Finish") await show(page, "B");
+    await record(page).click();
+    await expect(result(page)).toContainText(next === "Finish" ? "Recognised" : "Not recognised yet");
+    await page.getByRole("button", { name: next }).click();
+  }
+  await page.getByRole("button", { name: "Go over these 3 again" }).click();
+  await expect(page.getByText("Sign 1 of 3")).toBeVisible();
+  await expect(page.getByText("twice each")).toHaveCount(0);
+});

@@ -31,10 +31,10 @@ export function PairPractice() {
       signIn="practise two signs in turn"
       extra
       header={({ queue }) =>
-        // Going over what was missed may leave only one of them.
-        queue.length > 2 && (
+        // Not when going over some of them again.
+        queue.length === 4 && (
           <p className="text-sm text-muted">
-            {queue[0].gloss} and {queue[1].gloss}, twice each. One that is not due keeps its mastery and review date,
+            {[...new Set(queue.map((sign) => sign.gloss))].join(" and ")}, twice each. One that is not due keeps its mastery and review date,
             however it goes here.
           </p>
         )
