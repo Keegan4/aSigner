@@ -1,6 +1,10 @@
+"use client";
+
 import Link from "next/link";
 
 import { IconShield } from "@/components/ui/Icons";
+import { Switch } from "@/components/ui/Switch";
+import { SHORTCUT_SETTING, useCharacterKeys } from "@/hooks/useCharacterKeys";
 
 const LINKS = [
   { href: "/", label: "Lessons" },
@@ -8,8 +12,9 @@ const LINKS = [
   { href: "/train", label: "Help train the sign model" },
 ];
 
-/** The footer on every page: secondary links, what aSigner is, and what it sends. */
+/** The footer on every page: what aSigner is, what it sends, a setting for the keyboard, and secondary links. */
 export function AppFooter() {
+  const [characterKeys, setCharacterKeys] = useCharacterKeys();
   return (
     <footer className="mt-auto border-t border-line bg-surface">
       <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-[minmax(0,1fr)_auto]">
@@ -26,6 +31,14 @@ export function AppFooter() {
               never stored.
             </span>
           </p>
+          <Switch
+            id={SHORTCUT_SETTING}
+            checked={characterKeys}
+            onChange={(e) => setCharacterKeys(e.target.checked)}
+            label="Single-key shortcuts"
+            description="N, R and the number keys in practice and quizzes. Space, Enter and Esc always work."
+            className="self-start"
+          />
         </div>
         <nav aria-label="Footer">
           <ul className="flex flex-col text-sm">

@@ -1,38 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
-import { getJson, type Lesson, type Progress } from "@/lib/api";
+import { useLoad } from "@/hooks/useLoad";
+import type { Lesson, Progress } from "@/lib/api";
+import { getJson, request, RequestError } from "@/lib/request";
 
 export type LessonState =
   | { status: "loading" }
   | { status: "missing" }
-  | { status: "error" }
+  | { status: "error"; message: string; retry: () => void }
   | { status: "ready"; lesson: Lesson; progress: Progress | null };
 
-/** Loads a lesson and, when signed in, the user's progress (null when signed out). */
+/** A lesson and the user's progress (null when signed out), or null when there is no such lesson. */
+export async function loadLesson(slug: string): Promise<{ lesson: Lesson; progress: Progress | null } | null> {
+  const [answer, progress] = await Promise.all([
+    request(`/api/lessons/${encodeURIComponent(slug)}`),
+    getJson<Progress>("/api/progress"),
+  ]);
+  if (answer.status === 404) return null;
+  if (!answer.ok) throw new RequestError("This lesson could not be loaded.", answer.status);
+  return { lesson: answer.json<Lesson>(), progress };
+}
+
 export function useLesson(slug: string): LessonState {
-  const [state, setState] = useState<LessonState>({ status: "loading" });
-
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      const res = await fetch(`/api/lessons/${encodeURIComponent(slug)}`);
-      if (res.status === 404) return { status: "missing" } as const;
-      if (!res.ok) throw new Error(`lesson returned ${res.status}`);
-      const lesson: Lesson = await res.json();
-      const progress = await getJson<Progress>("/api/progress");
-      return { status: "ready", lesson, progress } as const;
-    }
-    load()
-      .catch(() => ({ status: "error" }) as const)
-      .then((next) => {
-        if (!cancelled) setState(next);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [slug]);
-
-  return state;
+  const { state, retry } = useLoad(() => loadLesson(slug), { key: slug });
+  if (state.status === "error") return { ...state, retry };
+  if (state.status === "loading") return state;
+  return state.data ? { status: "ready", ...state.data } : { status: "missing" };
 }

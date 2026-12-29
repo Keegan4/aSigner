@@ -1,44 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Suspense } from "react";
 
+import { SignInFailed } from "@/components/home/SignInFailed";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Card, cardLinkCover } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { IconArrowRight, IconBook } from "@/components/ui/Icons";
+import { IconArrowRight, IconBook, IconClock } from "@/components/ui/Icons";
 import { Meter } from "@/components/ui/Meter";
 import { NAV_ITEMS } from "@/components/ui/navigation";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { Shell } from "@/components/ui/Shell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ServerUnreachable } from "@/components/ui/States";
+import { useLoad } from "@/hooks/useLoad";
 import { useSession } from "@/hooks/useSession";
 import { getJson, type LessonSummary, type Progress } from "@/lib/api";
+import { nextLesson } from "@/lib/guided";
 
 export function Home() {
   const { me } = useSession();
-  const [lessons, setLessons] = useState<LessonSummary[] | null>(null);
-  const [error, setError] = useState(false);
-  const [progress, setProgress] = useState<Progress | null>(null);
-
-  useEffect(() => {
-    getJson<LessonSummary[]>("/api/lessons")
-      .then((list) => setLessons(list ?? []))
-      .catch(() => setError(true));
-  }, []);
-
+  const { state, retry } = useLoad(() => getJson<LessonSummary[]>("/api/lessons"));
+  const lessons = state.status === "ready" ? (state.data ?? []) : null;
   // Read-only, for the per-lesson bars; without it the cards simply show no progress.
-  useEffect(() => {
-    if (!me) return;
-    getJson<Progress>("/api/progress")
-      .then((p) => setProgress(p))
-      .catch(() => {});
-  }, [me]);
+  const mine = useLoad(async () => (me ? getJson<Progress>("/api/progress") : null), { key: String(me?.id) });
+  const progress = me && mine.state.status === "ready" ? mine.state.data : null;
 
   const first = lessons?.[0];
+  const due = me ? (progress?.signs.filter((s) => s.due).length ?? 0) : 0;
+  const next = lessons && progress ? nextLesson(lessons, progress) : null;
   const tools = NAV_ITEMS.filter((item) => item.href !== "/" && (!item.signedIn || me));
 
   return (
@@ -48,22 +41,53 @@ export function Home() {
       title="Learn Singapore Sign Language"
       description="Sign to your camera and get feedback as you go."
       actions={
-        first ? (
-          <ButtonLink
-            href={`/lessons/${encodeURIComponent(first.slug)}`}
-            variant="primary"
-            size="lg"
-            iconAfter={<IconArrowRight size={18} />}
-          >
-            Start with {first.title}
-          </ButtonLink>
-        ) : (
-          <ButtonLink href="#lessons" variant="primary" size="lg" iconAfter={<IconArrowRight size={18} />}>
-            Browse lessons
-          </ButtonLink>
-        )
+        <>
+          {next ? (
+            <ButtonLink
+              href={`/lessons/${encodeURIComponent(next.lesson.slug)}/learn`}
+              variant="primary"
+              size="lg"
+              iconAfter={<IconArrowRight size={18} />}
+            >
+              {next.begun ? "Continue" : "Start"} {next.lesson.title}
+            </ButtonLink>
+          ) : first && !progress ? (
+            <ButtonLink
+              href={`/lessons/${encodeURIComponent(first.slug)}`}
+              variant="primary"
+              size="lg"
+              iconAfter={<IconArrowRight size={18} />}
+            >
+              Start with {first.title}
+            </ButtonLink>
+          ) : (
+            <ButtonLink
+              href="#lessons"
+              variant={due > 0 ? "secondary" : "primary"}
+              size="lg"
+              iconAfter={<IconArrowRight size={18} />}
+            >
+              Browse lessons
+            </ButtonLink>
+          )}
+          {due > 0 && (
+            <ButtonLink
+              href="/review"
+              variant={next ? "secondary" : "primary"}
+              size="lg"
+              icon={<IconClock size={20} />}
+            >
+              {due} {due === 1 ? "sign" : "signs"} due for review
+            </ButtonLink>
+          )}
+        </>
       }
     >
+      {/* What the address says is read on the client. */}
+      <Suspense>
+        <SignInFailed />
+      </Suspense>
+
       <Callout tone="warning" title="A student project">
         aSigner is a student project. It is not a substitute for learning from Deaf instructors, and its
         lesson content has not yet been reviewed by an SgSL signer.
@@ -71,8 +95,8 @@ export function Home() {
 
       <section aria-labelledby="lessons" className="flex flex-col gap-4">
         <SectionHeading id="lessons">Lessons</SectionHeading>
-        {error ? (
-          <ServerUnreachable />
+        {state.status === "error" ? (
+          <ServerUnreachable message={state.message} onRetry={retry} />
         ) : lessons === null ? (
           <ul aria-hidden className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[0, 1].map((i) => (
@@ -98,7 +122,7 @@ export function Home() {
             ))}
           </ul>
         )}
-        {lessons === null && !error && (
+        {state.status === "loading" && (
           <p role="status" className="sr-only">
             Loading lessons…
           </p>

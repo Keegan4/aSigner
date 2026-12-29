@@ -9,6 +9,7 @@ import { Button, ButtonLink, OptionButton, SortButton, TextLink } from "@/compon
 import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { Chip, ChipLink } from "@/components/ui/Chip";
+import { DayBars } from "@/components/ui/DayBars";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, FileInput, Input, SearchInput, Select, Textarea } from "@/components/ui/Field";
 import { GlossTokens } from "@/components/ui/Gloss";
@@ -17,6 +18,7 @@ import { Kbd } from "@/components/ui/Kbd";
 import { Meter } from "@/components/ui/Meter";
 import { ModelNote } from "@/components/ui/ModelNote";
 import { SectionHeading } from "@/components/ui/SectionHeading";
+import { SessionSummary } from "@/components/ui/SessionSummary";
 import { Demo, Mastery, Shell } from "@/components/ui/Shell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Stat, StatGrid } from "@/components/ui/Stat";
@@ -34,11 +36,19 @@ const TOKENS: { group: string; names: string[] }[] = [
   { group: "Info", names: ["info", "info-soft", "info-line", "info-fg"] },
 ];
 
+const DAYS = [0, 4, 9, 0, 0, 12, 7, 3, 0, 15, 6, 0, 2, 8].map((attempts, i) => ({
+  date: `2026-01-${10 + i}`,
+  attempts,
+  passed: Math.round((attempts * (i + 3)) / 16),
+}));
+
 const OVERLAYS: StageOverlay[] = [
   { kind: "none" },
   { kind: "countdown", left: 3 },
   { kind: "recording", seconds: 1 },
   { kind: "busy", label: "Checking…" },
+  { kind: "result", passed: true, label: "Recognised" },
+  { kind: "message", label: "Next: HOME", detail: "Get ready for a new sign." },
 ];
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -155,7 +165,7 @@ export function StyleGuide() {
         </Row>
         <Row label="Quiz options">
           <div className="grid w-full gap-3 sm:grid-cols-2">
-            <OptionButton>A</OptionButton>
+            <OptionButton shortcut="1">A</OptionButton>
             <OptionButton state="correct" disabled>
               B
             </OptionButton>
@@ -198,8 +208,8 @@ export function StyleGuide() {
           ))}
         </Row>
         <SignInPrompt to="see your progress" />
-        <ServerUnreachable />
-        <ServerUnreachable reason="lost" />
+        <ServerUnreachable message="You are offline. Check your connection." onRetry={() => {}} />
+        <ServerUnreachable onRetry={() => {}} />
         <LoadingBlock lines={2} />
         <EmptyState
           icon={<Icons.IconClock size={24} />}
@@ -273,6 +283,9 @@ export function StyleGuide() {
           <Meter kind="progress" value={2} max={5} label="Quiz progress" />
           <Meter value={0.4} size="sm" tone="neutral" label="Probability" />
         </div>
+        <Card>
+          <DayBars days={DAYS} />
+        </Card>
         <Row label="Mastery">
           <Mastery level={0} max={5} />
           <Mastery level={3} max={5} />
@@ -288,6 +301,20 @@ export function StyleGuide() {
             <p className="text-sm text-muted">For a quieter panel.</p>
           </Card>
         </div>
+      </Section>
+
+      <Section id="sg-summary" title="End of a quiz or review">
+        <SessionSummary
+          label="Your score"
+          done={3}
+          total={5}
+          spoken="You got 3 of 5."
+          groups={[
+            { title: "Missed", signs: [{ id: 1, gloss: "A", lesson: "alphabet" }] },
+            { title: "Skipped", signs: [{ id: 2, gloss: "B", lesson: "alphabet" }] },
+          ]}
+          actions={<Button variant="primary">Retry missed</Button>}
+        />
       </Section>
 
       <Section id="sg-camera" title="Camera and capture">
@@ -313,7 +340,7 @@ export function StyleGuide() {
           </CameraStage>
           <div className="flex flex-col gap-4">
             <CaptureSign label="B" count={12} target={25} countText="12 of 25 for this sign" details="40 clips in total" />
-            <CaptureControls onPrevious={() => {}} onRecord={() => {}} onNext={() => {}} onUndo={() => {}} canRecord canUndo={false} />
+            <CaptureControls onPrevious={() => {}} onRecord={() => {}} onNext={() => {}} onUndo={() => {}} canRecord canUndo={false} handsFree={false} onHandsFree={() => {}} />
           </div>
         </div>
         <SignChips

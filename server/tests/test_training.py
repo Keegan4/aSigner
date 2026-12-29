@@ -1,11 +1,17 @@
+import contextlib
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from app.core.config import get_settings
+from app.main import app
 from app.models import TrainingSample
 from app.recognition.features import FRAME_SIZE
-from app.services.training import contributor_id
+from app.recognition.recogniser import get_recogniser
+from app.services.training import contributor_id, save_sample
 
 ME = {"X-Contributor": "a" * 32}
 OTHER = {"X-Contributor": "b" * 32}
@@ -45,15 +51,27 @@ def test_access_code(client, monkeypatch):
 
 def test_sign_list_has_lessons_custom_and_idle(client):
     rows = client.get("/api/training/signs").json()
-    assert rows[0] == {"label": "A", "description": "", "source": "lesson", "total": 0, "mine": 0}
+    assert rows[0] == {"label": "A", "description": "", "source": "lesson", "total": 0, "mine": 0, "can_score": None}
     assert rows[-1]["label"] == "_idle" and rows[-1]["source"] == "idle"
 
     made = client.post("/api/training/signs", json={"label": "  thank you ", "description": "Flat hand from chin"})
     assert made.status_code == 201 and made.json()["label"] == "THANK-YOU"
     custom = [r for r in client.get("/api/training/signs").json() if r["source"] == "custom"]
     assert custom == [
-        {"label": "THANK-YOU", "description": "Flat hand from chin", "source": "custom", "total": 0, "mine": 0}
+        {"label": "THANK-YOU", "description": "Flat hand from chin", "source": "custom", "total": 0, "mine": 0,
+         "can_score": None}
     ]
+
+
+def test_sign_list_says_what_the_model_has_learnt(client):
+    class Model:
+        labels = ["A", "_idle"]
+
+    client.post("/api/training/signs", json={"label": "WAVE"})
+    app.dependency_overrides[get_recogniser] = Model
+    learnt = {r["label"]: r["can_score"] for r in client.get("/api/training/signs").json()}
+    assert [label for label, known in learnt.items() if known] == ["A", "_idle"]
+    assert learnt["B"] is False and learnt["WAVE"] is False
 
 
 @pytest.mark.parametrize("label", ["", "  ", "../x", "_idle", "café", "x" * 41, "-"])
@@ -122,3 +140,52 @@ def test_only_unrecorded_custom_signs_can_be_removed(client):
     assert client.delete("/api/training/signs/TYPO").status_code == 204
     labels = {r["label"] for r in client.get("/api/training/signs").json()}
     assert "KEPT" in labels and "TYPO" not in labels
+
+
+TAKE = "0123456789abcdef" * 2
+
+
+def send(client, headers=ME, label="A", seed=1):
+    return client.post("/api/training/samples", params={"label": label, "fps": 30, "take": TAKE},
+                       content=take(seed=seed), headers=headers)
+
+
+def test_a_take_sent_twice_is_kept_once(client, db_factory):
+    first = send(client)
+    for again in (send(client), send(client, label="B", seed=2)):
+        assert (again.status_code, again.json()) == (201, first.json())
+    with db_factory() as db:
+        assert [(s.label, s.frames) for s in db.scalars(select(TrainingSample))] == [("A", take(seed=1))]
+
+
+def test_a_take_sent_twice_at_once_is_kept_once(client, db_factory):
+    both = threading.Barrier(2)
+
+    def meet(*_):
+        # Neither has seen the other's row yet. SQLite lets only one get this far.
+        with contextlib.suppress(threading.BrokenBarrierError):
+            both.wait(timeout=0.5)
+
+    def save(seed):
+        with db_factory() as db:
+            return save_sample(db, "A", 30, take(seed=seed), "tme", TAKE).id
+
+    event.listen(TrainingSample, "before_insert", meet)
+    try:
+        with ThreadPoolExecutor(2) as pool:
+            ids = list(pool.map(save, (1, 1)))
+    finally:
+        event.remove(TrainingSample, "before_insert", meet)
+    assert ids[0] == ids[1]
+    assert counts(client) == {"A": (1, 0)}
+
+
+def test_a_take_id_of_someone_else_reveals_and_changes_nothing(client):
+    mine = send(client).json()["id"]
+    theirs = send(client, OTHER, label="B", seed=2).json()
+    assert theirs["id"] != mine and theirs["label"] == "B"
+    for _ in range(2):  # the second time there is none of theirs left
+        assert client.delete("/api/training/samples", params={"take": TAKE}, headers=OTHER).status_code == 204
+        assert counts(client) == {"A": (1, 1)}
+    assert client.delete("/api/training/samples", params={"take": TAKE}, headers=ME).status_code == 204
+    assert counts(client) == {}

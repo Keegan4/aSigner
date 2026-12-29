@@ -1,6 +1,5 @@
 "use client";
 
-import { DrawingUtils, HandLandmarker } from "@mediapipe/tasks-vision";
 import { useEffect, useRef, useState } from "react";
 
 import { Button, TextLink } from "@/components/ui/Button";
@@ -18,8 +17,9 @@ import { Shell } from "@/components/ui/Shell";
 import { SignInPrompt } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 import { type ModelInfo, WS_URL } from "@/lib/api";
+import { TOO_MANY, TOO_MANY_TEXT } from "@/lib/reconnect";
 import { FRAME_SIZE, packFrame } from "@/lib/tracking/features";
-import { closeTrackers, detect, loadTrackers, type Trackers } from "@/lib/tracking/landmarkers";
+import type { Trackers } from "@/lib/tracking/landmarkers";
 
 /** Messages of the server's /ws/translate-video endpoint (server/app/ws/translate.py). */
 type Message =
@@ -50,24 +50,35 @@ const RATES = [10, 15, 30];
 const time = (t: number) => `${t.toFixed(2)}s`;
 const percent = (p: number) => `${Math.round(p * 100)}%`;
 
+const SEEK_MS = 15_000;
+
 /** Waits for the video to show the frame at `t` seconds. */
 function seek(video: HTMLVideoElement, t: number) {
   return new Promise<void>((resolve, reject) => {
-    const done = () => {
+    const clear = () => {
+      clearTimeout(timer);
       video.removeEventListener("seeked", done);
       video.removeEventListener("error", fail);
+    };
+    const done = () => {
+      clear();
       resolve();
     };
     const fail = () => {
-      video.removeEventListener("seeked", done);
-      video.removeEventListener("error", fail);
+      clear();
       reject(new Error("The video could not be read."));
     };
+    const timer = setTimeout(fail, SEEK_MS);
     video.addEventListener("seeked", done);
     video.addEventListener("error", fail);
     video.currentTime = t;
   });
 }
+
+const LOST = "The connection to the aSigner server was lost.";
+const CONNECT_MS = 15_000;
+/** The server is silent for as long as it writes one sentence, 15 s at most. */
+const SILENCE_MS = 30_000;
 
 /**
  * Translates a recorded video instead of a live camera: a debugging aid for
@@ -78,8 +89,15 @@ export function VideoTranslator() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const trackers = useRef<Trackers | null>(null);
+  const closeTrackers = useRef<((trackers: Trackers) => void) | null>(null);
   const socket = useRef<WebSocket | null>(null);
-  const cancel = useRef(false);
+  /** Counts runs begun and ended. A run whose number has passed is over, whatever has begun since. */
+  const run = useRef(0);
+  /** Every frame has been sent, and the rest is up to the server. */
+  const ended = useRef(false);
+  const patience = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Gives the connection up unless the server says something within this time. */
+  const waitFor = useRef<(ms: number) => void>(() => {});
   // MediaPipe's video mode needs timestamps that always increase, across runs too.
   const lastMs = useRef(0);
 
@@ -96,21 +114,17 @@ export function VideoTranslator() {
 
   useEffect(() => {
     return () => {
-      cancel.current = true;
-      socket.current?.close();
-      if (trackers.current) closeTrackers(trackers.current);
+      // Leaving the page only hides it, so it must be fit to be shown again.
+      stop();
+      if (trackers.current) closeTrackers.current?.(trackers.current);
+      trackers.current = null;
     };
   }, []);
-
-  useEffect(() => {
-    return () => {
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [url]);
 
   function choose(file: File | undefined) {
     if (!file) return;
     stop();
+    if (url) URL.revokeObjectURL(url); // not on leaving the page: it still shows the video on coming back
     setUrl(URL.createObjectURL(file));
     setName(file.name);
     setStatus({ kind: "loaded" });
@@ -148,12 +162,32 @@ export function VideoTranslator() {
     return new Promise<WebSocket>((resolve, reject) => {
       const ws = new WebSocket(`${WS_URL}/ws/translate-video${save ? "?save=true" : ""}`);
       ws.binaryType = "arraybuffer";
+      socket.current = ws;
       let ready = false;
+      const fail = (message: string) => {
+        clearTimeout(patience.current);
+        reject(new Error(message));
+        // Once connected nobody waits for the promise any more. A run that was stopped, or has failed, says no more.
+        if (!ready || socket.current !== ws) return;
+        socket.current = null;
+        run.current++;
+        setStatus({ kind: "error", message });
+      };
+      waitFor.current = (ms) => {
+        clearTimeout(patience.current);
+        patience.current = setTimeout(() => {
+          fail(ready ? LOST : "The aSigner server is taking too long to answer.");
+          ws.close();
+        }, ms);
+      };
+      waitFor.current(CONNECT_MS);
       ws.onmessage = (e) => {
         const message: Message = JSON.parse(e.data);
+        if (ended.current) waitFor.current(SILENCE_MS);
         switch (message.type) {
           case "ready":
             ready = true;
+            clearTimeout(patience.current);
             setModel(message.model);
             resolve(ws);
             break;
@@ -167,47 +201,68 @@ export function VideoTranslator() {
             setSentences((list) => [...list, message]);
             break;
           case "done":
+            socket.current = null;
             setStatus({ kind: "done" });
             ws.close();
             break;
           case "error":
-            reject(new Error(message.message));
+            fail(message.message);
             break;
         }
       };
       ws.onclose = (e) => {
+        clearTimeout(patience.current);
         if (e.code === 4401) reject(new Error("signed-out"));
-        else if (!ready) reject(new Error("The aSigner server is not reachable. Start it and try again."));
+        else if (e.code === TOO_MANY) reject(new Error(TOO_MANY_TEXT));
+        else fail(ready ? LOST : "The aSigner server cannot be reached right now.");
       };
     });
   }
 
-  async function run() {
+  async function translate() {
     const video = videoRef.current;
     if (!video || !url) return;
-    cancel.current = false;
+    const mine = ++run.current;
+    ended.current = false;
     setWindows([]);
     setGlosses([]);
     setSentences([]);
     setStatus({ kind: "running", progress: 0 });
+    // iOS loads no video until something plays it, which must follow a tap straight away.
+    const loaded = video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA ? null : video.play();
     try {
-      const [ws, loaded] = await Promise.all([
-        connect(),
-        trackers.current ? Promise.resolve(trackers.current) : loadTrackers(),
+      if (loaded) {
+        await loaded;
+        video.pause();
+      }
+      // Fetched here, not with the page: most visits to the site never track anything.
+      const [{ DrawingUtils, HandLandmarker }, tracking] = await Promise.all([
+        import("@mediapipe/tasks-vision"),
+        import("@/lib/tracking/landmarkers"),
       ]);
-      socket.current = ws;
-      trackers.current = loaded;
+      if (run.current !== mine) return; // before a connection is made that nobody would close
+      const { detect } = tracking;
+      closeTrackers.current = tracking.closeTrackers;
+      const [ws, tracker] = await Promise.all([
+        connect(),
+        trackers.current ? Promise.resolve(trackers.current) : tracking.loadTrackers(),
+      ]);
+      if (run.current !== mine) {
+        if (tracker !== trackers.current) tracking.closeTrackers(tracker);
+        return;
+      }
+      trackers.current = tracker;
       const draw = new DrawingUtils(canvasRef.current!.getContext("2d")!);
       const duration = video.duration;
       const base = lastMs.current + 1000;
 
       for (let t = 0; t <= duration; t += 1 / rate) {
-        if (cancel.current) return;
+        if (run.current !== mine) return;
         await seek(video, t);
         const ctx = paint();
         const timeMs = base + t * 1000;
         lastMs.current = timeMs;
-        const result = detect(loaded, ctx.canvas, timeMs);
+        const result = detect(tracker, ctx.canvas, timeMs);
         for (const hand of result.hands) {
           draw.drawConnectors(hand, HandLandmarker.HAND_CONNECTIONS, { color: "#f59e0b", lineWidth: 2 });
           draw.drawLandmarks(hand, { color: "#fef3c7", radius: 2 });
@@ -215,12 +270,15 @@ export function VideoTranslator() {
         const message = new ArrayBuffer(FRAME_SIZE * 4 + 8);
         new Float32Array(message, 0, FRAME_SIZE).set(packFrame(result));
         new DataView(message).setFloat64(FRAME_SIZE * 4, t, true);
-        if (ws.readyState !== WebSocket.OPEN) throw new Error("The connection to the aSigner server was lost.");
+        if (ws.readyState !== WebSocket.OPEN) throw new Error(LOST);
         ws.send(message);
         setStatus({ kind: "running", progress: duration ? t / duration : 1 });
       }
+      ended.current = true;
       ws.send(JSON.stringify({ type: "end" }));
+      waitFor.current(SILENCE_MS);
     } catch (err) {
+      if (run.current !== mine) return;
       socket.current?.close();
       const message = err instanceof Error ? err.message : String(err);
       setStatus(message === "signed-out" ? { kind: "signed-out" } : { kind: "error", message });
@@ -228,7 +286,8 @@ export function VideoTranslator() {
   }
 
   function stop() {
-    cancel.current = true;
+    run.current++;
+    clearTimeout(patience.current);
     socket.current?.close();
     socket.current = null;
     setStatus((s) => (s.kind === "running" ? { kind: "stopped" } : s));
@@ -240,7 +299,8 @@ export function VideoTranslator() {
     link.href = URL.createObjectURL(new Blob([JSON.stringify(log, null, 2)], { type: "application/json" }));
     link.download = `${name.replace(/\.[^.]+$/, "") || "video"}-translation.json`;
     link.click();
-    URL.revokeObjectURL(link.href);
+    // Safari starts the download later, and finds nothing if the URL is gone by then.
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
   }
 
   const running = status.kind === "running";
@@ -302,7 +362,7 @@ export function VideoTranslator() {
                   Stop
                 </Button>
               ) : (
-                <Button variant="primary" onClick={run} disabled={!url}>
+                <Button variant="primary" onClick={translate} disabled={!url}>
                   {finished ? "Translate again" : "Translate"}
                 </Button>
               )}
@@ -349,7 +409,7 @@ export function VideoTranslator() {
               muted
               playsInline
               preload="auto"
-              onLoadedData={() => show(0)}
+              onLoadedData={() => show(0).catch(() => {})}
               className="hidden"
             />
             <canvas ref={canvasRef} className="h-auto w-full" />

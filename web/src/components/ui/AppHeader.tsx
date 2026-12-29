@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useOffline } from "next/offline";
 import { Suspense, useEffect, useRef, useState } from "react";
 
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { IconChevronDown, IconClose, IconMenu, IconSignOut } from "@/components/ui/Icons";
 import { NAV_ITEMS, type NavItem } from "@/components/ui/navigation";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { useSession } from "@/hooks/useSession";
+import { type Session, useSession } from "@/hooks/useSession";
 import { cn } from "@/lib/cn";
+import { visibleMain } from "@/lib/focusMain";
 
 type Item = NavItem;
 
@@ -21,12 +23,9 @@ function match(href: string, pathname: string | null): "page" | "section" | null
   return null;
 }
 
-/**
- * Next keeps the previous page's tree in the document, hidden, after a client-side
- * navigation, so "#main" can name more than one element. Focus the one on screen.
- */
+/** Focuses the page on screen: "#main" may name the one before it. */
 function skipToMain(e: React.MouseEvent<HTMLAnchorElement>) {
-  const main = Array.from(document.querySelectorAll<HTMLElement>("main#main")).find((m) => m.getClientRects().length > 0);
+  const main = visibleMain();
   if (!main) return;
   e.preventDefault();
   main.focus();
@@ -56,7 +55,21 @@ export function AppHeader() {
           <NavHere />
         </Suspense>
       </div>
+      <OfflineNote />
     </header>
+  );
+}
+
+/** Always in the document, so that a screen reader hears it change. */
+function OfflineNote() {
+  const offline = useOffline();
+  return (
+    <p
+      role="status"
+      className="border-t border-warning-line bg-warning-soft px-4 py-2 text-center text-sm text-warning-fg empty:hidden"
+    >
+      {offline && "You are offline. Pages you open will load once you are connected again."}
+    </p>
   );
 }
 
@@ -83,7 +96,8 @@ function NavHere() {
 type Open = { which: "mobile" | "more"; at: string | null } | null;
 
 function Nav({ pathname }: { pathname: string | null }) {
-  const { me, devLogin, signOut } = useSession();
+  const session = useSession();
+  const { me } = session;
   // Remembers the page a menu was opened on, so moving to another page closes it.
   const [opened, setOpened] = useState<Open>(null);
   const open = opened && opened.at === pathname ? opened.which : null;
@@ -101,16 +115,19 @@ function Nav({ pathname }: { pathname: string | null }) {
       setOpened(null);
       trigger.current?.focus();
     };
-    const onPointer = (e: PointerEvent) => {
+    // A press or the focus somewhere else; the open menu would cover what has it.
+    const onElsewhere = (e: Event) => {
       const target = e.target as Node;
       if (menu.current?.contains(target) || trigger.current?.contains(target)) return;
       setOpened(null);
     };
     document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("pointerdown", onElsewhere);
+    document.addEventListener("focusin", onElsewhere);
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("pointerdown", onElsewhere);
+      document.removeEventListener("focusin", onElsewhere);
     };
   }, [open]);
 
@@ -174,9 +191,9 @@ function Nav({ pathname }: { pathname: string | null }) {
 
       <div className="ml-auto flex items-center gap-2">
         <div className="hidden items-center gap-2 lg:flex">
-          <Account me={me} devLogin={devLogin} signOut={signOut} />
+          <Account session={session} pathname={pathname} />
         </div>
-        {me === null && (
+        {me === null && !session.failed && (
           <ButtonLink native href="/api/auth/login" variant="primary" size="sm" className="lg:hidden">
             Sign in<span className="sr-only"> with Google</span>
           </ButtonLink>
@@ -209,7 +226,7 @@ function Nav({ pathname }: { pathname: string | null }) {
             ))}
           </ul>
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-            <Account me={me} devLogin={devLogin} signOut={signOut} stacked />
+            <Account session={session} pathname={pathname} stacked onNavigate={close} />
           </div>
         </nav>
       </div>
@@ -264,16 +281,28 @@ function MenuLink({
 }
 
 function Account({
-  me,
-  devLogin,
-  signOut,
+  session,
+  pathname,
   stacked = false,
+  onNavigate,
 }: {
-  me: ReturnType<typeof useSession>["me"];
-  devLogin: boolean;
-  signOut: () => Promise<void>;
+  session: Session;
+  pathname: string | null;
   stacked?: boolean;
+  onNavigate?: () => void;
 }) {
+  const { me, failed, retry, devLogin, signOut } = session;
+  const [stuck, setStuck] = useState(false);
+  if (failed) {
+    return (
+      <>
+        <span className={cn("text-sm text-muted", stacked && "mr-auto")}>Not connected</span>
+        <Button size="sm" onClick={retry}>
+          Try again<span className="sr-only"> to connect to the server</span>
+        </Button>
+      </>
+    );
+  }
   if (me === undefined) return <Skeleton className="h-9 w-40" />;
   if (me) {
     return (
@@ -283,10 +312,18 @@ function Account({
           title={me.email}
         >
           {stacked ? "Signed in as " : ""}
-          <span className="font-medium text-foreground">{me.name || me.email}</span>
+          <Link
+            href="/account"
+            onClick={onNavigate}
+            aria-current={pathname === "/account" ? "page" : undefined}
+            className="inline-flex min-h-9 items-center rounded-control px-1 font-medium text-foreground underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-foreground"
+          >
+            <span className="sr-only">Your account: </span>
+            {me.name || me.email}
+          </Link>
         </span>
-        <Button size="sm" variant="ghost" icon={<IconSignOut size={16} />} onClick={() => void signOut()}>
-          Sign out
+        <Button size="sm" variant="ghost" icon={<IconSignOut size={16} />} onClick={async () => setStuck(!(await signOut()))}>
+          {stuck ? "Sign out failed. Try again" : "Sign out"}
         </Button>
       </>
     );

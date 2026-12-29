@@ -1,13 +1,48 @@
+import json
+
+import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import create_engine, func, select, text
+from sqlalchemy.orm import Session, sessionmaker
 from starlette.websockets import WebSocketDisconnect
 
-from app.models import Attempt, Sign, Translation, User
+from app.core.config import get_settings
+from app.core.db import Base, get_session_factory, make_engine
+from app.main import app
+from app.models import Attempt, Lesson, Progress, Sign, Translation, User, now
+from app.recognition.recogniser import UnusableModel, get_recogniser
+from app.routes import auth
 from app.routes.auth import upsert_user
+from app.seed import load_seed
 
 
 def test_health(client):
     assert client.get("/api/health").json() == {"status": "ok"}
+
+
+def test_ready_needs_the_database_but_not_a_model(client, tmp_path):
+    response = client.get("/api/ready")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "database": True, "model": False}
+
+    unreachable = make_engine(f"sqlite:///{tmp_path / 'missing' / 'x.db'}")
+    app.dependency_overrides[get_session_factory] = lambda: sessionmaker(bind=unreachable)
+    app.dependency_overrides[get_recogniser] = lambda: object()
+    response = client.get("/api/ready")
+    assert response.status_code == 503
+    assert response.json() == {"status": "unavailable", "database": False, "model": True}
+    assert client.get("/api/health").status_code == 200
+
+
+def test_pool_settings_apply_to_postgres_only(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "db_pool_size", 3)
+    monkeypatch.setattr(settings, "db_max_overflow", 4)
+    monkeypatch.setattr(settings, "db_pool_timeout", 2.5)
+    pool = make_engine("postgresql+psycopg://nobody@localhost/none").pool  # does not connect
+    assert (pool.size(), pool._max_overflow, pool.timeout()) == (3, 4, 2.5)
+    with make_engine("sqlite://").connect() as connection:
+        assert connection.scalar(text("SELECT 1")) == 1
 
 
 def test_protected_routes_need_a_session(client):
@@ -33,6 +68,35 @@ def test_lessons_are_seeded_in_order(client):
     signs = client.get("/api/lessons/alphabet").json()["signs"]
     assert [s["gloss"] for s in signs] == list("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
     assert client.get("/api/lessons/nope").status_code == 404
+
+
+def test_lessons_take_the_same_number_of_queries_however_long(client, db_factory, queries):
+    with db_factory() as db:
+        db.add(Lesson(slug="empty", title="Empty", position=99))
+        db.commit()
+    queries.clear()
+    lessons = client.get("/api/lessons").json()
+    assert (lessons[-1]["slug"], lessons[-1]["sign_count"]) == ("empty", 0)
+    assert len(queries) == 1
+    queries.clear()
+    assert len(client.get("/api/lessons/alphabet").json()["signs"]) == 26
+    assert len(queries) == 2  # the lesson, then its signs
+    assert client.get("/api/lessons/empty").json()["signs"] == []
+
+
+def test_lessons_say_which_signs_the_model_can_score(client):
+    without = client.get("/api/lessons").json()
+    assert [l["can_score_count"] for l in without] == [None, None]
+    assert client.get("/api/lessons/alphabet").json()["signs"][0]["can_score"] is None
+
+    class Model:
+        labels = ["B", "A", "_idle"]
+
+    for model, count, learnt in [(Model(), 2, ["A", "B"]), (UnusableModel("old"), None, [])]:
+        app.dependency_overrides[get_recogniser] = lambda: model
+        assert [l["can_score_count"] for l in client.get("/api/lessons").json()] == [count, count and 0]
+        signs = client.get("/api/lessons/alphabet").json()["signs"]
+        assert [s["gloss"] for s in signs if s["can_score"]] == learnt
 
 
 def test_basic_words_link_to_the_sign_bank_and_describe_nothing(client):
@@ -73,6 +137,40 @@ def test_translation_history_is_per_user(signed_in, user, db_factory):
     assert signed_in.get("/api/translations").json() == []
 
 
+def test_translation_history_pages_through_everything_once(signed_in, user, db_factory):
+    at = now()  # all at the same moment, so only the id can order them
+    with db_factory() as db:
+        other = User(google_sub="sub-2", email="other@example.com")
+        db.add(other)
+        db.flush()
+        for i in range(205):
+            db.add(Translation(user_id=user.id, glosses=["A"], sentence=str(i), created_at=at))
+            db.add(Translation(user_id=other.id, glosses=["B"], sentence="theirs", created_at=at))
+            db.flush()
+        db.commit()
+
+    def page(**params):
+        return signed_in.get("/api/translations", params=params).json()
+
+    newest_first = [str(i) for i in reversed(range(205))]
+    first = page()
+    assert [r["sentence"] for r in first] == newest_first[:200]
+    assert [r["sentence"] for r in page(before=first[-1]["id"])] == newest_first[200:]
+
+    seen, rows = [], page(limit=50)
+    while rows:
+        seen += [r["sentence"] for r in rows]
+        # The history page can delete the row it would page from.
+        assert signed_in.delete(f"/api/translations/{rows[-1]['id']}").status_code == 204
+        rows = page(limit=50, before=rows[-1]["id"])
+    assert seen == newest_first
+
+
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 201}, {"before": 0}, {"before": "x"}])
+def test_translation_history_refuses_bad_pages(signed_in, params):
+    assert signed_in.get("/api/translations", params=params).status_code == 422
+
+
 def test_delete_me_removes_all_user_rows(signed_in, user, db_factory):
     with db_factory() as db:
         sign = db.scalars(select(Sign)).first()
@@ -86,6 +184,59 @@ def test_delete_me_removes_all_user_rows(signed_in, user, db_factory):
         assert db.scalars(select(User)).all() == []
         assert db.scalars(select(Translation)).all() == []
         assert db.scalars(select(Attempt)).all() == []
+
+
+def test_deleting_an_account_leaves_nothing_behind_and_loads_no_history(
+    signed_in, user, db_factory, queries
+):
+    owned = [t for t in Base.metadata.sorted_tables if "user_id" in t.c]
+    assert {t.name for t in owned} == {"attempts", "progress", "translations"}
+    with db_factory() as db:
+        other = User(google_sub="sub-2", email="other@example.com")
+        db.add(other)
+        db.flush()
+        signs = db.scalars(select(Sign)).all()[:20]
+        for owner in (user.id, other.id):
+            for sign in signs:
+                db.add(Attempt(user_id=owner, sign_id=sign.id, score=0.9, passed=True))
+                db.add(Progress(user_id=owner, sign_id=sign.id))
+                db.add(Translation(user_id=owner, glosses=[], sentence="x"))
+        db.commit()
+
+    queries.clear()
+    assert signed_in.delete("/api/me").status_code == 204
+    assert len(queries) <= 3, queries  # who is asking, the user again, the delete
+    with db_factory() as db:
+        for table in owned:
+            assert set(db.scalars(select(table.c.user_id))) == {other.id}, table.name
+            assert db.scalar(select(func.count()).select_from(table)) == len(signs)
+        assert db.scalars(select(User.id)).all() == [other.id]
+        assert db.scalar(select(func.count()).select_from(Sign)) > len(signs)
+
+
+def test_a_sqlite_file_from_before_foreign_keys_were_on_still_works(tmp_path):
+    """Those files may hold rows whose user is gone; nothing may trip over them."""
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    old = create_engine(url)
+    Base.metadata.create_all(old)
+    with Session(old) as db:
+        load_seed(db)
+        db.add(Attempt(user_id=99, sign_id=1, score=0.9, passed=True))
+        db.add(User(google_sub="s", email="e@example.com"))
+        db.commit()
+        db.add(Translation(user_id=1, glosses=[], sentence="x"))
+        db.commit()
+    old.dispose()
+
+    engine = make_engine(url)
+    with Session(engine) as db:
+        assert db.scalar(text("PRAGMA foreign_keys")) == 1
+        load_seed(db)  # runs at every start
+        db.delete(db.get(User, 1))
+        db.commit()
+        assert db.scalars(select(Translation)).all() == []
+        assert db.scalars(select(Attempt.user_id)).all() == [99]
+    engine.dispose()
 
 
 ORIGIN = {"origin": "http://localhost:3000"}
@@ -145,3 +296,74 @@ def test_session_secret_must_be_strong_off_localhost():
     Settings(
         _env_file=None, frontend_url="https://asigner.example", session_secret="x" * 64
     ).check_session_secret()
+
+
+def test_the_cookie_of_a_deleted_account_never_matches_a_later_one(signed_in, user, db_factory):
+    old = signed_in.cookies.get("session")
+    assert signed_in.delete("/api/me").status_code == 204
+    with db_factory() as db:
+        later = User(google_sub="sub-2", email="later@example.com")
+        db.add(later)
+        db.commit()
+    signed_in.cookies.clear()
+    signed_in.cookies.set("session", old)
+    assert signed_in.get("/api/me").status_code == 401
+    assert later.id != user.id
+
+
+@pytest.mark.parametrize("query", ["error=access_denied", "code=abc&state=stale"])
+def test_a_sign_in_that_fails_leads_back_into_the_app(client, query):
+    # Cancelled at Google, or begun in a visit whose cookie has gone.
+    answer = client.get(f"/api/auth/callback?{query}", follow_redirects=False)
+    assert answer.status_code == 307
+    assert answer.headers["location"] == "http://localhost:3000/?sign-in=failed"
+    assert client.get("/api/me").status_code == 401
+
+
+def test_so_does_one_while_google_cannot_be_reached(client, monkeypatch):
+    def refuse(*_, **__):
+        raise httpx.ConnectError("no route")
+
+    monkeypatch.setattr(get_settings(), "google_client_id", "id")
+    monkeypatch.setattr(auth.oauth.google, "authorize_redirect", refuse)
+    answer = client.get("/api/auth/login", follow_redirects=False)
+    assert answer.headers["location"] == "http://localhost:3000/?sign-in=failed"
+
+
+def test_so_does_one_that_google_answers_with_a_page(client, monkeypatch):
+    def garbled(*_, **__):
+        raise json.JSONDecodeError("Expecting value", "<html>", 0)
+
+    monkeypatch.setattr(auth.oauth.google, "authorize_access_token", garbled)
+    answer = client.get("/api/auth/callback?code=abc", follow_redirects=False)
+    assert answer.status_code == 307
+    assert answer.headers["location"] == "http://localhost:3000/?sign-in=failed"
+
+
+def test_a_sign_in_that_fails_cannot_forge_lines_of_the_log(client, caplog):
+    client.get("/api/auth/callback?error=x%0AINFO: forged", follow_redirects=False)
+    logged = [r.getMessage() for r in caplog.records if "sign-in failed" in r.getMessage()]
+    assert len(logged) == 1 and "forged" in logged[0] and "\n" not in logged[0]
+
+
+def test_a_long_name_or_picture_address_from_google_does_not_stop_a_sign_in(db_factory):
+    # Postgres refuses what is longer than its column; SQLite takes anything.
+    with db_factory() as db:
+        user = auth.upsert_user(
+            db, {"sub": "s", "email": "a@example.com", "name": "N" * 300, "picture": "https://x/" + "p" * 600}
+        )
+        assert (user.name, user.avatar_url) == ("N" * 200, None)
+
+
+@pytest.mark.parametrize("path", ["/api/translations", "/api/training/signs"])
+@pytest.mark.parametrize("declared", [True, False])
+def test_no_long_body_is_read_not_even_from_strangers(client, path, declared):
+    """It would be held in memory and parsed before anyone asks who sent it."""
+
+    def chunks():
+        for _ in range(100):
+            yield b" " * 1024
+
+    headers = {"Content-Type": "application/json", **({"Content-Length": str(100 * 1024)} if declared else {})}
+    assert client.post(path, content=chunks(), headers=headers).status_code == 413
+    assert client.post(path, json={}).status_code != 413

@@ -1,4 +1,6 @@
 import { type ModelInfo, WS_URL } from "@/lib/api";
+import { MOCK_PRACTICE } from "@/lib/practiceMode";
+import { openReconnecting } from "@/lib/reconnect";
 import { LEFT_HAND, POSE } from "@/lib/tracking/features";
 
 /** Mirrors the messages of the server's /ws/practice endpoint (server/app/ws/practice.py). */
@@ -9,6 +11,8 @@ export type PracticeResult = {
   closest: string | null;
   /** The model saw no sign at all, not a different one. */
   no_sign: boolean;
+  /** The model read the right sign, but not clearly. */
+  unsure?: boolean;
   mastery: number;
   streak: number;
   next_review_at: string;
@@ -19,42 +23,44 @@ export type PracticeEvent =
   | { type: "ready"; sign_id: number; gloss: string; model: ModelInfo | null }
   | ({ type: "result" } & PracticeResult)
   | { type: "error"; code: string; message: string }
-  | { type: "closed"; signedOut: boolean };
+  /** Dropped, and trying again by itself. Whatever attempt was under way is lost. */
+  | { type: "reconnecting" }
+  | { type: "closed"; signedOut: boolean; tooMany?: true };
 
 export type PracticeLink = {
   start(signId: number): void;
   frame(frame: Float32Array): void;
   score(): void;
+  /** Connect again after a "closed" event. */
+  retry(): void;
   close(): void;
 };
 
-/**
- * Set NEXT_PUBLIC_MOCK_PRACTICE=1 to try the practice screens without the
- * server or a sign model. Mock results are made up and nothing is stored.
- */
-export const MOCK_PRACTICE = process.env.NEXT_PUBLIC_MOCK_PRACTICE === "1";
+export { MOCK_PRACTICE };
 
 export function openPractice(onEvent: (event: PracticeEvent) => void): PracticeLink {
   return MOCK_PRACTICE ? openMock(onEvent) : openSocket(onEvent);
 }
 
 function openSocket(onEvent: (event: PracticeEvent) => void): PracticeLink {
-  const ws = new WebSocket(`${WS_URL}/ws/practice`);
-  ws.binaryType = "arraybuffer";
-  ws.onopen = () => onEvent({ type: "open" });
-  ws.onmessage = (e) => onEvent(JSON.parse(e.data));
-  ws.onclose = (e) => onEvent({ type: "closed", signedOut: e.code === 4401 });
-  const send = (data: string | Float32Array) => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(data);
+  const socket = openReconnecting(`${WS_URL}/ws/practice`, {
+    state: (state) => {
+      if (state === "open" || state === "reconnecting") onEvent({ type: state });
+      else if (state === "too-many") onEvent({ type: "closed", signedOut: false, tooMany: true });
+      else onEvent({ type: "closed", signedOut: state === "signed-out" });
+    },
+    message: (data) => onEvent(JSON.parse(data)),
+  });
+  const ask = (command: object) => {
+    socket.send(JSON.stringify(command));
+    socket.expectAnswer();
   };
   return {
-    start: (signId) => send(JSON.stringify({ type: "start", sign_id: signId })),
-    frame: send,
-    score: () => send(JSON.stringify({ type: "score" })),
-    close: () => {
-      ws.onclose = null;
-      ws.close();
-    },
+    start: (signId) => ask({ type: "start", sign_id: signId }),
+    frame: socket.send,
+    score: () => ask({ type: "score" }),
+    retry: socket.retry,
+    close: socket.close,
   };
 }
 
@@ -104,6 +110,7 @@ function openMock(onEvent: (event: PracticeEvent) => void): PracticeLink {
         400,
       );
     },
+    retry() {},
     close() {
       closed = true;
     },

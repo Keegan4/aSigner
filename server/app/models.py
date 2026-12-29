@@ -5,6 +5,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
@@ -25,6 +26,9 @@ def now() -> datetime:
 
 class User(Base):
     __tablename__ = "users"
+    # Session cookies and clip files name a user by id, so the id of a deleted account
+    # must not come back. Postgres never repeats one; SQLite has to be told.
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     google_sub: Mapped[str] = mapped_column(String(64), unique=True, index=True)
@@ -33,9 +37,11 @@ class User(Base):
     avatar_url: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
-    attempts: Mapped[list["Attempt"]] = relationship(cascade="all, delete-orphan")
-    progress: Mapped[list["Progress"]] = relationship(cascade="all, delete-orphan")
-    translations: Mapped[list["Translation"]] = relationship(cascade="all, delete-orphan")
+    # Deleting a user leaves these to the database's ON DELETE CASCADE, instead of
+    # loading every row to delete it.
+    attempts: Mapped[list["Attempt"]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
+    progress: Mapped[list["Progress"]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
+    translations: Mapped[list["Translation"]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
 
 
 class Sign(Base):
@@ -79,9 +85,11 @@ class LessonSign(Base):
 
 class Attempt(Base):
     __tablename__ = "attempts"
+    # Recent practice is read by time; the user alone would mean all they ever did.
+    __table_args__ = (Index("ix_attempts_user_id_created_at", "user_id", "created_at"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     sign_id: Mapped[int] = mapped_column(ForeignKey("signs.id", ondelete="CASCADE"))
     score: Mapped[float] = mapped_column(Float)
     passed: Mapped[bool]
@@ -90,10 +98,11 @@ class Attempt(Base):
 
 class Progress(Base):
     __tablename__ = "progress"
+    # The constraint's index also serves looking up a user's progress.
     __table_args__ = (UniqueConstraint("user_id", "sign_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     sign_id: Mapped[int] = mapped_column(ForeignKey("signs.id", ondelete="CASCADE"))
     mastery: Mapped[int] = mapped_column(Integer, default=0)
     streak: Mapped[int] = mapped_column(Integer, default=0)
@@ -102,9 +111,11 @@ class Progress(Base):
 
 class Translation(Base):
     __tablename__ = "translations"
+    # One user's history, newest first, a page at a time.
+    __table_args__ = (Index("ix_translations_user_id_id", "user_id", "id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     glosses: Mapped[list] = mapped_column(Json, default=list)
     sentence: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
@@ -132,6 +143,8 @@ class TrainingSample(Base):
     person can be grouped (and undone) without knowing who they are."""
 
     __tablename__ = "training_samples"
+    # A take sent again is found by its id. Takes without one do not clash: nulls all differ.
+    __table_args__ = (Index("ix_training_samples_contributor_take", "contributor", "take", unique=True),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     label: Mapped[str] = mapped_column(String(40), index=True)
@@ -139,4 +152,6 @@ class TrainingSample(Base):
     frame_count: Mapped[int] = mapped_column(Integer)
     fps: Mapped[float] = mapped_column(Float)
     contributor: Mapped[str] = mapped_column(String(32), index=True)
+    # The browser's own id for it (TakeId in app/routes/deps.py); null for takes from before there were any.
+    take: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)

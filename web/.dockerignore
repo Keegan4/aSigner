@@ -1,2 +1,10 @@
 node_modules
 .next
+.next-*
+.env*
+# The browser tests and what they leave behind.
+e2e
+playwright.config.ts
+test-results
+playwright-report
+*.tsbuildinfo

@@ -1,5 +1,9 @@
+import logging
+
+import httpx
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -7,6 +11,8 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.models import User
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -26,10 +32,22 @@ def upsert_user(db: Session, info: dict) -> User:
         user = User(google_sub=info["sub"])
         db.add(user)
     user.email = info.get("email", "")
-    user.name = info.get("name", "")
-    user.avatar_url = info.get("picture")
+    # Google sets no limit to either, and Postgres refuses what does not fit its column.
+    user.name = info.get("name", "")[:200]
+    picture = info.get("picture")
+    user.avatar_url = picture if picture and len(picture) <= 500 else None
     db.commit()
     return user
+
+
+def not_signed_in(why: object) -> RedirectResponse:
+    """Back into the app, which says that it did not work (web/src/components/home/SignInFailed.tsx).
+
+    The browser has left the app by now, and an error page of this server would have no way
+    back to it, on a phone's home screen not even a button of the browser's."""
+    # Quoted: part of it can come from the address, and a line break there would forge a line of the log.
+    logger.warning("Google sign-in failed: %r", why)
+    return RedirectResponse(f"{get_settings().frontend_url}/?sign-in=failed")
 
 
 @router.get("/login")
@@ -40,19 +58,22 @@ async def login(request: Request):
     # Built from FRONTEND_URL so it matches the URI registered with Google,
     # whatever proxy sits in front of this server.
     redirect_uri = f"{settings.frontend_url}/api/auth/callback"
-    return await oauth.google.authorize_redirect(request, redirect_uri)
+    try:
+        return await oauth.google.authorize_redirect(request, redirect_uri)
+    except (httpx.HTTPError, ValueError) as exc:  # asks Google for its addresses first
+        return not_signed_in(f"{type(exc).__name__}: {exc}")
 
 
 @router.get("/callback")
 async def callback(request: Request, db: Session = Depends(get_db)):
     try:
         token = await oauth.google.authorize_access_token(request)
-    except OAuthError as exc:
-        raise HTTPException(400, f"Google sign-in failed: {exc.error}") from exc
+    except (OAuthError, httpx.HTTPError, ValueError) as exc:  # ValueError: an answer that is not JSON
+        return not_signed_in(f"{type(exc).__name__}: {exc}")
     info = token.get("userinfo")
     if not info or not info.get("email_verified", False):
-        raise HTTPException(400, "Google did not return a verified account.")
-    user = upsert_user(db, info)
+        return not_signed_in("no verified account came back")
+    user = await run_in_threadpool(upsert_user, db, info)
     request.session.clear()
     request.session["user_id"] = user.id
     return RedirectResponse(get_settings().frontend_url)

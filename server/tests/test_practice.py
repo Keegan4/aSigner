@@ -173,11 +173,11 @@ def test_score_needs_top_place_and_threshold():
 
     frames = [np.frombuffer(recorded_frame(0), dtype="<f4")]
     low = score_clip(Fixed([0.5, 0.3, 0.2]), frames, "A")
-    assert (low.passed, low.closest) == (False, "B")
+    assert (low.passed, low.closest, low.unsure) == (False, None, True)  # B is only second
     beaten = score_clip(Fixed([0.3, 0.1, 0.6]), frames, "A")
-    assert (beaten.passed, beaten.closest) == (False, "C")
+    assert (beaten.passed, beaten.closest, beaten.unsure) == (False, "C", False)
     good = score_clip(Fixed([0.7, 0.2, 0.1]), frames, "A")
-    assert (good.passed, good.closest) == (True, None)
+    assert (good.passed, good.closest, good.unsure) == (True, None, False)
 
     # A model can bring its own threshold.
     strict = Fixed([0.7, 0.2, 0.1])

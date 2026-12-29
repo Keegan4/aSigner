@@ -55,12 +55,23 @@ class Segmenter:
 
     def push(self, raw: np.ndarray, at: float) -> Update:
         """Take one raw frame that arrived at time `at` (seconds, monotonic)."""
+        return self.predict(at) if self.add(raw, at) else Update()
+
+    def add(self, raw: np.ndarray, at: float) -> bool:
+        """The cheap half of `push`: keep the frame and say whether to call `predict` now.
+
+        Split so the sockets only leave the event loop when the model is due.
+        """
         self._frames.append((at, normalise(raw), bool(raw[:POSE].any())))
         while at - self._frames[0][0] > WINDOW_SECONDS or len(self._frames) > MAX_BUFFERED_FRAMES:
             self._frames.popleft()
         if at - self._last_prediction < STRIDE_SECONDS:
-            return Update()
+            return False
         self._last_prediction = at
+        return True
+
+    def predict(self, at: float) -> Update:
+        """The slow half of `push`: ask the model about the window ending at `at`."""
         label, window = self._label(at)
         update = self._step(label, at)
         update.window, update.seen = window, label

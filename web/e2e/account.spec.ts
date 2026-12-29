@@ -1,0 +1,194 @@
+import { readFileSync } from "node:fs";
+
+import type { Page } from "@playwright/test";
+
+import { API, WEB } from "./ports";
+import { expect, signIn, test } from "./test";
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const alert = (page: Page) => page.getByRole("main").getByRole("alert");
+const word = (page: Page) => page.getByLabel("Type “delete” to confirm");
+const forGood = (page: Page) => button(page, "Delete my account for good");
+const account = async (page: Page) => (await page.request.get("/api/me")).status();
+
+/** Up to the last step, by keyboard. */
+async function ask(page: Page) {
+  await button(page, "Delete my account…").press("Enter");
+  await expect(button(page, "Keep my account")).toBeFocused();
+  await word(page).fill("Delete");
+}
+
+test.beforeEach(({ api }) =>
+  api.reset({ translations: 3, due: ["A", "B"], attempts: [["A", 0, true], ["B", 1, false]], clips: { A: 2, _idle: 1 } }),
+);
+
+test("the account page says what is stored and gives a copy of it", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Your account: Local developer" }).click();
+  await expect(page.getByText("Signed in as Local developer (dev@localhost).")).toBeVisible();
+  const stored = page.getByRole("region", { name: "What is stored" });
+  for (const [label, count] of [["Practice attempts", 2], ["Signs practised", 2], ["Translations", 3], ["Recorded clips", 3]])
+    await expect(stored.locator("dl > div").filter({ hasText: `${label}` })).toHaveText(`${label}${count}`);
+  await expect(stored.getByRole("note")).toContainText("not deleted with your account");
+
+  const downloading = page.waitForEvent("download");
+  await button(page, "Download my data").press("Enter");
+  const download = await downloading;
+  await expect(button(page, "Download my data")).toBeFocused(); // the place of whoever has only a keyboard is kept
+  expect(download.suggestedFilename()).toMatch(/^asigner-data-\d{4}-\d\d-\d\d\.json$/);
+  const data = JSON.parse(readFileSync(await download.path(), "utf8"));
+  expect(data.profile.email).toBe("dev@localhost");
+  expect([data.attempts.length, data.progress.length, data.translations.length]).toEqual([2, 2, 3]);
+  expect(data.recorded_clips).toEqual({ count: 3, by_sign: { A: 2, _idle: 1 } });
+  await expect(page).toHaveURL(/\/account$/);
+});
+
+test("the download asked for comes also when the page is left meanwhile", async ({ page }) => {
+  await page.goto("/account");
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/me", async (route) => {
+    if (route.request().headers()["x-user-id"]) await held; // not the header's own question
+    await route.continue();
+  });
+  await button(page, "Download my data").click();
+  await page.getByRole("link", { name: "Progress", exact: true }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Your progress" })).toBeVisible();
+  const downloading = page.waitForEvent("download");
+  answer();
+  await downloading;
+});
+
+test("no stray key or double click deletes the account", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (r) => void (r.method() === "DELETE" && asked.push(r.url())));
+  await page.goto("/account");
+  await button(page, "Delete my account…").dblclick();
+  await expect(forGood(page)).toBeDisabled(); // the second click has only met the question
+  await word(page).fill("delet");
+  await word(page).press("Enter");
+  await expect(forGood(page)).toBeDisabled();
+  await word(page).press("Escape");
+  await expect(button(page, "Delete my account…")).toBeFocused();
+  for (const key of ["Enter", "Enter", "Space", "Space"]) await page.keyboard.press(key); // opens, keeps, opens, keeps
+  await expect(button(page, "Delete my account…")).toBeFocused();
+
+  // Half answered, left and come back to: it asks from the start.
+  await ask(page);
+  await page.getByRole("link", { name: "Lessons", exact: true }).first().click();
+  await expect(page).toHaveURL(`${WEB}/`);
+  await page.goBack();
+  await expect(button(page, "Delete my account…")).toBeVisible();
+  await button(page, "Delete my account…").click();
+  await expect(word(page)).toHaveValue("");
+  expect(asked).toEqual([]);
+  expect(await account(page)).toBe(200);
+});
+
+test("deleting the account signs out, says so and leaves nothing", async ({ page, consoleErrors }) => {
+  let asked = 0;
+  page.on("request", (r) => void (r.method() === "DELETE" && asked++));
+  await page.goto("/account");
+  await ask(page);
+  await forGood(page).dblclick();
+  await expect(page.getByRole("heading", { level: 1, name: "Your account is deleted" })).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("link", { name: /^Sign in/ }).first()).toBeVisible();
+  expect(asked).toBe(1);
+  expect((await page.context().cookies()).filter((c) => c.name === "asigner_session")).toEqual([]);
+  expect(await account(page)).toBe(401);
+
+  // Signing in again starts afresh, and the address of the end state does not claim otherwise.
+  await signIn(page, "developer");
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Your account", exact: true })).toBeVisible();
+  await expect(page.locator("dl dd")).toHaveText(["0", "0", "0", "0"]);
+  expect(consoleErrors.filter((e) => !e.includes("401 (Unauthorized)"))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+test("a deletion that failed can be tried again, also when only its answer was lost", async ({ page, context, consoleErrors }) => {
+  await page.goto("/account");
+  await ask(page);
+  await page.route("**/api/me", (route) => route.fulfill({ status: 500, body: "Internal Server Error" }), { times: 1 });
+  await forGood(page).click();
+  await expect(alert(page)).toContainText("may or may not have been deleted. Trying again does no harm.");
+  await expect(forGood(page)).toBeFocused();
+  expect(await account(page)).toBe(200);
+
+  const cookies = await context.cookies();
+  await page.route("**/api/me", async (route) => {
+    await route.fetch(); // it is gone, but the answer is lost
+    await context.addCookies(cookies); // and with it the end of the cookie
+    await route.abort();
+  }, { times: 1 });
+  await page.keyboard.press("Enter");
+  await expect(alert(page)).toContainText("cannot be reached right now. Your account may or may not");
+  expect(await account(page)).toBe(401);
+  await expect(forGood(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Your account is deleted" })).toBeVisible();
+  expect(consoleErrors.filter((e) => !/401 \(Unauthorized\)|500 \(Internal|ERR_FAILED/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+test("a page left open deletes neither whoever signs in since nor claims to have done it", async ({ page, context, consoleErrors }) => {
+  await page.goto("/account");
+  await ask(page);
+  await signIn(page, "somebody else"); // in another tab
+  await forGood(page).click();
+  await expect(alert(page)).toContainText("Somebody else has signed in");
+  expect(await account(page)).toBe(200);
+  await context.clearCookies();
+  await forGood(page).click();
+  await expect(alert(page)).toContainText("You are signed out, so this did nothing.");
+  await signIn(page, "developer");
+  expect((await (await page.request.get("/api/me/stored")).json()).attempts).toBe(2);
+  expect(consoleErrors.filter((e) => !/401 \(Unauthorized\)|409 \(Conflict\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+test("a page left open gives nobody the data of whoever signs in since", async ({ page, context, consoleErrors }) => {
+  const files: string[] = [];
+  page.on("download", (d) => void files.push(d.suggestedFilename()));
+  await page.goto("/account");
+  const download = page.getByText("Download my data", { exact: true });
+  await expect(download).toBeVisible();
+  await signIn(page, "somebody else"); // in another tab
+  await download.click();
+  await expect(alert(page)).toContainText("Somebody else has signed in");
+  await context.clearCookies();
+  await download.click();
+  await expect(alert(page)).toContainText("You are signed out");
+
+  // Signed in as somebody else between the question and the download: the server refuses that as well.
+  await signIn(page, "developer");
+  await page.route("**/api/me", async (route) => {
+    const response = await route.fetch();
+    await signIn(page, "somebody else");
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await download.click();
+  // Read off the page: now and then Playwright misses the response of a form that leaves the page.
+  await expect(page).toHaveURL("/api/me/export");
+  await expect(page.getByText('{"detail":"Somebody else has signed in"}')).toBeVisible();
+  expect(files).toEqual([]);
+  expect(consoleErrors.filter((e) => !/401 \(Unauthorized\)|409 \(Conflict\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+test("another origin cannot delete the account, on this site or off it", async ({ page, consoleErrors }) => {
+  for (const [from, to] of [
+    ["http://127.0.0.1:3100/", `${WEB}/api/me`], // another site
+    [`${API}/api/health`, `${WEB}/api/me`], // the same site, so the cookie would go along
+    [`${WEB}/check`, `${API}/api/me`],
+  ]) {
+    await page.goto(from);
+    const outcome = await page.evaluate(
+      (url) => fetch(url, { method: "DELETE", credentials: "include" }).then((r) => r.status, (e) => String(e)),
+      to,
+    );
+    expect(outcome, `${from} to ${to}`).toBe("TypeError: Failed to fetch");
+    expect(await account(page)).toBe(200);
+  }
+  consoleErrors.length = 0; // the browser says why it refused, among other things
+});

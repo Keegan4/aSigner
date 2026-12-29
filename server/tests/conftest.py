@@ -5,17 +5,18 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from app.core.db import Base, get_db, make_engine
+from app.core.db import Base, get_session_factory, make_engine
 from app.main import app
 from app.models import User
 from app.seed import load_seed
 
 
 @pytest.fixture
-def db_factory():
-    """An empty database per test: in-memory SQLite, or TEST_DATABASE_URL if set.
+def db_factory(tmp_path_factory):
+    """An empty database per test: a SQLite file, or TEST_DATABASE_URL if set.
+
+    A file rather than in-memory, so that it has a real connection pool.
 
     Every table in TEST_DATABASE_URL is dropped, so never point it at real data.
     """
@@ -24,9 +25,8 @@ def db_factory():
         engine = make_engine(url)
         Base.metadata.drop_all(engine)
     else:
-        engine = make_engine("sqlite://", poolclass=StaticPool)
-        # SQLite ignores ON DELETE CASCADE unless foreign keys are switched on.
-        event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
+        engine = make_engine(f"sqlite:///{tmp_path_factory.mktemp('db') / 'test.db'}")
+        event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA synchronous=OFF"))
     Base.metadata.create_all(engine)
     yield sessionmaker(bind=engine, expire_on_commit=False)
     engine.dispose()
@@ -34,10 +34,6 @@ def db_factory():
 
 @pytest.fixture
 def client(db_factory):
-    def override_get_db():
-        with db_factory() as session:
-            yield session
-
     # Test-only route that plants a session, standing in for the Google round trip.
     if not any(getattr(r, "path", "") == "/test/login/{user_id}" for r in app.routes):
 
@@ -46,12 +42,28 @@ def client(db_factory):
             request.session["user_id"] = user_id
             return {"ok": True}
 
-    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_session_factory] = lambda: db_factory
     with db_factory() as session:
         load_seed(session)
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def connections_held(db_factory):
+    """Call it for the number of database connections checked out of the pool right now."""
+    return db_factory.kw["bind"].pool.checkedout
+
+
+@pytest.fixture
+def queries(db_factory):
+    """The SQL sent to the database so far. Clear it before the request being counted."""
+    sent = []
+    event.listen(
+        db_factory.kw["bind"], "before_cursor_execute", lambda *args: sent.append(args[2])
+    )
+    return sent
 
 
 @pytest.fixture

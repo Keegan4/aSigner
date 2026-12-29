@@ -1,10 +1,15 @@
 import json
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import onnx
 import pytest
 from onnx import TensorProto, helper
 
+from app.core.config import get_settings
+from app.recognition import onnx_recogniser
 from app.recognition.features import (
     CLIP_FRAMES,
     FRAME_SIZE,
@@ -13,13 +18,14 @@ from app.recognition.features import (
     resample,
 )
 from app.recognition.onnx_recogniser import INFO_KEY, LABELS_KEY, PASS_SCORE_KEY, OnnxRecogniser, load_recogniser
+from app.recognition.recogniser import UnusableModel, get_recogniser
 from app.services.practice import score_clip
 
 LABELS = ["A", "B", "C"]
 
 
 def write_model(folder, labels=LABELS, outputs=None, pass_score=None, input_size=NORMALISED_SIZE,
-                info=None):
+                info=None, frames=CLIP_FRAMES):
     """A tiny stand-in for the trained model: mean over time, then a fixed linear layer.
 
     Class k responds to feature k, so a clip whose feature 1 is large scores as "B".
@@ -34,7 +40,7 @@ def write_model(folder, labels=LABELS, outputs=None, pass_score=None, input_size
             helper.make_node("MatMul", ["mean", "weights"], ["logits"]),
         ],
         "stand_in",
-        [helper.make_tensor_value_info("clip", TensorProto.FLOAT, [1, CLIP_FRAMES, input_size])],
+        [helper.make_tensor_value_info("clip", TensorProto.FLOAT, [1, frames, input_size])],
         [helper.make_tensor_value_info("logits", TensorProto.FLOAT, [1, outputs])],
         [helper.make_tensor("weights", TensorProto.FLOAT, weights.shape, weights.ravel())],
     )
@@ -67,6 +73,12 @@ def test_legacy_model_is_rejected_at_load_with_reexport_guidance(tmp_path):
         OnnxRecogniser(path)
 
 
+def test_model_for_another_clip_length_is_rejected_at_load(tmp_path):
+    with pytest.raises(ValueError, match=f"clips of 16 frames, not {CLIP_FRAMES}"):
+        OnnxRecogniser(write_model(tmp_path, frames=16))
+    assert OnnxRecogniser(write_model(tmp_path, frames=None)).labels == LABELS  # any length will do
+
+
 def test_unusable_model_counts_as_no_model_and_is_logged(tmp_path, caplog):
     """A stale or corrupt file must not take the practice socket down with it."""
     stale = write_model(tmp_path, input_size=382)
@@ -78,6 +90,52 @@ def test_unusable_model_counts_as_no_model_and_is_logged(tmp_path, caplog):
     corrupt.mkdir()
     (corrupt / "signs.onnx").write_bytes(b"not a model")
     assert load_recogniser(str(corrupt / "signs.onnx")) is None
+
+
+def test_a_bad_file_is_tried_and_logged_once_until_it_is_replaced(tmp_path, caplog, monkeypatch):
+    path = tmp_path / "signs.onnx"
+    path.write_bytes(b"not a model")
+    tries = []
+
+    class Counted(OnnxRecogniser):
+        def __init__(self, model_path):
+            tries.append(model_path)
+            super().__init__(model_path)
+
+    monkeypatch.setattr(onnx_recogniser, "OnnxRecogniser", Counted)
+    monkeypatch.setattr(get_settings(), "model_path", str(path))
+    for _ in range(5):  # connections and health checks
+        assert isinstance(get_recogniser(), UnusableModel)
+    assert len(tries) == 1
+    assert len(caplog.records) == 1
+
+    path.write_bytes(b"still not a model")
+    assert isinstance(get_recogniser(), UnusableModel)
+    assert (len(tries), len(caplog.records)) == (2, 2)
+
+    old = path.stat().st_mtime_ns
+    write_model(tmp_path)
+    os.utime(path, ns=(old, old))  # as a copy that keeps times would leave it
+    assert get_recogniser().labels == LABELS
+    assert get_recogniser() is get_recogniser()
+    assert len(tries) == 3
+
+
+def test_many_who_ask_at_once_load_the_file_once(tmp_path, monkeypatch):
+    loads = []
+
+    class Slow(OnnxRecogniser):
+        def __init__(self, model_path):
+            loads.append(model_path)
+            time.sleep(0.05)
+            super().__init__(model_path)
+
+    monkeypatch.setattr(onnx_recogniser, "OnnxRecogniser", Slow)
+    path = str(write_model(tmp_path))
+    with ThreadPoolExecutor(8) as pool:
+        models = list(pool.map(load_recogniser, [path] * 8))
+    assert len(loads) == 1
+    assert all(model is models[0] for model in models)
 
 
 def test_predicts_probabilities_for_any_clip_length(tmp_path):
@@ -121,7 +179,7 @@ def test_works_with_practice_scoring(tmp_path):
     raw = [rng.uniform(0.2, 0.8, FRAME_SIZE).astype(np.float32) for _ in range(20)]
     result = score_clip(recogniser, raw, "A")
     assert 0.0 <= result.score <= 1.0
-    assert result.passed or result.closest in LABELS
+    assert result.passed or result.unsure or result.closest in LABELS
 
 
 def test_resample_keeps_order_and_endpoints():
@@ -142,3 +200,9 @@ def test_training_info_travels_with_the_model(tmp_path):
     info = {"clips": 240, "signers": 2, "top1": 0.91, "test_clips": 60, "trained_at": "2026-11-10T08:00:00+00:00"}
     assert load_recogniser(str(write_model(plain))).info is None
     assert load_recogniser(str(write_model(described, info=info))).info == info
+
+
+def test_each_prediction_stays_on_one_thread(tmp_path):
+    """The server runs one prediction per core, so none may spread over all of them."""
+    options = load_recogniser(str(write_model(tmp_path)))._session.get_session_options()
+    assert (options.intra_op_num_threads, options.inter_op_num_threads) == (1, 1)

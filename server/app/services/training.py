@@ -13,7 +13,8 @@ import re
 from dataclasses import dataclass
 
 import numpy as np
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -82,9 +83,12 @@ class SignCount:
     source: str  # "lesson", "custom" or "idle"
     total: int
     mine: int
+    can_score: bool | None  # whether the model has learnt it; None without a model
 
 
-def list_signs(db: Session, contributor: str | None) -> list[SignCount]:
+def list_signs(
+    db: Session, contributor: str | None, learnt: frozenset[str] | None = None
+) -> list[SignCount]:
     """Every collectable sign: lesson signs, then signs added here, then "No sign"."""
     totals = dict(
         db.execute(select(TrainingSample.label, func.count()).group_by(TrainingSample.label)).all()
@@ -100,7 +104,10 @@ def list_signs(db: Session, contributor: str | None) -> list[SignCount]:
         )
 
     def row(label: str, description: str, source: str) -> SignCount:
-        return SignCount(label, description, source, totals.get(label, 0), mine.get(label, 0))
+        can_score = None if learnt is None else label in learnt
+        return SignCount(
+            label, description, source, totals.get(label, 0), mine.get(label, 0), can_score
+        )
 
     lesson = db.scalars(select(Sign).order_by(Sign.id)).all()
     custom = db.scalars(select(TrainingSign).order_by(TrainingSign.label)).all()
@@ -158,8 +165,11 @@ def decode_frames(body: bytes) -> np.ndarray:
 
 
 def save_sample(
-    db: Session, label: str, fps: float, body: bytes, contributor: str
+    db: Session, label: str, fps: float, body: bytes, contributor: str, take: str | None = None
 ) -> TrainingSample:
+    """Store a take, or return the one this contributor has already sent with the same `take` id."""
+    if take and (sent := _find_take(db, contributor, take)):
+        return sent
     if not is_collectable(db, label):
         raise TrainingError(404, "Unknown sign. Add it to the list first.")
     frames = decode_frames(body)
@@ -169,10 +179,31 @@ def save_sample(
         frame_count=len(frames),
         fps=fps,
         contributor=contributor,
+        take=take,
     )
     db.add(sample)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        # The same take arrived twice at once, and the other one was first.
+        if take and (sent := _find_take(db, contributor, take)):
+            return sent
+        raise
     return sample
+
+
+def _find_take(db: Session, contributor: str, take: str) -> TrainingSample | None:
+    return db.scalar(
+        select(TrainingSample).where(TrainingSample.contributor == contributor, TrainingSample.take == take)
+    )
+
+
+def discard_take(db: Session, contributor: str, take: str) -> None:
+    db.execute(
+        delete(TrainingSample).where(TrainingSample.contributor == contributor, TrainingSample.take == take)
+    )
+    db.commit()
 
 
 def delete_sample(db: Session, sample_id: int, contributor: str) -> None:

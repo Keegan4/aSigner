@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CameraStage, StagePill } from "@/components/camera/CameraStage";
-import { CameraTracker } from "@/components/camera/CameraTracker";
+import { CameraTracker } from "@/components/camera/Camera";
 import {
   emptyFeed,
   type FrameFeed,
@@ -12,6 +12,7 @@ import {
   type Prediction,
   PredictionsPanel,
 } from "@/components/translate/DebugPanels";
+import { SentenceList } from "@/components/translate/SentenceList";
 import { type LiveSeen, TrainedSignsPanel } from "@/components/translate/TrainedSignsPanel";
 import { StatusDot } from "@/components/ui/Badge";
 import { Button, TextLink } from "@/components/ui/Button";
@@ -23,46 +24,62 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 import { Shell } from "@/components/ui/Shell";
 import { ServerUnreachable, SignInPrompt } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
+import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type ModelInfo, type Translation, WS_URL } from "@/lib/api";
+import { addPending, losePending, type PendingSentence, settlePending } from "@/lib/pendingSentences";
+import { hush, speak as say, unlockSpeech, unlockSpeechLater } from "@/lib/speech";
+import { openReconnecting, type ReconnectingSocket, TOO_MANY_TEXT } from "@/lib/reconnect";
 
-type Link_ = "connecting" | "open" | "signed-out" | "closed";
+type Link_ = "connecting" | "open" | "reconnecting" | "signed-out" | "too-many" | "closed";
 
 /** Messages of the server's /ws/translate endpoint (server/app/ws/translate.py). */
 type Message =
   | { type: "ready"; model: ModelInfo | null }
   | ({ type: "window" } & Prediction)
   | { type: "gloss"; gloss: string; glosses: string[] }
-  | ({ type: "sentence" } & Translation)
+  /** A sentence has ended; its text follows with the same number. Older servers do not send this. */
+  | { type: "writing"; number: number; glosses: string[] }
+  | ({ type: "sentence"; number?: number } & Translation)
   | { type: "cleared" }
   | { type: "error"; code: string; message: string };
 
+/**
+ * The server answers a frame that comes this long after its last answer: twice
+ * STRIDE_SECONDS (server/app/services/segmentation.py) and more. One that comes
+ * sooner may get none, and none may follow it, as from a tab that is not in front.
+ */
+const ANSWERED_AFTER_MS = 500;
+
 export function Translator() {
-  const socket = useRef<WebSocket | null>(null);
+  const socket = useRef<ReconnectingSocket | null>(null);
+  const heardAt = useRef(0);
   const speakRef = useRef(false);
   const [link, setLink] = useState<Link_>("connecting");
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [glosses, setGlosses] = useState<string[]>([]);
   const [sentences, setSentences] = useState<Translation[]>([]);
-  const [speak, setSpeak] = useState(false);
+  const [pending, setPending] = useState<PendingSentence[]>([]);
+  const [speak, setSpeak] = useStoredFlag("speak-sentences", false);
   const [model, setModel] = useState<ModelInfo | null>(null);
   const [prediction, setPrediction] = useState<Prediction | null>(null);
   const [live, setLive] = useState<LiveSeen>({});
-  const [debug, setDebug] = useState(true);
+  const [debug, setDebug] = useStoredFlag("debug-panels", true);
   const feed = useRef<FrameFeed>(emptyFeed());
 
   useEffect(() => {
     speakRef.current = speak;
-    if (!speak) window.speechSynthesis?.cancel();
+    if (speak) return unlockSpeechLater(); // it may have been turned on in an earlier visit
+    hush();
   }, [speak]);
 
   useEffect(() => {
-    const ws = new WebSocket(`${WS_URL}/ws/translate`);
-    ws.binaryType = "arraybuffer";
-    ws.onmessage = (e) => {
-      const message: Message = JSON.parse(e.data);
+    const onMessage = (data: string) => {
+      heardAt.current = performance.now();
+      const message: Message = JSON.parse(data);
       switch (message.type) {
         case "ready":
           setModel(message.model);
+          setUnavailable(null); // there may have been none on an earlier visit
           setLink("open");
           break;
         case "window":
@@ -75,12 +92,15 @@ export function Translator() {
         case "gloss":
           setGlosses(message.glosses);
           break;
-        case "sentence":
+        case "writing":
           setGlosses([]);
+          setPending((list) => addPending(list, message.number, message.glosses));
+          break;
+        case "sentence":
+          if (message.number === undefined) setGlosses([]);
+          else setPending((list) => settlePending(list, message.number!));
           setSentences((list) => [message, ...list]);
-          if (speakRef.current && "speechSynthesis" in window) {
-            window.speechSynthesis.speak(new SpeechSynthesisUtterance(message.sentence));
-          }
+          if (speakRef.current) say(message.sentence);
           break;
         case "cleared":
           setGlosses([]);
@@ -90,12 +110,21 @@ export function Translator() {
           break;
       }
     };
-    ws.onclose = (e) => setLink(e.code === 4401 ? "signed-out" : "closed");
+    const ws = openReconnecting(`${WS_URL}/ws/translate`, {
+      message: onMessage,
+      state: (state) => {
+        if (state === "open") return; // counted as connected at "ready"
+        setLink(state);
+        setGlosses([]); // the server forgets an unfinished sentence with the connection
+        setPending(losePending);
+      },
+    });
     socket.current = ws;
     return () => {
-      ws.onclose = null;
       ws.close();
-      window.speechSynthesis?.cancel();
+      setPending(losePending);
+      setLink("connecting"); // leaving the page only hides it; it may be shown again
+      hush();
     };
   }, []);
 
@@ -103,8 +132,8 @@ export function Translator() {
     feed.current.frame = frame;
     feed.current.sent++;
     feed.current.points += landmarkCount(frame);
-    const ws = socket.current;
-    if (ws?.readyState === WebSocket.OPEN) ws.send(frame);
+    socket.current?.send(frame);
+    if (performance.now() - heardAt.current > ANSWERED_AFTER_MS) socket.current?.expectAnswer();
   }, []);
 
   const onVideoFrame = useCallback((presentedFrames: number) => {
@@ -114,15 +143,14 @@ export function Translator() {
     feed.current.cameraFps = settings.frameRate;
   }, []);
 
-  const send = (type: "flush" | "clear") => {
-    const ws = socket.current;
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type }));
-  };
+  const send = (type: "flush" | "clear") => socket.current?.send(JSON.stringify({ type }));
 
   const connection = {
     connecting: { tone: "warning", text: "Connecting…" },
     open: { tone: "success", text: "Connected" },
+    reconnecting: { tone: "warning", text: "Reconnecting…" },
     "signed-out": { tone: "danger", text: "Signed out" },
+    "too-many": { tone: "danger", text: "Not connected" },
     closed: { tone: "danger", text: "Not connected" },
   } as const;
   const linkState = connection[link];
@@ -172,10 +200,14 @@ export function Translator() {
             </Callout>
           ) : link === "signed-out" ? (
             <SignInPrompt role="alert" to="translate" />
-          ) : link === "closed" ? (
-            <ServerUnreachable reason="lost" />
           ) : (
             <>
+              {(link === "closed" || link === "too-many") && (
+                <ServerUnreachable
+                  message={link === "too-many" ? TOO_MANY_TEXT : undefined}
+                  onRetry={() => socket.current?.retry()}
+                />
+              )}
               <Card as="section" aria-labelledby="signs-so-far" className="flex flex-col gap-4">
                 <SectionHeading id="signs-so-far" variant="eyebrow">
                   Signs so far
@@ -185,7 +217,11 @@ export function Translator() {
                     <GlossTokens glosses={glosses} size="lg" />
                   ) : (
                     <span className="text-sm text-muted">
-                      {link === "open" ? "Sign to the camera. Pause to end a sentence." : "Connecting…"}
+                      {link === "open"
+                        ? "Sign to the camera. Pause to end a sentence."
+                        : link === "reconnecting"
+                          ? "Connection lost. Reconnecting… Finished sentences are kept."
+                          : linkState.text}
                     </span>
                   )}
                 </p>
@@ -198,7 +234,10 @@ export function Translator() {
                   </Button>
                   <Switch
                     checked={speak}
-                    onChange={(e) => setSpeak(e.target.checked)}
+                    onChange={(e) => {
+                      if (e.target.checked) unlockSpeech();
+                      setSpeak(e.target.checked);
+                    }}
                     label="Speak sentences aloud"
                     className="sm:ml-auto"
                   />
@@ -211,18 +250,7 @@ export function Translator() {
                 <SectionHeading id="sentences" variant="eyebrow">
                   Sentences
                 </SectionHeading>
-                {sentences.length === 0 ? (
-                  <p className="text-sm text-muted">Finished sentences appear here and are saved.</p>
-                ) : (
-                  <ul aria-live="polite" className="flex flex-col gap-3">
-                    {sentences.map((s) => (
-                      <Card as="li" key={s.id} padding="sm" className="flex flex-col gap-2 sm:px-4">
-                        <p className="text-lg font-medium text-foreground">{s.sentence}</p>
-                        <GlossTokens glosses={s.glosses} size="sm" />
-                      </Card>
-                    ))}
-                  </ul>
-                )}
+                <SentenceList pending={pending} sentences={sentences} />
               </section>
             </>
           )}
@@ -235,7 +263,7 @@ export function Translator() {
           </p>
         </div>
         {debug && (
-          <aside aria-label="Landmark output" className="order-3 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
+          <aside aria-label="Landmark output" className="order-3 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
             <LandmarksPanel feed={feed} />
           </aside>
         )}

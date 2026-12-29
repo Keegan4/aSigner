@@ -1,6 +1,7 @@
 from functools import lru_cache
 from urllib.parse import urlparse
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LOCAL_HOSTS = ("localhost", "127.0.0.1")
@@ -14,6 +15,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=("../.env", ".env"), extra="ignore")
 
     database_url: str = "sqlite:///./asigner.db"
+    # Postgres connections kept open, how many more may open under load, and how long
+    # a request waits for one before it fails. SQLite ignores these.
+    db_pool_size: int = Field(default=5, ge=1)
+    db_max_overflow: int = Field(default=10, ge=0)
+    db_pool_timeout: float = Field(default=10, gt=0)
     session_secret: str = "dev-only-secret"
     google_client_id: str = ""
     google_client_secret: str = ""
@@ -23,6 +29,15 @@ class Settings(BaseSettings):
     clips_dir: str = "data/clips"
     # Written by ml/train.py; labels and pass score are inside the file.
     model_path: str = "models/signs.onnx"
+    # Model predictions each server process runs at once (app/services/inference.py); 0 means
+    # two, or one on a single core. More make everything else wait (docs/capacity.md).
+    inference_threads: int = Field(default=0, ge=0)
+    # Sockets one user may have open at once in this process (app/ws/session.py). Each open
+    # tab uses one, and a connection that broke can linger for 40 seconds beside its successor.
+    max_sockets_per_user: int = Field(default=10, ge=1)
+    # Clips one user may keep of one sign (app/routes/clips.py). The page asks for 25; this only
+    # stops a script from filling the disk.
+    max_clips_per_sign: int = Field(default=200, ge=1)
     # Local development only: enables /api/auth/dev-login. Refused unless FRONTEND_URL is localhost.
     dev_login: bool = False
     # The training page (/train) takes takes from anyone with this code. It may be

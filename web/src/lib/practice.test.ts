@@ -77,11 +77,35 @@ describe("practice socket", () => {
     const events: PracticeEvent[] = [];
     openPractice((e) => events.push(e));
     FakeSocket.last.onclose?.({ code: 4401 });
+    expect(events).toEqual([{ type: "closed", signedOut: true }]);
+
+    events.length = 0;
+    openPractice((e) => events.push(e));
+    FakeSocket.last.onclose?.({ code: 4429 });
+    expect(events).toEqual([{ type: "closed", signedOut: false, tooMany: true }]);
+  });
+
+  it("reconnects after a drop and reports when it has given up", async () => {
+    vi.useFakeTimers();
+    const { openPractice } = await load(false);
+    const events: PracticeEvent[] = [];
+    const link = openPractice((e) => events.push(e));
+    FakeSocket.last.serverOpens();
     FakeSocket.last.onclose?.({ code: 1006 });
+    vi.advanceTimersByTime(1000);
+    FakeSocket.last.serverOpens();
+    FakeSocket.last.onclose?.({ code: 1000 });
     expect(events).toEqual([
-      { type: "closed", signedOut: true },
+      { type: "open" },
+      { type: "reconnecting" },
+      { type: "open" },
       { type: "closed", signedOut: false },
     ]);
+    link.retry();
+    link.start(7);
+    FakeSocket.last.serverOpens();
+    link.start(8);
+    expect(FakeSocket.last.sent).toEqual([JSON.stringify({ type: "start", sign_id: 8 })]);
   });
 
   it("does not report its own close", async () => {
@@ -90,6 +114,7 @@ describe("practice socket", () => {
     const link = openPractice((e) => events.push(e));
     const ws = FakeSocket.last;
     link.close();
+    ws.onclose?.({ code: 1005 });
     expect(ws.closed).toBe(true);
     expect(ws.onclose).toBeNull();
     expect(events).toEqual([]);

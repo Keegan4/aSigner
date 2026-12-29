@@ -6,6 +6,9 @@
  * the token, so takes can be counted and undone per browser without an account.
  */
 
+import { request, RequestError, UPLOAD_TIMEOUT_MS } from "@/lib/request";
+import { type NewTake, randomId, type SavedTake } from "@/lib/takes";
+
 export type TrainingSign = {
   label: string;
   description: string;
@@ -14,19 +17,9 @@ export type TrainingSign = {
   total: number;
   /** Takes from this browser. */
   mine: number;
+  /** False when the server's sign model has not learnt it; null when there is no model to ask. */
+  can_score: boolean | null;
 };
-
-export type SavedTake = { id: number; label: string; frames: number };
-
-/** Thrown for a refused request; `status` 403 means the access code is wrong or missing. */
-export class TrainingApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 
 const CODE_KEY = "asigner.training.code";
 const TOKEN_KEY = "asigner.training.contributor";
@@ -48,19 +41,13 @@ function write(key: string, value: string | null) {
   }
 }
 
-function randomToken(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 let sessionToken: string | null = null;
 
 /** This browser's contributor token, made on first use. */
 export function contributorToken(): string {
   sessionToken ??= read(TOKEN_KEY);
   if (!sessionToken) {
-    sessionToken = randomToken();
+    sessionToken = randomId();
     write(TOKEN_KEY, sessionToken);
   }
   return sessionToken;
@@ -69,20 +56,21 @@ export function contributorToken(): string {
 export const savedAccessCode = () => read(CODE_KEY) ?? "";
 export const saveAccessCode = (code: string) => write(CODE_KEY, code || null);
 
-async function call<T>(code: string, path: string, init: RequestInit = {}): Promise<T> {
+/** A refusal is a RequestError with the server's own words; status 403 means the access code is wrong or missing. */
+async function call<T>(code: string, path: string, init: RequestInit = {}, timeoutMs?: number): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("X-Contributor", contributorToken());
   if (code) headers.set("X-Training-Code", code);
-  const res = await fetch(`/api/training${path}`, { ...init, headers });
+  const res = await request(`/api/training${path}`, { ...init, headers }, timeoutMs);
   if (!res.ok) {
     let detail = `The server answered ${res.status}.`;
     try {
-      const body = await res.json();
+      const body = res.json<{ detail?: unknown } | null>();
       if (typeof body?.detail === "string") detail = body.detail;
     } catch {
       // Not JSON: keep the status line.
     }
-    throw new TrainingApiError(res.status, detail);
+    throw new RequestError(detail, res.status);
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }
@@ -99,12 +87,16 @@ export const addSign = (code: string, label: string, description: string) =>
 export const removeSign = (code: string, label: string) =>
   call<void>(code, `/signs/${encodeURIComponent(label)}`, { method: "DELETE" });
 
-export const saveTake = (code: string, label: string, fps: number, frames: Float32Array) =>
-  call<SavedTake>(code, `/samples?${new URLSearchParams({ label, fps: fps.toFixed(2) })}`, {
+export const saveTake = (code: string, { take, label, fps, frames }: NewTake) =>
+  call<SavedTake>(code, `/samples?${new URLSearchParams({ label, fps: fps.toFixed(2), take })}`, {
     method: "POST",
     headers: { "Content-Type": "application/octet-stream" },
-    body: frames.buffer as ArrayBuffer,
-  });
+    body: frames,
+  }, UPLOAD_TIMEOUT_MS);
 
-export const deleteTake = (code: string, id: number) =>
+export const deleteTake = (code: string, id: SavedTake["id"]) =>
   call<void>(code, `/samples/${id}`, { method: "DELETE" });
+
+/** For a take of which nobody knows whether it was stored. */
+export const discardTake = (code: string, take: string) =>
+  call<void>(code, `/samples?${new URLSearchParams({ take })}`, { method: "DELETE" });

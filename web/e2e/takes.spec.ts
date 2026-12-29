@@ -1,0 +1,375 @@
+import type { Page } from "@playwright/test";
+
+import { expect, show, signIn, test } from "./test";
+
+const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
+const target = (page: Page) => page.getByRole("region", { name: "Sign to record" });
+const keepGoing = (page: Page) => page.getByRole("switch", { name: /^Keep going/ });
+const status = (page: Page, text: string | RegExp) => page.getByRole("status").filter({ hasText: text });
+
+// The stand-in model has not learnt D, and has learnt B.
+test("a hands-free run goes on to the next sign that needs takes, and its last take can be undone", async ({ page, api }) => {
+  await api.reset({ clips: { "*": 25, B: 24, D: 24 } });
+  await page.goto("/record");
+  await expect(target(page)).toContainText("D");
+  await expect(target(page)).toContainText("24 of 25 for this sign");
+  await expect(page.getByText("2 takes to go")).toBeVisible();
+  await keepGoing(page).press("Space");
+  await button(page, "Record").click();
+  await expect(button(page, "Stop")).toBeVisible();
+
+  await expect(status(page, "Next: B.")).toBeVisible({ timeout: 10_000 });
+  await expect(target(page)).toContainText("24 of 25 for this sign");
+  await expect(status(page, "Every sign has its 25 takes.")).toBeVisible({ timeout: 15_000 });
+  await expect(button(page, "Record")).toBeEnabled();
+  const counts = async () => (await page.request.get("/api/clips/counts")).json();
+  expect(await counts()).toMatchObject({ B: 25, D: 25 });
+
+  await page.keyboard.press("Backspace");
+  await expect(status(page, "Deleted the last take of B.")).toBeVisible();
+  await page.keyboard.press("Backspace");
+  await expect(status(page, "Deleted the last take of D.")).toBeVisible();
+  await expect(button(page, "Delete last take")).toBeDisabled();
+  expect(await counts()).toMatchObject({ B: 24, D: 24 });
+});
+
+test("a hands-free run records take after take until it is stopped", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/train");
+  await expect(target(page)).toContainText("0 of 25 from you");
+  await keepGoing(page).press("Space");
+  await button(page, "Record").click();
+  const taken = async (n: number) =>
+    expect(async () => {
+      await page.clock.runFor(200);
+      await expect(target(page)).toContainText(`${n} of 25 from you`, { timeout: 100 });
+    }).toPass({ intervals: [50] });
+  await taken(1);
+  await expect(status(page, /^Saved 1 of 25\. Move a little/)).toBeVisible();
+  await taken(2);
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Record")).toBeEnabled();
+  await page.clock.runFor(10_000);
+  await expect(target(page)).toContainText("2 of 25 from you");
+});
+
+test("a take without a hand is not saved, except of no sign", async ({ page }) => {
+  let sent = 0;
+  page.on("request", (r) => void (r.url().includes("/api/training/samples") && sent++));
+  await page.goto("/train");
+  await keepGoing(page).press("Space");
+  await show(page, null);
+  await button(page, "Record").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("No hand was in view, so that take was not saved.");
+  await expect(button(page, "Record")).toBeEnabled(); // and the run is over
+  expect(sent).toBe(0);
+  await expect(target(page)).toContainText("0 of 25 from you");
+
+  await button(page, /^No sign/).click();
+  await keepGoing(page).press("Space");
+  await button(page, "Record").click();
+  await expect(target(page)).toContainText("1 of 25 from you");
+  expect(sent).toBe(1);
+});
+
+
+test("counts that take longer to come than a take does are not asked for again after every take", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/record");
+  await expect(target(page)).toContainText("0 of 25 for this sign");
+  await page.getByRole("link", { name: "Camera check" }).first().click();
+  await expect(page).toHaveURL(/check/);
+
+  // From now on each question is answered only once another take is saved.
+  let asked = 0;
+  let answer = () => {};
+  await page.route("**/api/clips/counts", async (route) => {
+    asked++;
+    await new Promise<void>((resolve) => (answer = resolve));
+    await route.continue();
+  });
+  await page.goBack();
+  await expect.poll(() => asked).toBe(1);
+  await keepGoing(page).press("Space");
+  await button(page, "Record").click();
+  const passes = async (seconds: number) => {
+    for (let i = 0; i < seconds * 5; i++) await page.clock.runFor(200);
+  };
+  for (const n of [1, 2, 3, 4]) {
+    await expect(async () => {
+      await page.clock.runFor(200);
+      await expect(target(page)).toContainText(`${n} of 25 for this sign`, { timeout: 100 });
+    }).toPass({ intervals: [50] });
+    const known = page.waitForResponse("**/api/clips/counts", { timeout: 1000 }).catch(() => null);
+    answer();
+    await known;
+    await page.clock.runFor(200);
+  }
+  expect(asked).toBe(2); // the one that was out of date, and one more
+
+  // Once no more takes come, the page asks what there is now.
+  await page.keyboard.press("Escape");
+  await passes(15);
+  await expect.poll(() => asked).toBe(3);
+  answer();
+  await passes(15);
+  await expect(target(page)).toContainText("4 of 25 for this sign");
+  expect(asked).toBe(3);
+});
+test("a sign left during its countdown can be recorded on coming back", async ({ page }) => {
+  await page.goto("/record");
+  await button(page, "Record").click();
+  await expect(status(page, "Get the sign ready")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await expect(button(page, "Record")).toBeEnabled();
+});
+
+test("a slow save does not end a take of the same sign begun since", async ({ page }) => {
+  let save = () => {};
+  const slow = new Promise<void>((resolve) => (save = resolve));
+  await page.route("**/api/clips?*", async (route) => {
+    await slow;
+    await route.continue();
+  }, { times: 1 });
+  await page.goto("/record");
+  await button(page, "Record").click();
+  await expect(status(page, "Saving…").first()).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await button(page, "Record").click();
+  await expect(status(page, "Get the sign ready")).toBeVisible();
+  save();
+  await expect(target(page)).toContainText("1 of 25 for this sign");
+  await expect(target(page)).toContainText("2 of 25 for this sign");
+});
+
+test("a take of a sign that has as many as can be kept is refused, and does not wait to be saved again", async ({ page, api, consoleErrors }) => {
+  await api.reset({ clips: { D: 200 } });
+  await page.goto("/record");
+  await button(page, /^D 200/).click();
+  await button(page, "Record").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "The take was not saved. You have as many takes of this sign as can be kept.",
+  );
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(target(page)).toContainText("200 of 25 for this sign");
+  expect(consoleErrors.filter((e) => !/429 \(Too Many Requests\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+test("a take whose deletion was not confirmed can be deleted again, and those before it too", async ({ page, consoleErrors }) => {
+  await page.goto("/record");
+  for (const n of [1, 2]) {
+    await button(page, "Record").click();
+    await expect(target(page)).toContainText(`${n} of 25 for this sign`);
+  }
+  await page.route("**/api/clips/*/*", async (route) => {
+    await route.fetch(); // it is deleted, but the answer is lost
+    await route.abort();
+  }, { times: 1 });
+  await button(page, "Delete last take").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("The last take could not be deleted.");
+  await button(page, "Delete last take").click();
+  await expect(target(page)).toContainText("1 of 25 for this sign");
+  await button(page, "Delete last take").click();
+  await expect(target(page)).toContainText("0 of 25 for this sign");
+  expect(consoleErrors.filter((e) => !/ERR_FAILED|404 \(Not Found\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+test("a take that was deleted or stored although nobody heard of it is counted once, also after leaving the page", async ({ page, consoleErrors }) => {
+  const comeBack = async () => {
+    await page.getByRole("link", { name: "Camera check" }).first().click();
+    await expect(page).toHaveURL(/check/);
+    const counted = page.waitForResponse("**/api/clips/counts");
+    await page.goBack();
+    await counted;
+  };
+  await page.goto("/record");
+  await button(page, "Record").click();
+  await expect(target(page)).toContainText("1 of 25 for this sign");
+  const lose = (url: string) =>
+    page.route(url, async (route) => {
+      await route.fetch(); // it is done, but the answer is lost
+      await route.abort();
+    }, { times: 1 });
+  await lose("**/api/clips/*/*");
+  await button(page, "Delete last take").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("The last take could not be deleted.");
+  await comeBack();
+  await expect(target(page)).toContainText("0 of 25 for this sign");
+  await button(page, "Delete last take").click();
+  await expect(status(page, "Deleted the last take")).toBeVisible();
+  await expect(target(page)).toContainText(/(^|\D)0 of 25 for this sign/);
+
+  await lose("**/api/clips?*");
+  await button(page, "Record").click();
+  await expect(button(page, "Save again")).toBeVisible();
+  await comeBack();
+  await expect(target(page)).toContainText("1 of 25 for this sign");
+  await button(page, "Save again").click();
+  await expect(button(page, "Save again")).toHaveCount(0);
+  await expect(target(page)).toContainText("1 of 25 for this sign");
+  expect(consoleErrors.filter((e) => !/ERR_FAILED|404 \(Not Found\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+const waiting = (page: Page) => page.getByRole("status").filter({ hasText: "The server did not confirm" });
+
+for (const { path, url, ofYours, stored } of [
+  {
+    path: "/record",
+    url: "**/api/clips?*",
+    ofYours: "for this sign",
+    stored: async (page: Page) => (await (await page.request.get("/api/clips/counts")).json()).D ?? 0,
+  },
+  {
+    path: "/train",
+    url: "**/api/training/samples?*",
+    ofYours: "from you",
+    stored: async (page: Page) => {
+      const signs = await page.request.get("/api/training/signs", { headers: { "X-Training-Code": "e2e" } });
+      return (await signs.json()).find((s: { label: string }) => s.label === "D").total;
+    },
+  },
+])
+  test(`${path}: a take whose answer was lost can be saved again without being kept twice, or discarded`, async ({ page, consoleErrors }) => {
+    const answers = { lost: true, arrives: true };
+    await page.route(url, async (route) => {
+      if (!answers.lost) return route.continue();
+      if (answers.arrives) await route.fetch();
+      await route.abort();
+    });
+    await page.goto(path);
+    await expect(target(page)).toContainText("D");
+    await button(page, "Record").click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("The take was not saved.");
+    expect(await stored(page)).toBe(1);
+    await button(page, "Save again").click(); // and the answer is lost again
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("The take was not saved.");
+    answers.lost = false;
+    await button(page, "Save again").click();
+    await expect(target(page)).toContainText(`1 of 25 ${ofYours}`);
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+    expect(await stored(page)).toBe(1);
+    await button(page, "Delete last take").click();
+    await expect(target(page)).toContainText(`0 of 25 ${ofYours}`);
+    expect(await stored(page)).toBe(0);
+
+    // Two wait: one that arrived and one that did not. Neither is there afterwards.
+    answers.lost = true;
+    for (const n of [1, 2]) {
+      answers.arrives = n === 1;
+      await button(page, "Record").click();
+      await expect(status(page, "Get the sign ready")).toBeVisible();
+      await expect(page.getByRole("main").getByRole("alert")).toContainText("The take was not saved.");
+    }
+    expect(await stored(page)).toBe(1);
+    await expect(waiting(page)).toContainText("2 takes are waiting");
+    await button(page, "Discard").click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("could not be discarded");
+    answers.lost = false;
+    await button(page, "Discard").click();
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(target(page)).toContainText(`0 of 25 ${ofYours}`);
+    expect(await stored(page)).toBe(0);
+    expect(consoleErrors.filter((e) => !/ERR_FAILED/.test(e))).toEqual([]);
+    consoleErrors.length = 0;
+  });
+
+for (const [path, list] of [["/record", "**/api/lessons"], ["/train", "**/api/training/signs"]] as const)
+  test(`${path}: a take that waits is still there when the page could not be loaded again on coming back`, async ({ page, consoleErrors }) => {
+    await page.goto(path);
+    await page.route(/\/api\/(clips|training\/samples)\?/, (route) => route.abort(), { times: 1 });
+    await button(page, "Record").click();
+    await expect(waiting(page)).toBeVisible();
+    await page.getByRole("link", { name: "Camera check" }).first().click();
+    await expect(page).toHaveURL(/check/);
+    await page.route(list, (route) => route.abort());
+    const failed = page.waitForEvent("requestfailed", (r) => /api\/(lessons|training\/signs)$/.test(r.url()));
+    await page.goBack();
+    await failed;
+    await page.waitForTimeout(500);
+    await expect(waiting(page)).toBeVisible();
+    await page.unroute(list);
+    await page.evaluate(() => window.dispatchEvent(new Event("online"))); // which asks again for what failed
+    await page.waitForTimeout(500);
+    await button(page, "Save again").click();
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(target(page)).toContainText("1 of 25");
+    expect(consoleErrors.filter((e) => !/ERR_FAILED/.test(e))).toEqual([]);
+    consoleErrors.length = 0;
+  });
+
+test("takes on a page left open are never stored under whoever signs in since", async ({ page, consoleErrors }) => {
+  const stored = async () => (await page.request.get("/api/clips/counts")).json();
+  await page.route("**/api/clips?*", async (route) => {
+    await route.fetch(); // it is stored, but the answer is lost
+    await route.abort();
+  }, { times: 1 });
+  await page.goto("/record");
+  await expect(target(page)).toContainText("D");
+  await button(page, "Record").click();
+  await expect(waiting(page)).toBeVisible();
+
+  await signIn(page, "somebody else"); // in another tab
+  await button(page, "Save again").click();
+  const alert = page.getByRole("main").getByRole("alert");
+  await expect(alert).toContainText("Somebody else has signed in");
+  expect(await stored()).toEqual({});
+  // Told that it is gone, the first person would think so, and it is not.
+  await button(page, "Discard").click();
+  await expect(alert).toContainText("could not be discarded");
+  await button(page, "Record").click();
+  await expect(waiting(page)).toContainText("2 takes are waiting");
+  expect(await stored()).toEqual({});
+
+  await signIn(page, "developer");
+  await button(page, "Save again").click();
+  await expect(target(page)).toContainText("2 of 25 for this sign");
+  expect(await stored()).toEqual({ D: 2 });
+
+  // Coming back to the page as somebody else starts it afresh.
+  await signIn(page, "somebody else");
+  await page.getByRole("link", { name: "Camera check" }).first().click();
+  await expect(page).toHaveURL(/check/);
+  await page.goBack();
+  await expect(target(page)).toContainText("0 of 25 for this sign");
+  await expect(button(page, "Delete last take")).toBeDisabled();
+  expect(consoleErrors.filter((e) => !/ERR_FAILED|409 \(Conflict\)/.test(e))).toEqual([]);
+  consoleErrors.length = 0;
+});
+
+for (const path of ["/record", "/train"])
+  for (const [when, words] of [["while it is recorded", "Recording: keep signing."], ["in its countdown", "Get the sign ready"]])
+    test(`${path}: a take cut short by leaving the page ${when} is not kept`, async ({ page }) => {
+      let sent = 0;
+      page.on("request", (r) => void (/\/api\/(clips|training\/samples)\?/.test(r.url()) && r.method() === "POST" && sent++));
+      await page.goto(path);
+      await page.evaluate((words) => {
+        // Timed in the page: its second of recording does not wait for the test.
+        new MutationObserver((_, watching) => {
+          if (!document.body.innerText.includes(words)) return;
+          watching.disconnect();
+          setTimeout(() => {
+            window.e2ePaused = true;
+            Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+            document.dispatchEvent(new Event("visibilitychange"));
+          }, 400);
+        }).observe(document.body, { subtree: true, childList: true, characterData: true });
+      }, words);
+      await button(page, "Record").click();
+      const cut = page.getByRole("main").getByRole("alert");
+      await expect(cut).toContainText("That take was cut short when you left the page.");
+      expect(sent).toBe(0);
+
+      await page.evaluate(() => {
+        window.e2ePaused = false;
+        Reflect.deleteProperty(document, "visibilityState");
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await button(page, "Record").click();
+      await expect(target(page)).toContainText("1 of 25");
+    });

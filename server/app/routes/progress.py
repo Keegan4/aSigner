@@ -1,12 +1,13 @@
-from datetime import timezone
+from datetime import timezone as tz
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.models import Progress, Sign, User, now
 from app.routes.deps import current_user
+from app.services.insights import recent_practice, zone_for
 from app.services.practice import MAX_MASTERY
 
 router = APIRouter(prefix="/api/progress", tags=["progress"])
@@ -28,7 +29,7 @@ def list_progress(user: User = Depends(current_user), db: Session = Depends(get_
         if review is None:
             return True
         if review.tzinfo is None:  # SQLite drops the timezone
-            review = review.replace(tzinfo=timezone.utc)
+            review = review.replace(tzinfo=tz.utc)
         return review <= at
 
     return {
@@ -46,3 +47,13 @@ def list_progress(user: User = Depends(current_user), db: Session = Depends(get_
             for progress, sign in rows
         ],
     }
+
+
+@router.get("/recent")
+def list_recent(
+    timezone: str = Query("UTC", max_length=64),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """The user's practice of the last two weeks, in days of the given IANA time zone."""
+    return recent_practice(db, user.id, zone_for(timezone), now())

@@ -1,32 +1,40 @@
+import asyncio
 import json
 import time
 
 import numpy as np
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.db import get_db
+from app.core.db import get_session_factory
 from app.models import Sign
 from app.recognition.features import decode
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
+from app.services.inference import run_inference
 from app.services.model_info import describe
-from app.services.practice import MAX_FRAMES, MIN_FRAMES, last_window, record_attempt, score_clip
-from app.ws.session import authorise
+from app.services.practice import MAX_FRAMES, MIN_FRAMES, last_window, score_clip, store_attempt
+from app.ws.session import socket_user
 
 router = APIRouter()
 
-BAD_MODEL = "The installed sign model cannot be used. It needs retraining with ml/train.py."
+BAD_MODEL = "The installed sign model cannot be used. The server's log says why."
 
 # When a frame arrived. A name of its own so tests can replace it.
 clock = time.monotonic
 
 
+def find_sign(sessions: sessionmaker[Session], sign_id: int) -> Sign | None:
+    with sessions() as db:
+        return db.get(Sign, sign_id)
+
+
 @router.websocket("/ws/practice")
 async def practice(
     ws: WebSocket,
-    db: Session = Depends(get_db),
+    sessions: sessionmaker[Session] = Depends(get_session_factory),
     recogniser: Recogniser | None = Depends(get_recogniser),
+    user_id: int | None = Depends(socket_user),
 ):
     """Score attempts at a named sign.
 
@@ -39,7 +47,6 @@ async def practice(
     An attempt is the last WINDOW_SECONDS of frames before "score": the length
     the model is trained on. The practice screen sends exactly that much.
     """
-    user_id = await authorise(ws)
     if user_id is None:
         return
 
@@ -50,6 +57,7 @@ async def practice(
     frames: list[tuple[float, np.ndarray]] = []  # (arrival time, raw frame)
     try:
         while True:
+            await asyncio.sleep(0)  # receiving a queued message does not yield, so a flood would starve others
             message = await ws.receive()
             if message["type"] == "websocket.disconnect":
                 return
@@ -74,7 +82,9 @@ async def practice(
 
             if kind == "start":
                 sign_id = command.get("sign_id")
-                target = db.get(Sign, sign_id) if isinstance(sign_id, int) else None
+                target = None
+                if isinstance(sign_id, int):
+                    target = await run_in_threadpool(find_sign, sessions, sign_id)
                 if target is None:
                     await error("unknown_sign", "That sign does not exist.")
                 elif isinstance(recogniser, UnusableModel):
@@ -99,8 +109,10 @@ async def practice(
                 elif len(attempt := last_window(frames)) < MIN_FRAMES:
                     await error("too_short", "Not enough frames were received to score.")
                 else:
-                    result = await run_in_threadpool(score_clip, recogniser, attempt, sign.gloss)
-                    progress = record_attempt(db, user_id, sign.id, result.score, result.passed)
+                    result = await run_inference(score_clip, recogniser, attempt, sign.gloss)
+                    progress = await run_in_threadpool(
+                        store_attempt, sessions, user_id, sign.id, result.score, result.passed
+                    )
                     await ws.send_json(
                         {
                             "type": "result",
@@ -109,6 +121,7 @@ async def practice(
                             "passed": result.passed,
                             "closest": result.closest,
                             "no_sign": result.no_sign,
+                            "unsure": result.unsure,
                             "mastery": progress.mastery,
                             "streak": progress.streak,
                             "next_review_at": progress.next_review_at.isoformat(),

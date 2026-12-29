@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { IconAlert, IconCircleCheck } from "@/components/ui/Icons";
 import { cn } from "@/lib/cn";
 
 /** What the camera view shows on top of the video. */
@@ -9,7 +10,11 @@ export type StageOverlay =
   /** A take in progress; the bar fills over `seconds`. */
   | { kind: "recording"; seconds: number }
   /** Waiting on something, for example "Checking…" or "Saving…". */
-  | { kind: "busy"; label: string };
+  | { kind: "busy"; label: string }
+  /** How the last attempt went, readable from a distance. */
+  | { kind: "result"; passed: boolean; label: string; detail?: string }
+  /** What comes next, readable from a distance. */
+  | { kind: "message"; label: string; detail?: string };
 
 /**
  * The frame around a camera view (wrap CameraTracker in it), with the
@@ -70,6 +75,23 @@ export function CameraStage({
             <span className="inline-flex items-center gap-2.5 rounded-full bg-stage/80 px-4 py-2 text-sm font-medium text-on-stage shadow-card">
               <span className="spinner size-4" />
               {overlay.label}
+            </span>
+          </div>
+        )}
+        {(overlay.kind === "result" || overlay.kind === "message") && (
+          <div className="absolute inset-0 flex items-center justify-center bg-stage/25 p-4">
+            <span
+              className={cn(
+                "flex animate-pop flex-col items-center gap-1 bg-stage/80 px-6 py-3 text-center text-on-stage shadow-card",
+                overlay.detail ? "rounded-card" : "rounded-full",
+              )}
+            >
+              <span className="inline-flex items-center gap-3 text-xl font-semibold sm:text-2xl">
+                {overlay.kind === "result" &&
+                  (overlay.passed ? <IconCircleCheck size={32} /> : <IconAlert size={32} />)}
+                {overlay.label}
+              </span>
+              {overlay.detail && <span className="text-base sm:text-lg">{overlay.detail}</span>}
             </span>
           </div>
         )}

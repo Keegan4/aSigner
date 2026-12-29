@@ -3,34 +3,33 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CameraStage, StagePill } from "@/components/camera/CameraStage";
-import { CameraTracker } from "@/components/camera/CameraTracker";
+import { CameraTracker } from "@/components/camera/Camera";
 import { StatusDot } from "@/components/ui/Badge";
 import { IconEye, IconEyeOff, IconShield } from "@/components/ui/Icons";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { Shell } from "@/components/ui/Shell";
 import { Stat, StatGrid } from "@/components/ui/Stat";
+import { ServerUnreachable } from "@/components/ui/States";
 import { WS_URL } from "@/lib/api";
+import { type ConnectionState, openReconnecting, type ReconnectingSocket, TOO_MANY_TEXT } from "@/lib/reconnect";
 import { FACE, FRAME_SIZE, LEFT_HAND, POSE, RIGHT_HAND } from "@/lib/tracking/features";
-
-type Link_ = "connecting" | "open" | "signed-out" | "closed";
 
 const present = (frame: Float32Array, start: number, length: number) =>
   frame.subarray(start, start + length).some((v) => v !== 0);
 
 export function TrackingCheck() {
-  const socket = useRef<WebSocket | null>(null);
+  const socket = useRef<ReconnectingSocket | null>(null);
   const sent = useRef(0);
-  const [link, setLink] = useState<Link_>("connecting");
+  const [link, setLink] = useState<ConnectionState | "connecting">("connecting");
   const [acked, setAcked] = useState(0);
   const [fps, setFps] = useState(0);
   const [seen, setSeen] = useState({ left: false, right: false, body: false, face: false });
 
   useEffect(() => {
-    const ws = new WebSocket(`${WS_URL}/ws/echo`);
-    ws.binaryType = "arraybuffer";
-    ws.onopen = () => setLink("open");
-    ws.onmessage = (e) => setAcked(JSON.parse(e.data).frames);
-    ws.onclose = (e) => setLink(e.code === 4401 ? "signed-out" : "closed");
+    const ws = openReconnecting(`${WS_URL}/ws/echo`, {
+      state: setLink,
+      message: (data) => setAcked(JSON.parse(data).frames),
+    });
     socket.current = ws;
     return () => ws.close();
   }, []);
@@ -53,17 +52,25 @@ export function TrackingCheck() {
         face: present(frame, FACE, 52),
       });
     }
-    const ws = socket.current;
-    if (ws?.readyState === WebSocket.OPEN) ws.send(frame);
+    socket.current?.send(frame);
+    socket.current?.expectAnswer(); // now and then
   }, []);
 
   const linkText = {
     connecting: "Connecting…",
+    reconnecting: "Reconnecting…",
     open: `Connected, ${acked} frames received`,
     "signed-out": "Sign in to send frames to the server",
+    "too-many": "Not connected: aSigner is open in too many tabs",
     closed: "Not connected",
   }[link];
-  const linkTone = { connecting: "warning", open: "success", "signed-out": "danger", closed: "danger" } as const;
+  const linkTone = {
+    connecting: "warning",
+    reconnecting: "warning",
+    open: "success", "signed-out": "danger",
+    "too-many": "danger",
+    closed: "danger",
+  } as const;
 
   return (
     <Shell
@@ -108,10 +115,16 @@ export function TrackingCheck() {
                 label="Server"
                 size="sm"
                 icon={<StatusDot tone={linkTone[link]} />}
-                tone={link === "open" ? "success" : link === "connecting" ? "neutral" : "danger"}
+                tone={link === "open" ? "success" : link.endsWith("connecting") ? "neutral" : "danger"}
                 value={linkText}
               />
             </StatGrid>
+            {(link === "closed" || link === "too-many") && (
+              <ServerUnreachable
+                message={link === "too-many" ? TOO_MANY_TEXT : undefined}
+                onRetry={() => socket.current?.retry()}
+              />
+            )}
           </section>
           <p className="flex gap-2 text-sm text-muted">
             <IconShield size={18} className="mt-0.5" />

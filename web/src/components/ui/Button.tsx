@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
 
 import { IconCircleCheck, IconCircleX, IconExternal } from "@/components/ui/Icons";
+import { Kbd } from "@/components/ui/Kbd";
 import { cn } from "@/lib/cn";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "danger-ghost";
@@ -12,11 +13,11 @@ const VARIANT: Record<ButtonVariant, string> = {
   primary:
     "bg-accent text-on-accent shadow-card hover:bg-accent-hover aria-disabled:hover:bg-accent disabled:hover:bg-accent",
   secondary:
-    "border border-line-strong/60 bg-surface text-foreground shadow-card hover:bg-sunken hover:border-line-strong disabled:hover:bg-surface",
-  ghost: "text-foreground hover:bg-sunken disabled:hover:bg-transparent",
-  danger: "bg-danger text-on-danger shadow-card hover:bg-danger-hover disabled:hover:bg-danger",
+    "border border-line-strong/60 bg-surface text-foreground shadow-card hover:bg-sunken hover:border-line-strong aria-disabled:hover:bg-surface disabled:hover:bg-surface",
+  ghost: "text-foreground hover:bg-sunken aria-disabled:hover:bg-transparent disabled:hover:bg-transparent",
+  danger: "bg-danger text-on-danger shadow-card hover:bg-danger-hover aria-disabled:hover:bg-danger disabled:hover:bg-danger",
   /** A quiet destructive action that asks for confirmation before it does anything. */
-  "danger-ghost": "text-danger-fg hover:bg-danger-soft disabled:hover:bg-transparent",
+  "danger-ghost": "text-danger-fg hover:bg-danger-soft aria-disabled:hover:bg-transparent disabled:hover:bg-transparent",
 };
 
 // sm stays at 36 px (32 px on fine pointers); md and lg are 44 px or more for touch.
@@ -58,20 +59,24 @@ export function Button({
   block,
   loading = false,
   type = "button",
-  disabled,
   className,
   children,
+  onClick,
   ...rest
 }: Common &
   ComponentProps<"button"> & {
-    /** Shows a spinner and disables the button while work is in progress. */
+    /**
+     * Shows a spinner while work is in progress, and nothing comes of pressing the button.
+     * It is not `disabled` then, because that would take the focus from whoever pressed it.
+     */
     loading?: boolean;
   }) {
   return (
     <button
       type={type}
-      disabled={disabled || loading}
+      aria-disabled={loading || undefined}
       aria-busy={loading || undefined}
+      onClick={loading ? (e) => e.preventDefault() : onClick}
       className={buttonClasses({ variant, size, block, className })}
       {...rest}
     >
@@ -200,10 +205,15 @@ const OPTION: Record<OptionState, string> = {
  */
 export function OptionButton({
   state = "idle",
+  shortcut,
   className,
   children,
   ...rest
-}: { state?: OptionState } & ButtonHTMLAttributes<HTMLButtonElement>) {
+}: {
+  state?: OptionState;
+  /** The key that picks it, shown where there is a keyboard. */
+  shortcut?: string;
+} & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"
@@ -214,7 +224,14 @@ export function OptionButton({
       )}
       {...rest}
     >
-      <span className="min-w-0 break-all">{children}</span>
+      <span className="flex min-w-0 items-center gap-3">
+        {shortcut && (
+          <Kbd className="shrink-0 font-sans pointer-coarse:hidden">
+            <span aria-hidden>{shortcut}</span>
+          </Kbd>
+        )}
+        <span className="min-w-0 break-all">{children}</span>
+      </span>
       {state === "correct" && (
         <span className="flex shrink-0 items-center gap-1 font-sans text-sm">
           <IconCircleCheck size={22} />

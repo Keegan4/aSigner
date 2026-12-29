@@ -2,7 +2,7 @@
 
 Runs the training page (`/train`) on a separate machine so other people can record signs, and add signs of their own, into a Postgres database. You pull the labelled takes from that database to train on.
 
-What is stored, in the `training_samples` table: the landmark frames, the label, the frame count and rate, the time of the take, and an anonymous contributor id (a hash of a random token the browser makes up). There is no account, name, email or video. The contributor id lets `train.py` hold out a whole person when it measures accuracy, and lets people undo their own last take.
+What is stored, in the `training_samples` table: the landmark frames, the label, the frame count and rate, the time of the take, a random id for the take (so that sending it again does not store it twice), and an anonymous contributor id (a hash of a random token the browser makes up). There is no account, name, email or video. The contributor id lets `train.py` hold out a whole person when it measures accuracy, and lets people undo their own last take.
 
 Signs people add go in `training_signs` (name and an optional "how it is made" note). Lesson signs and "No sign" are always on the list.
 
@@ -150,8 +150,9 @@ SELECT id, label, frame_count, fps, contributor, frames FROM training_samples;
 
 ## Looking after it
 
-- Update after new code is merged: `git pull && docker compose up -d --build` (add `--profile tunnel` if you use it).
-- Back up: `docker compose exec postgres pg_dump -U asigner asigner > backup.sql`
+- Update after new code is merged: back up, then `git pull && docker compose up -d --build` (add `--profile tunnel` if you use it).
+- Back up: `docker compose exec postgres pg_dump -U asigner asigner > backup.sql`, and keep a copy of `.env`.
+- Restore, or go back to an older version: as in the [main README](../../README.md#go-back-to-an-older-version), with the commands run in this folder. An older version does not start before the newer migrations are undone.
 - Delete a bad take: `docker compose exec postgres psql -U asigner -c "DELETE FROM training_samples WHERE id = 123"`
 - Remove a sign someone added by mistake: on the page, while it has no takes, or with `DELETE FROM training_signs WHERE label = 'TYPO'` (and its takes, if any, from `training_samples`).
 - Change the access code: edit `.env`, then `docker compose up -d`.

@@ -12,6 +12,8 @@
 
 # testing
 /coverage
+/test-results/
+/.next-e2e/
 
 # next.js
 /.next/

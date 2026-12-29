@@ -1,0 +1,287 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { handsFreeStep, MAX_MISSES } from "@/lib/handsFree";
+import { problem, RequestError } from "@/lib/request";
+import {
+  changeAfter,
+  COUNTDOWN_SECONDS,
+  flaw,
+  neediest,
+  type NewTake,
+  pack,
+  randomId,
+  type SavedTake,
+  SIGN_PAUSE_MS,
+  signName,
+  someoneThere,
+  TAKE_PAUSE_MS,
+  type TakeSign,
+  TARGET_PER_SIGN,
+  TOO_MANY_TAKES,
+} from "@/lib/takes";
+import { CLIP_SECONDS } from "@/lib/tracking/features";
+
+export type TakePhase =
+  | { name: "idle" }
+  | { name: "countdown"; left: number }
+  | { name: "recording" }
+  | { name: "saving" }
+  /** Between two takes of a hands-free run. */
+  | { name: "pause"; saved: boolean; label: string; detail: string };
+
+/** How a page keeps takes. */
+export type TakeStore = {
+  /** May be called again with the same take: it is kept once. */
+  save: (take: NewTake) => Promise<SavedTake>;
+  /** Makes sure that a take is not kept, whether or not it was ever stored. */
+  discard: (take: NewTake) => Promise<void>;
+  remove: (take: SavedTake) => Promise<void>;
+  /** Told once a take was saved or removed, to change the counts in `signs`. */
+  count: (label: string, by: 1 | -1) => void;
+  /** Asks for the counts again, when they may already have what `count` would tell. Never fails. */
+  recount: () => Promise<void>;
+};
+
+const IDLE: TakePhase = { name: "idle" };
+
+const LEFT = "That take was cut short when you left the page. Record it again.";
+const CAMERA_ENDED = "The camera stopped during that take. Record it again.";
+
+/**
+ * Records takes of `sign`: one for each `record()`, or with `handsFree` one after
+ * another, going on to the sign that needs takes most once this one has enough.
+ */
+export function useTakes({
+  sign,
+  signs,
+  handsFree,
+  onSelect,
+  store,
+}: {
+  sign: TakeSign;
+  signs: TakeSign[];
+  handsFree: boolean;
+  onSelect: (label: string) => void;
+  store: TakeStore;
+}) {
+  const label = sign.label;
+  // Tagged with the sign, so a new one starts idle without an effect.
+  const [tagged, setTagged] = useState<{ label: string; phase: TakePhase }>({ label, phase: IDLE });
+  const phase = tagged.label === label ? tagged.phase : IDLE;
+  const [running, setRunning] = useState(false);
+  const [message, setMessage] = useState<{ tone: "danger" | "success"; text: string } | null>(null);
+  // All of them, since several may have gone wrong before anyone gets back to the keyboard.
+  const [saved, setSaved] = useState<SavedTake[]>([]);
+  const [removing, setRemoving] = useState(false);
+  /** Good takes that could not be saved, or whose answer was lost. They wait here for a decision. */
+  const [unsaved, setUnsaved] = useState<NewTake[]>([]);
+  const [settling, setSettling] = useState(false);
+
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const runningRef = useRef(false);
+  const buffer = useRef<Float32Array[] | null>(null);
+  const misses = useRef(0);
+  /** Counts what was begun or left, so that a take saved slowly can tell whether its turn is over. */
+  const turn = useRef(0);
+  const latest = useRef({ label, signs, onSelect, store });
+  useEffect(() => {
+    latest.current = { label, signs, onSelect, store };
+  });
+
+  const setPhase = useCallback((phase: TakePhase) => setTagged({ label, phase }), [label]);
+  const setRun = useCallback((on: boolean) => {
+    runningRef.current = on;
+    setRunning(on);
+  }, []);
+
+  const keep = useCallback(async (take: NewTake) => {
+    const { store } = latest.current;
+    const kept = await store.save(take);
+    setSaved((all) => [...all, kept]);
+    store.count(kept.label, 1);
+  }, []);
+
+  const begin = useCallback(() => {
+    const mine = (turn.current += 1);
+    const stop = (text: string | null, tone: "danger" | "success" = "danger") => {
+      clearTimeout(timer.current);
+      buffer.current = null;
+      setRun(false);
+      setPhase(IDLE);
+      setMessage(text === null ? null : { tone, text });
+    };
+
+    /** Saves the take, then says what a run does next. */
+    const finish = async (frames: Float32Array[], seconds: number) => {
+      const wrong = flaw(label, frames);
+      const takes = (latest.current.signs.find((s) => s.label === label)?.takes ?? 0) + 1;
+      if (!wrong) {
+        setPhase({ name: "saving" });
+        const take = { take: randomId(), label, fps: frames.length / seconds, frames: pack(frames) };
+        try {
+          await keep(take);
+        } catch (error) {
+          // This one was refused, and would be again.
+          if (error instanceof RequestError && error.status === TOO_MANY_TAKES) return stop(`The take was not saved. ${problem(error)}`);
+          setUnsaved((all) => [...all, take]);
+          return stop(`The take was not saved. ${problem(error)}`);
+        }
+      }
+      if (turn.current !== mine) return; // left for another sign while saving, and perhaps come back since
+      if (!runningRef.current) return stop(wrong);
+
+      misses.current = wrong ? misses.current + 1 : 0;
+      const step = handsFreeStep({
+        passed: !wrong,
+        sawHand: someoneThere(label, frames),
+        misses: misses.current,
+        retryMisses: true,
+      });
+      if (step === "stop-no-hand") return stop(wrong ?? "Stopped, because nobody was in view.");
+      if (step === "stop-misses") return stop(`Stopped after ${MAX_MISSES} takes in a row that could not be saved. ${wrong}`);
+      if (step === "retry" || takes < TARGET_PER_SIGN) {
+        setPhase(
+          step === "retry"
+            ? { name: "pause", saved: false, label: "Not saved", detail: "Keep your hand in view." }
+            : { name: "pause", saved: true, label: `Saved ${takes} of ${TARGET_PER_SIGN}`, detail: changeAfter(takes) },
+        );
+        timer.current = setTimeout(start, TAKE_PAUSE_MS);
+        return;
+      }
+      const next = neediest(latest.current.signs.map((s) => (s.label === label ? { ...s, takes } : s)));
+      if (next) latest.current.onSelect(next.label);
+      else stop(`Every sign has its ${TARGET_PER_SIGN} takes.`, "success");
+    };
+
+    const tick = (left: number) => {
+      if (left > 0) {
+        setPhase({ name: "countdown", left });
+        timer.current = setTimeout(() => tick(left - 1), 1000);
+        return;
+      }
+      if (document.visibilityState === "hidden") return stop(LEFT); // during the countdown
+      setPhase({ name: "recording" });
+      const frames: Float32Array[] = (buffer.current = []);
+      const startedAt = performance.now();
+      timer.current = setTimeout(() => {
+        buffer.current = null;
+        void finish(frames, (performance.now() - startedAt) / 1000);
+      }, CLIP_SECONDS * 1000);
+    };
+    const start = () => tick(COUNTDOWN_SECONDS);
+
+    setMessage(null);
+    start();
+  }, [keep, label, setPhase, setRun]);
+
+  // A new sign drops the take under way; a run carries on with it.
+  useEffect(() => {
+    if (runningRef.current) {
+      misses.current = 0;
+      timer.current = setTimeout(begin, SIGN_PAUSE_MS);
+    }
+    return () => {
+      turn.current += 1;
+      clearTimeout(timer.current);
+      buffer.current = null;
+      setTagged({ label, phase: IDLE });
+    };
+  }, [begin, label]);
+
+  /** Drops the take being recorded, if any: what there is of it would be kept as if it were the whole sign. */
+  const cut = useCallback((text: string) => {
+    if (!buffer.current) return;
+    clearTimeout(timer.current);
+    buffer.current = null;
+    setRun(false);
+    setPhase(IDLE);
+    setMessage({ tone: "danger", text });
+  }, [setPhase, setRun]);
+
+  // The camera stops with the page.
+  useEffect(() => {
+    const check = () => document.visibilityState === "hidden" && cut(LEFT);
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [cut]);
+
+  // Leaving the page only hides it, and nothing may be recorded meanwhile.
+  useEffect(() => () => setRun(false), [setRun]);
+
+  const onFrame = useCallback((frame: Float32Array) => {
+    buffer.current?.push(frame);
+  }, []);
+
+  function record() {
+    misses.current = 0;
+    setRun(handsFree);
+    begin();
+  }
+
+  function stop() {
+    setRun(false);
+    if (phase.name === "saving") return; // recorded in full, so it is kept
+    clearTimeout(timer.current);
+    buffer.current = null;
+    setPhase(IDLE);
+  }
+
+  async function undo() {
+    const take = saved.at(-1);
+    if (!take) return;
+    setRemoving(true);
+    let gone = false;
+    try {
+      await store.remove(take).catch((error) => {
+        // Already gone, which is what was asked for: the answer to an earlier try was lost, or it was deleted elsewhere.
+        gone = error instanceof RequestError && error.status === 404;
+        if (!gone) throw error;
+      });
+      setSaved((all) => all.filter((t) => t !== take));
+      if (gone) await store.recount();
+      else store.count(take.label, -1);
+      setMessage({ tone: "success", text: `Deleted the last take of ${signName(take.label)}.` });
+    } catch (error) {
+      setMessage({ tone: "danger", text: `The last take could not be deleted. ${problem(error)}` });
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  /** Does `one` for each take that waits, oldest first, up to the first that fails. */
+  async function settle(one: (take: NewTake) => Promise<void>, failed: string) {
+    setSettling(true);
+    setMessage(null);
+    try {
+      for (const take of unsaved) {
+        await one(take);
+        setUnsaved((all) => all.filter((t) => t !== take));
+      }
+    } catch (error) {
+      setMessage({ tone: "danger", text: `${failed} ${problem(error)}` });
+    } finally {
+      void store.recount(); // some may have been stored, and counted, the first time
+      setSettling(false);
+    }
+  }
+
+  return {
+    phase,
+    /** A hands-free run is under way, also while it waits for the next take. */
+    running,
+    message,
+    onFrame,
+    /** To be called when the camera has ended. Until that is noticed its last picture goes on coming. */
+    cameraEnded: () => cut(CAMERA_ENDED),
+    record,
+    stop,
+    undo,
+    unsaved: unsaved.length,
+    settling,
+    saveAgain: () => settle(keep, "The take was not saved."),
+    discard: () => settle(store.discard, "The take could not be discarded, and may have been saved."),
+    canUndo: saved.length > 0 && !removing && phase.name !== "saving",
+  };
+}

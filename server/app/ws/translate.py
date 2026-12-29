@@ -1,21 +1,27 @@
+import asyncio
 import json
 import math
 import struct
 import time
+from contextlib import suppress
 
+import numpy as np
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
-from fastapi.concurrency import run_in_threadpool
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
+from starlette.websockets import WebSocketState
 
-from app.core.db import get_db
+from app.core.db import get_session_factory
 from app.recognition.features import FRAME_SIZE, decode
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
+from app.services.inference import run_inference
 from app.services.model_info import describe
-from app.services.segmentation import Segmenter
+from app.services.segmentation import Segmenter, Update
 from app.services.sentence import make_sentence
-from app.services.translations import save_translation
+from app.services.translations import save_translation, store_unwritten
+from app.ws.inbox import Inbox
 from app.ws.practice import BAD_MODEL
-from app.ws.session import authorise
+from app.ws.session import socket_user
+from app.ws.writer import SentenceWriter
 
 router = APIRouter()
 
@@ -41,6 +47,19 @@ async def has_model(ws: WebSocket, recogniser: Recogniser | None) -> bool:
     await ws.close()
     return False
 
+
+async def push(segmenter: Segmenter, frame: np.ndarray, at: float) -> Update:
+    """`segmenter.push`, leaving the event loop only when a prediction is due.
+
+    Sockets wait for this before reading their next message, so a segmenter is
+    never used by two threads at once.
+    """
+    if not segmenter.add(frame, at):
+        await asyncio.sleep(0)  # receiving a queued frame does not yield, so a flood would starve others
+        return Update()
+    return await run_inference(segmenter.predict, at)
+
+
 # When a frame arrived. A name of its own so tests can replace it.
 clock = time.monotonic
 
@@ -48,8 +67,9 @@ clock = time.monotonic
 @router.websocket("/ws/translate")
 async def translate(
     ws: WebSocket,
-    db: Session = Depends(get_db),
+    sessions: sessionmaker[Session] = Depends(get_session_factory),
     recogniser: Recogniser | None = Depends(get_recogniser),
+    user_id: int | None = Depends(socket_user),
 ):
     """Translate continuous signing.
 
@@ -58,54 +78,75 @@ async def translate(
     a pause ends the sentence, which is then stored. The client may send
     {"type": "flush"} to end the sentence now or {"type": "clear"} to drop it.
 
+    Writing a sentence can take seconds, and signing goes on meanwhile. So
+    {"type": "writing", "number", "glosses"} comes the moment a sentence ends,
+    and the "sentence" that follows carries the same number. Signs of the next
+    sentence may be reported in between; "glosses" is always the whole of the
+    sentence being signed.
+
     For debugging, every model prediction is also reported as {"type":
     "window", "label", "top": [[gloss, probability], ...]}, as on
     /ws/translate-video but without a time.
     """
-    user_id = await authorise(ws)
     if user_id is None or not await has_model(ws, recogniser):
         return
 
     segmenter = Segmenter(recogniser)
 
+    async def tell(message: dict):
+        """Send, unless the client has gone: what it signed before is read and stored all the same."""
+        if ws.application_state is WebSocketState.CONNECTED:
+            with suppress(WebSocketDisconnect):
+                await ws.send_json(message)
+
+    async def write(number: int, glosses: list[str]):
+        saved = await save_translation(sessions, user_id, glosses)
+        saved["created_at"] = saved["created_at"].isoformat()
+        await tell({"type": "sentence", "number": number, **saved})
+
+    def keep(glosses: list[str]):
+        store_unwritten(sessions, user_id, glosses)
+
     async def finish(glosses: list[str]):
         if glosses:
-            saved = await save_translation(db, user_id, glosses)
-            saved["created_at"] = saved["created_at"].isoformat()
-            await ws.send_json({"type": "sentence", **saved})
+            number = writer.next_number()
+            await tell({"type": "writing", "number": number, "glosses": glosses})
+            await writer.add(number, glosses)
 
     await ws.send_json({"type": "ready", "model": describe(recogniser)})
     try:
-        while True:
-            message = await ws.receive()
-            if message["type"] == "websocket.disconnect":
-                return
-            payload = message.get("bytes")
-            if payload is not None:
-                try:
-                    frame = decode(payload)
-                except ValueError:
+        async with SentenceWriter(write, keep) as writer, Inbox(ws, clock) as inbox:
+            while True:
+                message, at = await inbox.next()
+                writer.check()
+                if message["type"] == "websocket.disconnect":
+                    return
+                payload = message.get("bytes")
+                if payload is not None:
+                    try:
+                        frame = decode(payload)
+                    except ValueError:
+                        continue
+                    update = await push(segmenter, frame, at)
+                    if update.window is not None:
+                        await tell(
+                            {"type": "window", "label": update.seen, "top": update.window}
+                        )
+                    if update.gloss:
+                        glosses = update.sentence if update.sentence is not None else segmenter.glosses
+                        await tell({"type": "gloss", "gloss": update.gloss, "glosses": glosses})
+                    if update.sentence is not None:
+                        await finish(update.sentence)
                     continue
-                update = await run_in_threadpool(segmenter.push, frame, clock())
-                if update.window is not None:
-                    await ws.send_json(
-                        {"type": "window", "label": update.seen, "top": update.window}
-                    )
-                if update.gloss:
-                    glosses = update.sentence if update.sentence is not None else segmenter.glosses
-                    await ws.send_json({"type": "gloss", "gloss": update.gloss, "glosses": glosses})
-                if update.sentence is not None:
-                    await finish(update.sentence)
-                continue
-            try:
-                kind = json.loads(message.get("text") or "")["type"]
-            except (ValueError, KeyError, TypeError):
-                continue
-            if kind == "flush":
-                await finish(segmenter.flush())
-            elif kind == "clear":
-                segmenter.flush()
-                await ws.send_json({"type": "cleared"})
+                try:
+                    kind = json.loads(message.get("text") or "")["type"]
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if kind == "flush":
+                    await finish(segmenter.flush())
+                elif kind == "clear":
+                    segmenter.flush()
+                    await tell({"type": "cleared"})
     except WebSocketDisconnect:
         pass
 
@@ -114,8 +155,9 @@ async def translate(
 async def translate_video(
     ws: WebSocket,
     save: bool = False,
-    db: Session = Depends(get_db),
+    sessions: sessionmaker[Session] = Depends(get_session_factory),
     recogniser: Recogniser | None = Depends(get_recogniser),
+    user_id: int | None = Depends(socket_user),
 ):
     """Translate a recorded video, frame by frame. A debugging aid for the model.
 
@@ -132,7 +174,6 @@ async def translate_video(
     end of the video; the sentence in progress is finished and {"type": "done"}
     follows. Sentences are stored in the user's history only with ?save=true.
     """
-    user_id = await authorise(ws)
     if user_id is None or not await has_model(ws, recogniser):
         return
 
@@ -143,16 +184,17 @@ async def translate_video(
         if not glosses:
             return
         if save:
-            sentence = await save_translation(db, user_id, glosses)
+            sentence = await save_translation(sessions, user_id, glosses)
             sentence["created_at"] = sentence["created_at"].isoformat()
         else:
-            text, from_model = await make_sentence(glosses)
+            text, from_model = await make_sentence(glosses, user_id)
             sentence = {"glosses": glosses, "sentence": text, "from_model": from_model}
         await ws.send_json({"type": "sentence", "t": at, **sentence})
 
     await ws.send_json({"type": "ready", "model": describe(recogniser)})
     try:
         while True:
+            await asyncio.sleep(0)  # as in ws/practice.py
             message = await ws.receive()
             if message["type"] == "websocket.disconnect":
                 return
@@ -168,7 +210,7 @@ async def translate_video(
                 if not math.isfinite(at) or at <= last_time:
                     continue
                 last_time = at
-                update = await run_in_threadpool(segmenter.push, frame, at)
+                update = await push(segmenter, frame, at)
                 if update.window is not None:
                     await ws.send_json(
                         {"type": "window", "t": at, "label": update.seen, "top": update.window}

@@ -1,17 +1,56 @@
-from fastapi import Depends, HTTPException, Request
+from typing import Annotated
+
+from fastapi import Depends, Header, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.models import User
 from app.recognition.features import TAKE_MAX_BYTES
+from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
+
+# Made up by the browser for each take it records, so that a take can be sent again when
+# no answer came: whoever sends one twice is given the first. It means nothing to anyone else.
+TakeId = Annotated[str, Query(pattern="^[0-9a-f]{32}$")]
 
 
-def current_user(request: Request, db: Session = Depends(get_db)) -> User:
+def session_user_id(
+    request: Request, x_user_id: Annotated[int | None, Header()] = None
+) -> int:
+    """The id in the session cookie, whose account may be gone.
+
+    A page left open does not notice that another tab has signed in as somebody else.
+    Where that would do harm, it names the user it is showing in X-User-Id, and nothing
+    is done for anyone else."""
     user_id = request.session.get("user_id")
-    user = db.get(User, user_id) if user_id else None
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Not signed in")
+    if x_user_id is not None and x_user_id != user_id:
+        raise HTTPException(status_code=409, detail="Somebody else has signed in")
+    return user_id
+
+
+def current_user(user_id: int = Depends(session_user_id), db: Session = Depends(get_db)) -> User:
+    user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=401, detail="Not signed in")
+    # Hands the connection back, so it is not held while the route waits for a
+    # thread, an upload or the sentence model. The loaded user stays readable.
+    db.commit()
     return user
+
+
+def learnt_signs(
+    recogniser: Recogniser | UnusableModel | None = Depends(get_recogniser),
+) -> frozenset[str] | None:
+    """The glosses the installed model can score, or None without a usable model."""
+    if recogniser is None or isinstance(recogniser, UnusableModel):
+        return None
+    return frozenset(recogniser.labels)
+
+
+# For the routes that read_take is used in, in place of the app's own limit (app/main.py). Above
+# what read_take allows, so that it is the one to refuse a take that is a little too long.
+TAKE_ROUTE_MAX_BODY = 2 * TAKE_MAX_BYTES
 
 
 async def read_take(request: Request) -> bytes:
