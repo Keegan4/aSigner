@@ -62,6 +62,27 @@ Then run `python -m app.seed` (the Docker image does it at every start).
 - `HANDOFF.md` says "every 0.2 s" under T5. Twice the guesses cost about 45% more CPU
   (`docs/capacity.md`).
 
+## The branch `palm-frame-x-units`: not a pull request yet, and one silent trap
+
+It multiplies x and z by the picture's width / height (units of its height), so it needs no 4:3, and a retrained
+model: the one in it was trained on the old units. Our correction (`web/src/lib/videoShape.ts`) then has to go.
+**Git does not say so**: its line in `CameraTracker.tsx` merges without a conflict, and every upright picture would be
+corrected twice.
+
+- `web/src/components/camera/Camera.tsx`: in `seen`, `onFrame?.(frame)`, and no import of `inCameraShape`. Keep
+  `keepSize` and the two `object-contain`: they are about what is seen.
+- `VideoTranslator.tsx`: its side, `packFrame(result, video.videoWidth, video.videoHeight)`.
+- Delete `videoShape.ts` and its test. In `e2e/upright.spec.ts`, `e2e/FakeTracker.tsx` has to pack as the tracker does.
+- `FrameReplay.tsx` draws x as a share of the width: divide it by `shape`. Saved clips come in both units, so
+  `/api/clips/{label}/{id}` has to say which, or to give one.
+- Takes without `x_units` are taken for 4:3 in the old units when they are loaded. That is right for all takes saved
+  with our correction, from any phone, so none has to be changed. But the branch sends `x_units` from `/record`
+  alone: `/train` needs it as well, with a column in `training_samples` and in what `ml/pull_samples.py` writes, or
+  each new take from there is stretched once too often.
+- `ml/fingerspelling.py`, `ml/asl_signs.py` and `ml/letter_clips.py` are newer than the branch and make frames as of
+  a 4:3 picture: convert those too (`to_height_units` with `LEGACY_ASPECT`).
+- The server, the model and the web app go in together. A page that is still open sends the old units.
+
 ## Afterwards
 
 Run everything under "Running and testing" in `HANDOFF.md`, and `python -m pytest
