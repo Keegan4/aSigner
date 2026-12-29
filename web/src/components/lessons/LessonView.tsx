@@ -80,13 +80,13 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
             href={`${base}/practice`}
             // Signed out, that is the button to sign in: nothing is scored without.
             variant={!progress || todo.length > 0 ? "secondary" : "primary"}
-            icon={<IconHand size={18} className="max-sm:hidden" />}
+            icon={<IconHand size={18} className="@max-[48rem]:hidden" />}
             label="Practise this lesson"
             about="Any sign you pick"
           />
           <Way
             href={`${base}/quiz`}
-            icon={<IconQuiz size={18} className="max-sm:hidden" />}
+            icon={<IconQuiz size={18} className="@max-[48rem]:hidden" />}
             label="Take a quiz"
             about="A few signs at random"
           />
