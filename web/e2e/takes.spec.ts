@@ -33,23 +33,28 @@ test("a hands-free run goes on to the next sign that needs takes, and its last t
   expect(await counts()).toMatchObject({ B: 24, D: 24 });
 });
 
-test("a hands-free run records take after take until it is stopped", async ({ page }) => {
+/** Begins a hands-free run on /train in which no time passes but by `taken` and `runFor`, however busy the machine is. */
+const slowRun = async (page: Page) => {
   await page.clock.install();
   await page.goto("/train");
   await expect(target(page)).toContainText("0 of 25 from you");
   await keepGoing(page).press("Space");
   await expect(button(page, "Record")).toBeEnabled();
-  // From here on no time passes in the page but by `runFor`. "Saved" is there for 1.5 s, which a busy machine would miss.
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
   await button(page, "Record").click();
-  const taken = async (n: number) =>
-    expect(async () => {
-      await page.clock.runFor(200);
-      await expect(target(page)).toContainText(`${n} of 25 from you`, { timeout: 100 });
-    }).toPass({ intervals: [50] });
-  await taken(1);
+};
+/** Lets the time pass until there are `n` takes. */
+const taken = (page: Page, n: number) =>
+  expect(async () => {
+    await page.clock.runFor(200);
+    await expect(target(page)).toContainText(`${n} of 25 from you`, { timeout: 100 });
+  }).toPass({ intervals: [50] });
+
+test("a hands-free run records take after take until it is stopped", async ({ page }) => {
+  await slowRun(page);
+  await taken(page, 1);
   await expect(status(page, /^Saved 1 of 25\. Move a little/)).toBeVisible();
-  await taken(2);
+  await taken(page, 2);
   await page.keyboard.press("Escape");
   await expect(button(page, "Record")).toBeEnabled();
   await page.clock.runFor(10_000);
@@ -690,16 +695,17 @@ test("deleting all takes takes one along that is still on its way", async ({ pag
 });
 
 test("deleting all takes takes those along that a run goes on to save meanwhile", async ({ page }) => {
-  await page.goto("/train");
-  await keepGoing(page).press("Space");
-  await button(page, "Record").click();
-  await expect(target(page)).toContainText("1 of 25 from you");
+  await slowRun(page);
+  await taken(page, 1);
+  const { promise: heard, resolve: hear } = Promise.withResolvers<void>();
   await page.route("**/api/training/samples/mine", async (route) => {
     const answer = await route.fetch(); // done at once, but it takes a while to be heard of
-    await expect(target(page)).toContainText("2 of 25 from you");
+    await taken(page, 2);
     await route.fulfill({ response: answer });
+    hear();
   }, { times: 1 });
   await deleteAllTakes(page);
+  await heard; // recording that take can take a busy machine longer than a message is waited for
   await expect(status(page, "All your takes were deleted.")).toBeVisible();
   await expect(target(page)).toContainText("0 of 25 from you");
   expect(await storedOnTrain(page)).toBe(0);
