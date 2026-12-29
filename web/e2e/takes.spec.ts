@@ -270,6 +270,25 @@ test("a slow save does not end a take of the same sign begun since", async ({ pa
   await expect(target(page)).toContainText("2 of 25 for this sign");
 });
 
+test("a slow save that fails does not end a take begun since", async ({ page, consoleErrors }) => {
+  const { promise: slow, resolve: fail } = Promise.withResolvers<void>();
+  await page.route("**/api/clips?*", async (route) => {
+    await slow;
+    await route.abort();
+  }, { times: 1 });
+  await page.goto("/record");
+  await button(page, "Record").click();
+  await expect(status(page, "Saving…").first()).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await button(page, "Record").click();
+  await expect(status(page, "Get the sign ready")).toBeVisible();
+  fail();
+  await expect(page.getByRole("alert").filter({ hasText: "The take was not saved." })).toBeVisible();
+  await expect(target(page)).toContainText("1 of 25 for this sign");
+  await expect(button(page, "Save again")).toBeVisible();
+  forgive(consoleErrors, /ERR_FAILED/);
+});
+
 for (const path of ["/record", "/train"])
   test(`${path}: the keyboard keeps its place while takes are recorded and deleted`, async ({ page }) => {
     // Longer than the browser takes to notice that a button with the focus cannot have it.

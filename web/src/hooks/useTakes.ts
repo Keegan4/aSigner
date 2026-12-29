@@ -149,10 +149,12 @@ export function useTakes({
         try {
           await keep(take);
         } catch (error) {
-          // This one was refused, and would be again.
-          if (error instanceof RequestError && error.status === TOO_MANY_TAKES) return stop(`The take was not saved. ${problem(error)}`);
-          setUnsaved((all) => [...all, take]);
-          return stop(`The take was not saved. ${problem(error)}`);
+          // One too many was refused, and would be again.
+          const refused = error instanceof RequestError && error.status === TOO_MANY_TAKES;
+          if (!refused) setUnsaved((all) => [...all, take]);
+          const text = `The take was not saved. ${problem(error)}`;
+          if (turn.current === mine) return stop(text);
+          return setMessage({ tone: "danger", text }); // another take may be under way by now
         }
       }
       if (turn.current !== mine) return; // left for another sign while saving, and perhaps come back since
