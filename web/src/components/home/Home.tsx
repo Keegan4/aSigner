@@ -21,7 +21,7 @@ import { useLoad } from "@/hooks/useLoad";
 import { useSession } from "@/hooks/useSession";
 import { useTrackingAhead } from "@/hooks/useTrackingAhead";
 import { getJson, type LessonSummary, type Progress } from "@/lib/api";
-import { nextLesson, practised } from "@/lib/guided";
+import { nextLesson, practised, SESSION_SIGNS } from "@/lib/guided";
 import { comeBack } from "@/lib/review";
 
 /** `ahead`: the lessons as they are in the HTML, until the browser has asked for itself. */
@@ -39,6 +39,8 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
   const first = lessons?.[0];
   const due = me ? (progress?.signs.filter((s) => s.due).length ?? 0) : 0;
   const next = lessons && progress ? nextLesson(lessons, progress) : null;
+  // More than a session holds: new signs on top of that only pile up, since a lesson repeats two of them at a time.
+  const reviewFirst = due > SESSION_SIGNS;
   // Both buttons open the camera, but not for an attempt that can be scored where the model knows none
   // of the lesson's signs or there is no model. There is progress only for who is signed in.
   const scored = new Set(lessons?.filter((l) => l.can_score_count).map((l) => l.slug));
@@ -65,7 +67,7 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
           {next ? (
             <ButtonLink
               href={`/lessons/${encodeURIComponent(next.lesson.slug)}/learn`}
-              variant="primary"
+              variant={reviewFirst ? "secondary" : "primary"}
               size="lg"
               className="max-sm:px-4"
               iconAfter={<IconArrowRight size={18} />}
@@ -100,7 +102,7 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
           {due > 0 && (
             <ButtonLink
               href="/review"
-              variant={next ? "secondary" : "primary"}
+              variant={next && !reviewFirst ? "secondary" : "primary"}
               size="lg"
               className="max-sm:px-4"
               icon={<IconClock size={20} className="max-sm:hidden" />}

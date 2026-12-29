@@ -82,6 +82,17 @@ test("the last sign of a lesson says that it was, and every page counts the less
   await expect(main).toContainText("9 of 9 practised");
 });
 
+test("once more is due than a session holds, the review comes before new signs", async ({ page, api }) => {
+  const first = page.locator("main a.bg-accent").filter({ visible: true });
+  await api.reset({ due: [..."ABCEF"] });
+  await page.goto("/");
+  await expect(first).toHaveText(["Continue Fingerspelling A-Z"]);
+  await api.reset({ due: [..."ABCEFG"] });
+  await page.goto("/");
+  await expect(first).toHaveText(["6 signs due for review"]);
+  await expect(page.getByRole("link", { name: "Continue Fingerspelling A-Z" })).toBeVisible();
+});
+
 test("the end of a session says what is due now, and not only when others come back", async ({ page, api }) => {
   const main = page.getByRole("main").filter({ visible: true });
   await realPractice(page);
