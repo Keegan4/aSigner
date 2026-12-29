@@ -5,8 +5,11 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.models import Progress, Sign, User, now
+from app.recognition.features import IDLE_LABEL
+from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.routes.deps import current_user, learnt_signs
-from app.services.insights import recent_practice, zone_for
+from app.services.insights import mixed_up, recent_practice, zone_for
+from app.services.model_info import misread_share, weak_at
 from app.services.practice import MAX_MASTERY, in_utc, is_due
 
 router = APIRouter(prefix="/api/progress", tags=["progress"])
@@ -60,12 +63,26 @@ def list_recent(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
     learnt: frozenset[str] | None = Depends(learnt_signs),
+    recogniser: Recogniser | UnusableModel | None = Depends(get_recogniser),
 ):
     """The user's practice of the last two weeks, in days of the given IANA time zone.
 
     `can_score` says of each sign listed whether the model has learnt it, null without a model.
+    `mixed_with` is the other sign it was often read as, if the model can score both, and `weak`
+    the model's own test of a sign that it often misreads (`weak_at`).
     """
     recent = recent_practice(db, user.id, zone_for(timezone), now())
     for sign in recent["lowest"]:
-        sign["can_score"] = None if learnt is None else sign["gloss"] in learnt
+        gloss, readings = sign["gloss"], sign.pop("readings")
+        sign["can_score"] = None if learnt is None else gloss in learnt
+        sign["mixed_with"] = sign["weak"] = None
+        if not sign["can_score"]:
+            continue
+        sign["weak"] = weak_at(recogniser, gloss)
+        others = [(n, label) for label, n in readings.items() if label not in (gloss, IDLE_LABEL) and label in learnt]
+        times, other = max(others, default=(0, ""))
+        if mixed_up(times, readings.total(), misread_share(recogniser, gloss)):
+            sign_id = db.scalar(select(Sign.id).where(Sign.gloss == other))
+            if sign_id is not None:  # a model may know signs that no lesson has
+                sign["mixed_with"] = {"sign_id": sign_id, "gloss": other, "times": times}
     return recent

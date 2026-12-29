@@ -103,6 +103,9 @@ class Attempt(Base):
     sign_id: Mapped[int] = mapped_column(ForeignKey("signs.id", ondelete="CASCADE"))
     score: Mapped[float] = mapped_column(Float)
     passed: Mapped[bool]
+    # The label the model found likeliest: a gloss, this sign's own included, or IDLE_LABEL for no sign.
+    # Null for attempts from before it was kept.
+    read_as: Mapped[str | None] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

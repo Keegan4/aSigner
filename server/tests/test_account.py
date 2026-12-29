@@ -37,7 +37,7 @@ def fill(db_factory, user, rows: int, sentence="Hello."):
     with db_factory() as db:
         signs = db.scalars(select(Sign.id).order_by(Sign.id).limit(2)).all()
         db.execute(insert(Attempt), [
-            {"user_id": user.id, "sign_id": signs[i % 2], "score": i / rows, "passed": i % 2 == 0,
+            {"user_id": user.id, "sign_id": signs[i % 2], "score": i / rows, "passed": i % 2 == 0, "read_as": "A" if i % 2 == 0 else None,
              "created_at": START + timedelta(seconds=i // 3)}
             for i in range(rows)
         ])
@@ -90,7 +90,7 @@ def test_the_download_has_everything_of_the_user_and_nothing_else(
     assert data["recorded_clips"] == {"count": 1, "by_sign": {"A": 1}}
     assert [a["score"] for a in data["attempts"]] == [i / 12 for i in range(12)]
     assert data["attempts"][4] == {
-        "sign": "A", "score": 4 / 12, "passed": True, "created_at": "2026-01-01T00:00:01+00:00"}
+        "sign": "A", "score": 4 / 12, "passed": True, "read_as": "A", "created_at": "2026-01-01T00:00:01+00:00"}
     assert [t["sentence"] for t in data["translations"]] == [f'Zoë said "hi"\n {i}' for i in range(12)]
     assert data["translations"][0]["glosses"] == ["A", "B"]
     assert data["progress"][1] == {

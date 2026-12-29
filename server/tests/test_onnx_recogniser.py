@@ -179,7 +179,8 @@ def test_works_with_practice_scoring(tmp_path):
     raw = [rng.uniform(0.2, 0.8, FRAME_SIZE).astype(np.float32) for _ in range(20)]
     result = score_clip(recogniser, raw, "A")
     assert 0.0 <= result.score <= 1.0
-    assert result.passed or result.closest in LABELS
+    assert result.read_as in LABELS
+    assert result.passed or result.unsure or result.closest == result.read_as
 
 
 def test_resample_keeps_order_and_endpoints():

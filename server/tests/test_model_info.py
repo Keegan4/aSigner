@@ -4,7 +4,7 @@ from app.core.config import get_settings
 from app.main import app
 from app.models import Sign
 from app.recognition.recogniser import UnusableModel, get_recogniser
-from app.services.model_info import MIN_SIGNERS, MIN_TEST_CLIPS, describe
+from app.services.model_info import MIN_SIGNERS, MIN_TEST_CLIPS, describe, misread_share, weak_at
 
 ORIGIN = {"origin": "http://localhost:3000"}
 GOOD = {
@@ -53,6 +53,19 @@ def test_each_sign_is_listed_with_its_own_counts_and_accuracy():
     ]
     # A model with no training details still lists the words it can output.
     assert [s["label"] for s in describe(TwoSigns())["signs"]] == ["A", "B", "_idle"]
+
+
+def test_what_the_model_misreads_by_itself():
+    signs = {"P": {"test_clips": 97, "top1": 69 / 97}, "A": {"test_clips": 184, "top1": 177 / 184},
+             "YES": {"test_clips": 3, "top1": 1.0}, "NO": {"test_clips": 0, "top1": None}, "X": "lots"}
+    model = Model({"signs": signs})
+    assert weak_at(model, "P") == {"misread": 28, "tested": 97}
+    assert [weak_at(model, gloss) for gloss in ("A", "YES", "NO", "X", "Z")] == [None] * 5
+    assert misread_share(model, "P") == 29 / 99
+    assert misread_share(model, "YES") == 1 / 5  # three right clips do not prove much
+    for unknown in (misread_share(model, "NO"), misread_share(model, "X"), misread_share(Model(), "A")):
+        assert unknown == 1 / 2
+    assert weak_at(Model(), "A") is None
 
 
 def test_outside_clips_and_pretraining_are_reported():

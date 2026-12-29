@@ -93,7 +93,7 @@ def _progress(db: Session, user_id: int, last: Row | None) -> Sequence[Row]:
 
 def _attempts(db: Session, user_id: int, last: Row | None) -> Sequence[Row]:
     query = (
-        select(Attempt.id, Sign.gloss.label("sign"), Attempt.score, Attempt.passed, Attempt.created_at)
+        select(Attempt.id, Sign.gloss.label("sign"), Attempt.score, Attempt.passed, Attempt.read_as, Attempt.created_at)
         .join(Sign, Sign.id == Attempt.sign_id)
         .where(Attempt.user_id == user_id)
         .order_by(Attempt.created_at, Attempt.id)

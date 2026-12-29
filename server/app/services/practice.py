@@ -26,10 +26,14 @@ MAX_MASTERY = len(REVIEW_DAYS) - 1
 class Score:
     score: float
     passed: bool
-    closest: str | None
+    read_as: str
+    """The model's likeliest label, whether that is the target, another sign or IDLE_LABEL."""
+    closest: str | None = None
     """The sign the model thought more likely than the target, if any."""
     no_sign: bool = False
     """The model saw no sign at all, rather than a different one."""
+    unsure: bool = False
+    """The model thought the target likeliest, but not by enough to pass."""
 
 
 def pass_score(recogniser: Recogniser) -> float:
@@ -56,15 +60,13 @@ def score_clip(recogniser: Recogniser, frames: list[np.ndarray], target: str) ->
     index = recogniser.labels.index(target)
     score = float(probabilities[index])
     best = int(probabilities.argmax())
-    passed = best == index and score >= pass_score(recogniser)
     if best == index:
-        others = probabilities.copy()
-        others[index] = -1.0
-        best = int(others.argmax())
-    closest = None if passed or len(probabilities) < 2 else recogniser.labels[best]
-    if closest == IDLE_LABEL:
-        return Score(score=score, passed=False, closest=None, no_sign=True)
-    return Score(score=score, passed=passed, closest=closest)
+        passed = score >= pass_score(recogniser)
+        return Score(score=score, passed=passed, read_as=target, unsure=not passed)
+    read_as = recogniser.labels[best]
+    if read_as == IDLE_LABEL:
+        return Score(score=score, passed=False, read_as=read_as, no_sign=True)
+    return Score(score=score, passed=False, read_as=read_as, closest=read_as)
 
 
 def in_utc(at: datetime) -> datetime:
@@ -84,6 +86,7 @@ def record_attempt(
     passed: bool,
     at: datetime | None = None,
     extra: bool = False,
+    read_as: str | None = None,
 ) -> Progress:
     """Store the attempt and move the sign's review date: out on success, back to now on failure.
 
@@ -92,7 +95,7 @@ def record_attempt(
     its review by weeks, and one miss would undo the reviews it has passed.
     """
     at = at or now()
-    db.add(Attempt(user_id=user_id, sign_id=sign_id, score=score, passed=passed, created_at=at))
+    db.add(Attempt(user_id=user_id, sign_id=sign_id, score=score, passed=passed, read_as=read_as, created_at=at))
     progress = db.scalar(
         select(Progress)
         .where(Progress.user_id == user_id, Progress.sign_id == sign_id)
@@ -123,13 +126,14 @@ def store_attempt(
     score: float,
     passed: bool,
     extra: bool = False,
+    read_as: str | None = None,
 ) -> Progress:
     """`record_attempt` in a session of its own, for sockets to run in a thread."""
     try:
         with sessions() as db:
-            return record_attempt(db, user_id, sign_id, score, passed, extra=extra)
+            return record_attempt(db, user_id, sign_id, score, passed, extra=extra, read_as=read_as)
     except IntegrityError:
         # Another socket stored this user's first attempt at the sign in the
         # meantime, so there is a progress row to update now.
         with sessions() as db:
-            return record_attempt(db, user_id, sign_id, score, passed, extra=extra)
+            return record_attempt(db, user_id, sign_id, score, passed, extra=extra, read_as=read_as)

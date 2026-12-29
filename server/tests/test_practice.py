@@ -176,12 +176,13 @@ def test_score_needs_top_place_and_threshold():
             return np.array(self.probabilities)
 
     frames = [np.frombuffer(recorded_frame(0), dtype="<f4")]
+    # Likelier than any other sign, so it did not look more like B.
     low = score_clip(Fixed([0.5, 0.3, 0.2]), frames, "A")
-    assert (low.passed, low.closest) == (False, "B")
+    assert (low.passed, low.unsure, low.read_as, low.closest) == (False, True, "A", None)
     beaten = score_clip(Fixed([0.3, 0.1, 0.6]), frames, "A")
-    assert (beaten.passed, beaten.closest) == (False, "C")
+    assert (beaten.passed, beaten.unsure, beaten.read_as, beaten.closest) == (False, False, "C", "C")
     good = score_clip(Fixed([0.7, 0.2, 0.1]), frames, "A")
-    assert (good.passed, good.closest) == (True, None)
+    assert (good.passed, good.unsure, good.read_as, good.closest) == (True, False, "A", None)
 
     # A model can bring its own threshold.
     strict = Fixed([0.7, 0.2, 0.1])
@@ -198,7 +199,56 @@ def test_idle_is_reported_as_no_sign_not_as_a_confusion():
 
     frames = [np.frombuffer(recorded_frame(0), dtype="<f4")]
     result = score_clip(Idle(), frames, "A")
-    assert (result.passed, result.closest, result.no_sign) == (False, None, True)
+    assert (result.passed, result.closest, result.no_sign, result.read_as) == (False, None, True, IDLE_LABEL)
+    # Second to the right sign, it is no reason to tell somebody that their hand was not seen.
+    Idle.predict = lambda self, frames: np.array([0.45, 0.15, 0.4])
+    result = score_clip(Idle(), frames, "A")
+    assert (result.passed, result.unsure, result.no_sign, result.read_as) == (False, True, False, "A")
+
+
+def own_test(clips: int, top1: float) -> dict:
+    """What a model says of its own test of one sign."""
+    return {"test_clips": clips, "top1": top1}
+
+
+def test_a_miss_says_how_often_it_was_read_as_the_same_sign_before(signed_in, db_factory, recogniser):
+    recogniser.info = {"signs": {"A": own_test(100, 0.96), "B": own_test(97, 0.711)}}
+    a, b, c = (sign_id(db_factory, gloss) for gloss in "ABC")
+
+    def misses(ws, target, *read_as):
+        results = [attempt(ws, target, LABELS.index(gloss)) for gloss in read_as]
+        return [r["before"] for r in results], results[-1]["weak"]
+
+    with signed_in.websocket_connect("/ws/practice", headers=ORIGIN) as ws:
+        seen, weak = misses(ws, a, "C", "A", "B", "C", "C", "C", "C")
+        assert seen == [
+            None,
+            None,  # a pass
+            None,
+            {"times": 1, "of": 3, "sign_id": c},
+            {"times": 2, "of": 4, "sign_id": c},
+            {"times": 3, "of": 5, "sign_id": c},
+            {"times": 3, "of": 5, "sign_id": c},  # the first of all is too long ago
+        ]
+        assert weak is None
+        # The model misreads B by itself, so it takes more to say that it is not that.
+        seen, weak = misses(ws, b, "C", "C", "C")
+        assert seen == [None, {"times": 1, "of": 1, "sign_id": None}, {"times": 2, "of": 2, "sign_id": c}]
+        assert weak == {"misread": 28, "tested": 97}
+
+    with db_factory() as db:
+        assert db.scalars(select(Attempt.read_as).order_by(Attempt.id)).all() == list("CABCCCC" + "CCC")
+
+
+def test_attempts_from_before_readings_were_kept_are_not_counted(signed_in, user, db_factory, recogniser):
+    a = sign_id(db_factory, "A")
+    with db_factory() as db:
+        for _ in range(3):
+            record_attempt(db, user.id, a, 0.1, False)
+        record_attempt(db, user.id, a, 0.1, False, datetime.now(timezone.utc) - timedelta(days=15), read_as="C")
+    with signed_in.websocket_connect("/ws/practice", headers=ORIGIN) as ws:
+        assert attempt(ws, a, LABELS.index("C"))["before"] is None
+        assert attempt(ws, a, LABELS.index("C"))["before"] == {"times": 1, "of": 1, "sign_id": None}
 
 
 def test_review_date_moves_out_on_success_and_resets_on_failure(user, db_factory, client):

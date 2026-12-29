@@ -5,8 +5,9 @@ from sqlalchemy import select
 
 from app.main import app
 from app.models import Attempt, Sign, User, now
+from app.recognition.recogniser import get_recogniser
 from app.routes.deps import learnt_signs
-from app.services.insights import DAYS, MIN_ATTEMPTS, recent_practice, zone_for
+from app.services.insights import DAYS, MIN_ATTEMPTS, mixed_up, recent_practice, zone_for
 
 # 01:30 on 27 December in Singapore, but still the 26th in UTC.
 AT = datetime(2026, 12, 26, 17, 30, tzinfo=timezone.utc)
@@ -17,11 +18,12 @@ SINGAPORE = zone_for("Asia/Singapore")
 def practise(client, db_factory, user):
     """Store attempts at a sign: practise("A", at, passed, passed, ...)."""
 
-    def practise(gloss, at, *passed, user_id=user.id):
+    def practise(gloss, at, *passed, user_id=user.id, read_as=None):
         with db_factory() as db:
             sign_id = db.scalar(select(Sign.id).where(Sign.gloss == gloss))
             db.add_all(
-                Attempt(user_id=user_id, sign_id=sign_id, score=0.5, passed=ok, created_at=at) for ok in passed
+                Attempt(user_id=user_id, sign_id=sign_id, score=0.5, passed=ok, read_as=read_as, created_at=at)
+                for ok in passed
             )
             db.commit()
 
@@ -119,6 +121,40 @@ def test_the_signs_listed_say_whether_the_model_can_score_them(signed_in, practi
     assert can_score() == {"A": None, "B": None}
     app.dependency_overrides[learnt_signs] = lambda: frozenset("A")
     assert can_score() == {"A": True, "B": False}
+
+
+@pytest.mark.parametrize(
+    ("tries", "misread", "needed"),
+    [(5, 0.04, 2), (10, 0.04, 3), (5, 29 / 99, 4), (10, 29 / 99, 6), (2, 0.04, 2), (1, 0.0, None), (4, 1 / 2, None)],
+)
+def test_how_many_equal_readings_the_model_does_not_explain(tries, misread, needed):
+    assert next((n for n in range(tries + 1) if mixed_up(n, tries, misread)), None) == needed
+
+
+def test_the_signs_listed_say_what_they_were_often_read_as(signed_in, practise):
+    class Model:
+        labels = ["A", "B", "P", "Q", "HELLO", "_idle"]
+        info = {"signs": {"A": {"test_clips": 100, "top1": 0.96}, "P": {"test_clips": 100, "top1": 0.71},
+                          "Q": {"test_clips": 100, "top1": 0.96}}}
+
+    app.dependency_overrides[get_recogniser] = lambda: Model()
+    for gloss, *readings in [
+        ("A", ("A", 2), ("B", 3), ("P", 1), (None, 4)),
+        ("P", ("Q", 3), ("P", 3)),  # no more than the model does by itself
+        ("Q", ("_idle", 5), ("HELLO", 4)),  # no sign is not another one, and no lesson has HELLO
+        ("B", (None, 5)),
+        ("C", ("A", 5)),  # the model cannot score it any more
+    ]:
+        for read_as, times in readings:
+            practise(gloss, now(), *[read_as == gloss] * times, read_as=read_as)
+    listed = {s["gloss"]: s for s in signed_in.get("/api/progress/recent").json()["lowest"]}
+    b = listed["B"]["sign_id"]
+    assert {gloss: s["mixed_with"] for gloss, s in listed.items()} == {
+        "A": {"sign_id": b, "gloss": "B", "times": 3}, "P": None, "Q": None, "B": None, "C": None,
+    }
+    assert {gloss: s["weak"] for gloss, s in listed.items() if s["weak"]} == {"P": {"misread": 29, "tested": 100}}
+    assert (listed["A"]["passed"], listed["A"]["attempts"]) == (2, 10)
+    assert "readings" not in listed["A"]
 
 
 def test_nothing_practised(signed_in):

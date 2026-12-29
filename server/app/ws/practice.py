@@ -5,6 +5,7 @@ import time
 import numpy as np
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.db import get_session_factory
@@ -13,7 +14,8 @@ from app.recognition.features import decode
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services import translations
 from app.services.inference import run_inference
-from app.services.model_info import describe
+from app.services.insights import mixed_up, tries_before
+from app.services.model_info import describe, misread_share, weak_at
 from app.services.practice import MAX_FRAMES, MIN_FRAMES, in_utc, last_window, score_clip, store_attempt
 from app.ws.session import socket_user, still_signed_in
 
@@ -32,6 +34,23 @@ def find_sign(sessions: sessionmaker[Session], sign_id: int) -> Sign | None:
         return db.get(Sign, sign_id)
 
 
+def seen_before(
+    sessions: sessionmaker[Session], recogniser: Recogniser, user_id: int, sign: Sign, closest: str
+) -> dict | None:
+    """How often the tries before a miss were read as the same other sign, None if none was.
+
+    `sign_id` is that other sign, if the two are worth practising together (`mixed_up`).
+    """
+    with sessions() as db:
+        times, of = tries_before(db, user_id, sign.id, closest)
+        if times == 0:
+            return None
+        other = None
+        if mixed_up(times + 1, of + 1, misread_share(recogniser, sign.gloss)):
+            other = db.scalar(select(Sign.id).where(Sign.gloss == closest))
+        return {"times": times, "of": of, "sign_id": other}
+
+
 @router.websocket("/ws/practice")
 async def practice(
     ws: WebSocket,
@@ -46,7 +65,9 @@ async def practice(
     the start, a sign that is not due keeps its schedule (`record_attempt`).
     The server answers with "ready" (which says what the model was trained on),
     "result" or "error". A result stores the attempt and updates progress; the
-    client may then start again on the same socket.
+    client may then start again on the same socket. A miss says what the model read:
+    "closest", another sign, with "before" (`seen_before`); "no_sign"; or "unsure", the
+    right one but not clearly. "weak" is the model's own test of a sign it often misreads.
 
     An attempt is the last WINDOW_SECONDS of frames before "score": the length
     the model is trained on. The practice screen sends exactly that much.
@@ -118,7 +139,10 @@ async def practice(
                     result = await run_inference(score_clip, recogniser, attempt, sign.gloss)
                     await still_signed_in(ws, sessions)
                     progress = await run_in_threadpool(
-                        store_attempt, sessions, user_id, sign.id, result.score, result.passed, extra
+                        store_attempt, sessions, user_id, sign.id, result.score, result.passed, extra, result.read_as
+                    )
+                    before = result.closest and await run_in_threadpool(
+                        seen_before, sessions, recogniser, user_id, sign, result.closest
                     )
                     await ws.send_json(
                         {
@@ -127,7 +151,10 @@ async def practice(
                             "score": result.score,
                             "passed": result.passed,
                             "closest": result.closest,
+                            "before": before,
                             "no_sign": result.no_sign,
+                            "unsure": result.unsure,
+                            "weak": weak_at(recogniser, sign.gloss),
                             "mastery": progress.mastery,
                             "streak": progress.streak,
                             "next_review_at": in_utc(progress.next_review_at).isoformat(),
