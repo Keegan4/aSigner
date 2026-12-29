@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import type { NextConfig } from "next";
 
@@ -28,6 +28,11 @@ const SECURITY_HEADERS = [
 const mediapipe = JSON.parse(readFileSync("node_modules/@mediapipe/tasks-vision/package.json", "utf8")) as {
   version: string;
 };
+/** Which of them are there compressed as well, for browsers that take that (all, over HTTPS): much smaller than Next's gzip. */
+const RUNTIME = "/mediapipe/wasm/:file(\\w+\\.EXT)";
+const COMPRESSED = { js: "text/javascript; charset=utf-8", wasm: "application/wasm" };
+const compressed = existsSync("public/mediapipe/wasm/vision_wasm_internal.wasm.br") ? Object.entries(COMPRESSED) : [];
+const TAKES_BROTLI = [{ type: "header" as const, key: "accept-encoding", value: ".*\\bbr\\b.*" }];
 
 const nextConfig: NextConfig = {
   ...(e2e && { distDir: ".next-e2e", typescript: { tsconfigPath: "e2e/tsconfig.json" } }),
@@ -62,20 +67,37 @@ const nextConfig: NextConfig = {
           { key: "ETag", value: `W/"${mediapipe.version}"` },
           // Next compares this as well, so it must never differ.
           { key: "Last-Modified", value: "Thu, 01 Jan 1970 00:00:00 GMT" },
+          { key: "Vary", value: "Accept-Encoding" },
         ],
       },
+      ...compressed.map(([ext, type]) => ({
+        source: RUNTIME.replace("EXT", ext),
+        has: TAKES_BROTLI,
+        headers: [
+          { key: "Content-Encoding", value: "br" },
+          { key: "Content-Type", value: type },
+        ],
+      })),
     ];
   },
   async rewrites() {
-    if (e2e) {
-      // Each worker of the browser tests has an API server of its own (e2e/ports.ts).
-      return Array.from({ length: 10 }, (_, worker) => ({
-        source: "/api/:path*",
-        has: [{ type: "header" as const, key: "host", value: `[^:]+:310${worker}` }],
-        destination: `http://localhost:810${worker}/api/:path*`,
-      }));
-    }
-    return [{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }];
+    const api = e2e
+      ? // Each worker of the browser tests has an API server of its own (e2e/ports.ts).
+        Array.from({ length: 10 }, (_, worker) => ({
+          source: "/api/:path*",
+          has: [{ type: "header" as const, key: "host", value: `[^:]+:310${worker}` }],
+          destination: `http://localhost:810${worker}/api/:path*`,
+        }))
+      : [{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }];
+    return {
+      beforeFiles: compressed.map(([ext]) => ({
+        source: RUNTIME.replace("EXT", ext),
+        has: TAKES_BROTLI,
+        destination: "/mediapipe/wasm/:file.br",
+      })),
+      afterFiles: api,
+      fallback: [],
+    };
   },
 };
 

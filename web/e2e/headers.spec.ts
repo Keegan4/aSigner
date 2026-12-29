@@ -56,6 +56,21 @@ test("the hand tracker's files are fetched again after an upgrade, but not after
   expect(await ask(etag.replace(version, "0.0.1"))).toBe(200);
 });
 
+test("the hand tracker's files come well compressed to browsers that take it, and as they are to others", async ({ request }) => {
+  for (const [name, type] of [
+    ["vision_wasm_internal.js", "text/javascript; charset=utf-8"],
+    ["vision_wasm_internal.wasm", "application/wasm"],
+  ]) {
+    const get = (encoding: string) => request.get(`/mediapipe/wasm/${name}`, { headers: { "Accept-Encoding": encoding } });
+    const [small, plain] = [await get("gzip, deflate, br, zstd"), await get("identity")];
+    expect(small.headers()).toMatchObject({ "content-encoding": "br", "content-type": type, vary: "Accept-Encoding" });
+    expect(plain.headers()).not.toHaveProperty("content-encoding");
+    expect(Number(small.headers()["content-length"])).toBeLessThan((await plain.body()).length / 4);
+    expect((await small.body()).equals(await plain.body())).toBe(true); // unpacked by Playwright
+    expect(small.headers().etag).toBe(plain.headers().etag);
+  }
+});
+
 test("another site cannot show the app in a frame", async ({ page, consoleErrors }) => {
   const other = createServer((_, res) => {
     res.setHeader("Content-Type", "text/html");
