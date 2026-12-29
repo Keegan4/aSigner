@@ -16,7 +16,8 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 import { Shell } from "@/components/ui/Shell";
 import { SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
-import { usePageUser } from "@/hooks/useSession";
+import { useScreenOn } from "@/hooks/useScreenOn";
+import { usePageUser, useSession } from "@/hooks/useSession";
 import { type ModelInfo, WS_URL } from "@/lib/api";
 import { otherUserSeen } from "@/lib/otherUser";
 import { forUser, OTHER_USER, TOO_MANY, TOO_MANY_TEXT } from "@/lib/reconnect";
@@ -39,8 +40,10 @@ type Sentence = Extract<Message, { type: "sentence" }>;
 type Status =
   | { kind: "empty" }
   | { kind: "loaded" }
-  | { kind: "running"; progress: number }
-  | { kind: "done" }
+  /** `progress` is null until the tracker is there. */
+  | { kind: "running"; progress: number | null }
+  /** `hand` is whether one was seen at all. */
+  | { kind: "done"; hand: boolean }
   | { kind: "stopped" }
   | { kind: "error"; message: string }
   | { kind: "signed-out" }
@@ -54,14 +57,14 @@ const time = (t: number) => `${t.toFixed(2)}s`;
 const percent = (p: number) => `${Math.round(p * 100)}%`;
 
 const SEEK_MS = 15_000;
-
-/** Waits for the video to show the frame at `t` seconds. */
-function seek(video: HTMLVideoElement, t: number) {
 /** Later than any video ends. */
 const PAST_THE_END = 1e7;
 
 /** Its message is a sentence to show. Whatever else goes wrong has words for programmers. */
 class Trouble extends Error {}
+
+/** Waits for the video to show the frame at `t` seconds. */
+function seek(video: HTMLVideoElement, t: number) {
   return new Promise<void>((resolve, reject) => {
     const clear = () => {
       clearTimeout(timer);
@@ -83,16 +86,16 @@ class Trouble extends Error {}
   });
 }
 
-const LOST = "The connection to the aSigner server was lost.";
-const NO_TRACKER =
-  "The hand tracker could not be started. Check your connection, and that graphics acceleration (WebGL) is on in this browser.";
 const UNPLAYABLE =
   "This browser cannot play that video. One from a phone may play in another browser, or once it is saved as MP4 (H.264).";
 const NO_PICTURE = "There is no picture in that file.";
+const LOST = "The connection to the aSigner server was lost.";
+const NO_TRACKER =
+  "The hand tracker could not be started. Check your connection, and that graphics acceleration (WebGL) is on in this browser.";
+const TRACKER_BROKE = "The hand tracker has stopped working. Try again.";
 const CONNECT_MS = 15_000;
 /** The server is silent for as long as it writes one sentence, 15 s at most. */
 const SILENCE_MS = 30_000;
-const TRACKER_BROKE = "The hand tracker has stopped working. Try again.";
 
 const failure = (message: string): Status =>
   message === "signed-out" || message === "other-user" ? { kind: message } : { kind: "error", message };
@@ -104,6 +107,8 @@ const failure = (message: string): Status =>
  */
 export function VideoTranslator() {
   const user = usePageUser();
+  // Said before a video is chosen, which signing in would lose. Not when it could not be found out: connecting may still tell.
+  const signedOut = !useSession().failed && user === null;
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const trackers = useRef<Trackers | null>(null);
@@ -111,6 +116,7 @@ export function VideoTranslator() {
   const socket = useRef<WebSocket | null>(null);
   /** Counts runs begun and ended. A run whose number has passed is over, whatever has begun since. */
   const run = useRef(0);
+  const hand = useRef(false);
   /** Every frame has been sent, and the rest is up to the server. */
   const ended = useRef(false);
   const patience = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -139,6 +145,8 @@ export function VideoTranslator() {
     };
   }, []);
 
+  useScreenOn(status.kind === "running"); // a phone that locks its screen would stop it
+
   function choose(file: File | undefined) {
     if (!file) return;
     stop();
@@ -151,14 +159,6 @@ export function VideoTranslator() {
     setSentences([]);
   }
 
-  /** Draws the current video frame (mirrored if asked) onto the canvas and returns its context. */
-  function paint() {
-    const video = videoRef.current!;
-    const canvas = canvasRef.current!;
-    const scale = Math.min(1, MAX_WIDTH / video.videoWidth);
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    const ctx = canvas.getContext("2d")!;
   /** Not for one that breaks off halfway, which `seek` notices. */
   function refuse(message: string) {
     if (status.kind !== "loaded") return;
@@ -168,8 +168,16 @@ export function VideoTranslator() {
     setStatus({ kind: "error", message });
   }
 
+  /** Draws the current video frame (mirrored if asked) onto the canvas and returns its context. */
+  function paint(mirrored = mirror) {
+    const video = videoRef.current!;
+    const canvas = canvasRef.current!;
+    const scale = Math.min(1, MAX_WIDTH / video.videoWidth);
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const ctx = canvas.getContext("2d")!;
     ctx.save();
-    if (mirror) {
+    if (mirrored) {
       ctx.translate(canvas.width, 0);
       ctx.scale(-1, 1);
     }
@@ -233,7 +241,7 @@ export function VideoTranslator() {
             break;
           case "done":
             socket.current = null;
-            setStatus({ kind: "done" });
+            setStatus({ kind: "done", hand: hand.current });
             ws.close();
             break;
           case "error":
@@ -259,10 +267,11 @@ export function VideoTranslator() {
     if (!video || !url) return;
     const mine = ++run.current;
     ended.current = false;
+    hand.current = false;
     setWindows([]);
     setGlosses([]);
     setSentences([]);
-    setStatus({ kind: "running", progress: 0 });
+    setStatus({ kind: "running", progress: null });
     // iOS loads no video until something plays it, which must follow a tap straight away.
     const loaded = video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA ? null : video.play();
     try {
@@ -276,7 +285,9 @@ export function VideoTranslator() {
       const [{ DrawingUtils, HandLandmarker }, tracking] = await Promise.all([
         import("@mediapipe/tasks-vision"),
         import("@/lib/tracking/landmarkers"),
-      ]);
+      ]).catch(() => {
+        throw new Trouble(NO_TRACKER);
+      });
       if (run.current !== mine) return; // before a connection is made that nobody would close
       const { detect } = tracking;
       closeTrackers.current = tracking.closeTrackers;
@@ -287,9 +298,7 @@ export function VideoTranslator() {
             console.warn(error); // MediaPipe's own words are a page of C++
             throw new Trouble(NO_TRACKER);
           }),
-      ]).catch(() => {
-        throw new Trouble(NO_TRACKER);
-      });
+      ]);
       if (run.current !== mine) {
         if (tracker !== trackers.current) tracking.closeTrackers(tracker);
         return;
@@ -299,21 +308,22 @@ export function VideoTranslator() {
       // One recorded in a browser does not say how long it is until its end has been looked for.
       if (!Number.isFinite(video.duration)) await seek(video, PAST_THE_END).catch(() => {});
       const base = lastMs.current + 1000;
-      let progress = 0;
+      let progress: number | null = null;
 
       for (let t = 0; t <= video.duration; t += 1 / rate) {
         if (run.current !== mine) return;
         await seek(video, t);
+        if (video.currentTime < t - 1 / rate) break; // it ends before it says
         const ctx = paint();
         const timeMs = base + t * 1000;
         lastMs.current = timeMs;
         const result = detect(tracker, ctx.canvas, timeMs);
-        for (const hand of result.hands) {
-          draw.drawConnectors(hand, HandLandmarker.HAND_CONNECTIONS, { color: "#f59e0b", lineWidth: 2 });
-          draw.drawLandmarks(hand, { color: "#fef3c7", radius: 2 });
+        hand.current ||= Boolean(result.leftHand || result.rightHand);
+        for (const points of result.hands) {
+          draw.drawConnectors(points, HandLandmarker.HAND_CONNECTIONS, { color: "#f59e0b", lineWidth: 2 });
+          draw.drawLandmarks(points, { color: "#fef3c7", radius: 2 });
         }
         const message = new ArrayBuffer(FRAME_SIZE * 4 + 8);
-        if (video.currentTime < t - 1 / rate) break; // it ends before it says
         new Float32Array(message, 0, FRAME_SIZE).set(packFrame(result));
         new DataView(message).setFloat64(FRAME_SIZE * 4, t, true);
         if (ws.readyState !== WebSocket.OPEN) throw new Trouble(LOST);
@@ -358,6 +368,7 @@ export function VideoTranslator() {
   }
 
   const running = status.kind === "running";
+  const progress = running ? (status.progress ?? 0) : 0;
   const finished = status.kind === "done" || status.kind === "stopped";
 
   return (
@@ -368,8 +379,8 @@ export function VideoTranslator() {
       width="wide"
       description={
         <>
-          Choose a recording of someone signing to see what the sign model reads, window by window. The video
-          stays in your browser: the server gets only the points tracked in it.
+          Choose a recording of someone signing to see what the sign model reads in it. The video stays in your
+          browser: the server gets only the points tracked in it.
         </>
       }
     >
@@ -395,7 +406,10 @@ export function VideoTranslator() {
                 label="Mirror the video"
                 checked={mirror}
                 disabled={running}
-                onChange={(e) => setMirror(e.target.checked)}
+                onChange={(e) => {
+                  setMirror(e.target.checked);
+                  if (videoRef.current?.videoWidth) paint(e.target.checked);
+                }}
               />
               <Switch
                 label="Save sentences to my history"
@@ -416,7 +430,7 @@ export function VideoTranslator() {
                   Stop
                 </Button>
               ) : (
-                <Button variant="primary" onClick={translate} disabled={!url || user === undefined}>
+                <Button variant="primary" onClick={translate} disabled={!url || user === undefined || signedOut}>
                   {finished ? "Translate again" : "Translate"}
                 </Button>
               )}
@@ -430,14 +444,20 @@ export function VideoTranslator() {
               <div className="flex items-center gap-3">
                 <Meter
                   kind="progress"
-                  value={status.progress}
+                  value={progress}
                   max={1}
                   label="Translation progress"
-                  valueText={percent(status.progress)}
+                  valueText={percent(progress)}
                 />
-                <span className="w-10 text-right text-xs text-muted tabular-nums">{percent(status.progress)}</span>
+                <span className="w-10 text-right text-xs text-muted tabular-nums">{percent(progress)}</span>
               </div>
             )}
+            <p role="status" className="text-xs text-muted empty:-mt-3">
+              {running &&
+                status.progress === null &&
+                "Getting the hand tracker ready. The first time, about 20 MB is downloaded."}
+              {status.kind === "done" && "Done."}
+            </p>
             {!url && <p className="text-xs text-muted">Choose a video first.</p>}
           </Step>
         </Card>
@@ -448,7 +468,11 @@ export function VideoTranslator() {
               {status.message}
             </Callout>
           )}
-          {status.kind === "signed-out" && <SignInPrompt role="alert" to="translate" />}
+          {status.kind === "signed-out" ? (
+            <SignInPrompt role="alert" to="translate" />
+          ) : (
+            signedOut && <SignInPrompt to="translate" />
+          )}
           {status.kind === "other-user" && <SomebodyElse />}
 
           {!url && (
@@ -468,7 +492,7 @@ export function VideoTranslator() {
               onError={() => refuse(UNPLAYABLE)}
               className="hidden"
             />
-            <canvas ref={canvasRef} className="h-auto w-full" />
+            <canvas ref={canvasRef} className="h-auto max-h-[60svh] w-full object-contain" />
           </div>
 
           {model && <ModelNote model={model} />}
@@ -479,7 +503,9 @@ export function VideoTranslator() {
                 Translation
               </SectionHeading>
               {sentences.length === 0 && glosses.length === 0 ? (
-                <p className="text-sm text-muted">No signs were recognised.</p>
+                <p className="text-sm text-muted">
+                  {status.kind === "done" && !status.hand ? "No hand was seen in the video." : "No signs were recognised."}
+                </p>
               ) : (
                 <>
                   <ul aria-live="polite" className="flex flex-col gap-2">

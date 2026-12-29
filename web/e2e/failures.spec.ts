@@ -2,7 +2,7 @@ import path from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { alert, expect, forgive, realPractice, show, test } from "./test";
+import { alert, expect, forgive, main, realPractice, show, test } from "./test";
 
 /** Every page that asks the server for something, and what it shows once it has it. */
 const PAGES: [path: string, content: (page: Page) => ReturnType<Page["locator"]>][] = [
@@ -489,5 +489,40 @@ test.describe("translating a video", () => {
     await start(page).click();
     await expect(read(page)).toContainText("A sentence.");
     await expect(alert(page)).toHaveCount(0);
+  });
+
+  test("says when there was no hand in the video", async ({ page }) => {
+    await choose(page);
+    await page.evaluate(() => void (window.e2eSign = null));
+    await start(page).click();
+    await expect(read(page)).toContainText("No hand was seen in the video.");
+    await page.evaluate(() => void (window.e2eSign = "A"));
+    await start(page).click();
+    await expect(read(page)).toContainText("A sentence.");
+  });
+
+  test("asks to sign in before a video is chosen", async ({ page, consoleErrors }) => {
+    await page.request.post("/api/auth/logout");
+    await choose(page);
+    await expect(main(page)).toContainText("Sign in with Google to translate.");
+    await expect(start(page)).toBeDisabled();
+    forgive(consoleErrors, /401 \(Unauthorized\)/);
+  });
+
+  test("shows the whole picture beside or above what is read in it, and mirrored when asked", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 500 });
+    await page.addInitScript(() => {
+      const scale = CanvasRenderingContext2D.prototype.scale;
+      CanvasRenderingContext2D.prototype.scale = function (x, y) {
+        Object.assign(window, { mirrored: x < 0 });
+        scale.call(this, x, y);
+      };
+    });
+    await choose(page);
+    const picture = main(page).locator("canvas");
+    await expect(picture).toHaveAttribute("width", "64");
+    expect((await picture.boundingBox())!.height).toBeLessThanOrEqual(300);
+    await page.getByRole("switch", { name: "Mirror the video" }).press("Space");
+    await expect.poll(() => page.evaluate(() => "mirrored" in window && window.mirrored)).toBe(true);
   });
 });
