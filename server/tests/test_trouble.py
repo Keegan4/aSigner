@@ -1,5 +1,6 @@
 """What is wrong with the server is one plain line in its log, however many requests it fails."""
 import errno
+from inspect import iscoroutinefunction
 
 import httpx
 import pytest
@@ -10,7 +11,7 @@ from starlette.websockets import WebSocketDisconnect
 from app.core import trouble
 from app.core.config import get_settings
 from app.core.db import get_session_factory
-from app.main import app
+from app.main import app, health
 from app.services import clips, sentence
 from tests.test_clips import clip_bytes
 from tests.test_practice import ORIGIN
@@ -99,6 +100,11 @@ def test_a_sentence_model_that_fails_is_one_line(signed_in, monkeypatch, caplog,
     mine = [r.getMessage() for r in caplog.records if r.name == trouble.__name__]
     assert len(mine) == 1 and mine[0].startswith("The sentence model 'm' at http") and mine[0].endswith(line)
     assert "GOOD" not in mine[0]
+
+
+def test_health_needs_no_thread():
+    """While the database hangs, every thread waits for it, and the answer would have to wait for one."""
+    assert iscoroutinefunction(health)
 
 
 def test_what_stays_wrong_is_said_again_later_with_how_often(monkeypatch, caplog):

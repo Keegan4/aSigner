@@ -43,8 +43,8 @@ def explain(exc: Exception) -> bool:
     if isinstance(exc, PoolTimeout):
         say(
             "pool",
-            "Every database connection was in use for %g s, so requests are refused. DB_POOL_SIZE and "
-            "DB_MAX_OVERFLOW set how many there are; docs/capacity.md says what they are enough for.",
+            "Every database connection was in use for %g s, so requests are refused. Unless very many people are "
+            "there, the database has stopped answering.",
             get_settings().db_pool_timeout,
         )
     elif isinstance(exc, OperationalError):

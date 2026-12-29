@@ -80,8 +80,9 @@ def not_as_expected(_: Request, exc: RequestValidationError):
     return JSONResponse({"detail": [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]}, status_code=422)
 
 
+# Not a plain function: that would wait for a thread, which it does not get while all of them wait for the database.
 @app.get("/api/health")
-def health():
+async def health():
     """The process is up. Says nothing about what it depends on; see /api/ready."""
     return {"status": "ok"}
 
