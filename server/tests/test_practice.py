@@ -16,7 +16,7 @@ from app.recognition.features import (
 )
 from app.recognition.recogniser import get_recogniser
 from app.routes.deps import learnt_signs
-from app.services.practice import MAX_MASTERY, REVIEW_DAYS, record_attempt, score_clip
+from app.services.practice import MAX_MASTERY, REVIEW_DAYS, hold_lost_hands, record_attempt, score_clip
 from app.ws import practice as ws_module
 
 ORIGIN = {"origin": "http://localhost:3000"}
@@ -204,6 +204,38 @@ def test_idle_is_reported_as_no_sign_not_as_a_confusion():
     Idle.predict = lambda self, frames: np.array([0.45, 0.15, 0.4])
     result = score_clip(Idle(), frames, "A")
     assert (result.passed, result.unsure, result.no_sign, result.read_as) == (False, True, False, "A")
+
+
+def test_without_a_hand_there_is_no_sign_whatever_the_model_says():
+    class Sure:
+        labels = ["A", "B", IDLE_LABEL]
+
+        def predict(self, frames):
+            return np.array([0.9, 0.05, 0.05])
+
+    frame = np.frombuffer(recorded_frame(0), dtype="<f4").copy()
+    assert score_clip(Sure(), [frame], "A").passed
+    frame[:POSE] = 0
+    result = score_clip(Sure(), [frame] * 10, "A")
+    assert (result.passed, result.score, result.no_sign, result.read_as) == (False, 0, True, IDLE_LABEL)
+
+
+@pytest.mark.parametrize("hand", [0, RIGHT_HAND])
+def test_a_hand_lost_for_a_moment_is_held(hand):
+    clip = np.zeros((12, FRAME_SIZE), dtype=np.float32)
+    clip[:, POSE:] = 5
+    points = slice(hand, hand + HAND_POINTS * 3)
+    clip[:, points] = np.arange(1, 13)[:, None]
+    clip[0, points] = 0  # not seen yet: nothing to hold
+    clip[3:7, points] = 0  # a third of the clip
+    lost = clip.copy()
+    held = hold_lost_hands(clip)
+    assert held[:, points.start].tolist() == [0, 2, 3, 3, 3, 8, 8, 8, 9, 10, 11, 12]
+    assert (clip == lost).all()
+    held[:, points] = clip[:, points]
+    assert (held == clip).all()  # nothing else changes
+    clip[7, points] = 0  # longer than that, it may have been taken down
+    assert (hold_lost_hands(clip) == clip).all()
 
 
 def own_test(clips: int, top1: float) -> dict:

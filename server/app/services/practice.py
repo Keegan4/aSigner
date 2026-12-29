@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import Attempt, Progress, now
-from app.recognition.features import IDLE_LABEL, WINDOW_SECONDS, normalise
+from app.recognition.features import IDLE_LABEL, LEFT_HAND, POSE, RIGHT_HAND, WINDOW_SECONDS, normalise
 from app.recognition.recogniser import Recogniser
 
 # Used unless the recogniser carries its own `pass_score` (chosen from the
@@ -16,6 +16,8 @@ from app.recognition.recogniser import Recogniser
 PASS_SCORE = 0.6
 MIN_FRAMES = 5
 MAX_FRAMES = 300  # about ten seconds; older frames are dropped
+# A hand lost for up to this share of an attempt and then seen again is held where it was.
+HOLD_SHARE = 1 / 3
 
 # Days until the next review, indexed by mastery after a successful attempt.
 REVIEW_DAYS = (0, 1, 3, 7, 14, 30)
@@ -53,9 +55,29 @@ def last_window(frames: list[tuple[float, np.ndarray]]) -> list[np.ndarray]:
     return [frame for at, frame in frames if newest - at <= WINDOW_SECONDS]
 
 
+def hold_lost_hands(clip: np.ndarray) -> np.ndarray:
+    """Raw frames with a hand that tracking lost for a moment put back, as in the nearest frame that has it.
+
+    To the model a hand that comes and goes is one that moves, and it reads I as J.
+    """
+    held = clip.copy()
+    for hand in (slice(LEFT_HAND, RIGHT_HAND), slice(RIGHT_HAND, POSE)):
+        seen = np.flatnonzero(clip[:, hand].any(axis=1))
+        for before, after in zip(seen, seen[1:]):
+            if after - before - 1 <= HOLD_SHARE * len(clip):
+                middle = (before + after) // 2 + 1
+                held[before + 1 : middle, hand] = clip[before, hand]
+                held[middle:after, hand] = clip[after, hand]
+    return held
+
+
 def score_clip(recogniser: Recogniser, frames: list[np.ndarray], target: str) -> Score:
     """Score raw frames against the target gloss, which must be one of the model's labels."""
-    clip = np.stack([normalise(frame) for frame in frames])
+    raw = np.stack(frames)
+    if not raw[:, :POSE].any():
+        # The model has not learnt what this looks like and calls it BAD, which would pass for whoever practises that.
+        return Score(score=0.0, passed=False, read_as=IDLE_LABEL, no_sign=True)
+    clip = np.stack([normalise(frame) for frame in hold_lost_hands(raw)])
     probabilities = np.asarray(recogniser.predict(clip), dtype=np.float64)
     index = recogniser.labels.index(target)
     score = float(probabilities[index])
