@@ -9,6 +9,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app import routes, ws
 from app.core.config import get_settings
 from app.core.db import get_session_factory
+from app.core.origin import OwnPagesOnly
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services import sessions
 from app.services.sentence import close_client
@@ -37,6 +38,7 @@ app.add_middleware(
     https_only=settings.frontend_url.startswith("https://"),
     max_age=int(sessions.LIFETIME.total_seconds()),
 )
+app.add_middleware(OwnPagesOnly)  # the last one added is the first one asked
 
 app.include_router(routes.router)
 app.include_router(ws.router)

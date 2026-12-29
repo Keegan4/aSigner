@@ -203,6 +203,22 @@ test("a page left open gives nobody the data of whoever signs in since", async (
   forgive(consoleErrors, /401 \(Unauthorized\)|409 \(Conflict\)/);
 });
 
+test("another app on this host can neither store nor sign out for whoever is signed in", async ({ page, consoleErrors }) => {
+  await page.goto(`${API}/api/health`); // another port, so another origin, but the same site: the cookie goes along
+  const send = (path: string, body: string) =>
+    page.evaluate(
+      ([url, text]) =>
+        fetch(url, { method: "POST", mode: "no-cors", credentials: "include", body: text && new Uint8Array(1024 * 5) })
+          .then(() => "sent"),
+      [`${WEB}${path}`, body],
+    );
+  expect(await send("/api/clips?label=A&fps=30", "a take")).toBe("sent");
+  expect(await send("/api/auth/logout", "")).toBe("sent");
+  expect(await account(page)).toBe(200);
+  expect(await (await page.request.get("/api/clips/counts")).json()).toEqual({ A: 2, _idle: 1 });
+  consoleErrors.length = 0; // the browser says that it was refused
+});
+
 test("another origin cannot delete the account, on this site or off it", async ({ page, consoleErrors }) => {
   for (const [from, to] of [
     [`${WEB.replace("localhost", "127.0.0.1")}/`, `${WEB}/api/me`], // another site
