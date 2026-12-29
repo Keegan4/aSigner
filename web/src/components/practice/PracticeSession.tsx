@@ -47,6 +47,7 @@ const RECORD_MS = CLIP_SECONDS * 1000;
 const unsure = new Set<number>();
 
 const LEFT = "That attempt was cut short when you left the page. Try it again.";
+const CAMERA_ENDED = "The camera stopped during that attempt. Try it again.";
 
 type Link_ = "connecting" | ConnectionState;
 type Phase =
@@ -425,7 +426,13 @@ export function PracticeSession({
         className="mx-auto w-full max-w-[max(20rem,calc((100svh-14rem)*4/3))] scroll-my-28 lg:scroll-mt-4 short:max-w-none short:scroll-mt-24 short:scroll-mb-4"
       >
         <CameraStage overlay={overlay}>
-          <CameraTracker onFrame={onFrame} onEnd={cameraEnded} />
+          <CameraTracker
+            onFrame={onFrame}
+            onEnd={() => {
+              cameraEnded();
+              if (recording.current) abandon(CAMERA_ENDED); // its last picture was tracked until this was noticed
+            }}
+          />
         </CameraStage>
       </div>
 

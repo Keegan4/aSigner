@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { comeBack, expect, returnTo, test } from "./test";
+import { alert, comeBack, expect, realPractice, record, result, returnTo, test } from "./test";
 
 /** What a phone does by itself while somebody records takes: it locks its screen and takes the camera away. */
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
@@ -39,4 +39,46 @@ test("the screen stays on during a run, and no longer", async ({ page }) => {
   await expect.poll(held).toBe(1);
   await page.keyboard.press("Escape");
   await expect.poll(held).toBe(0);
+});
+
+/** Has the camera end 0.4 s into the next recording. As browsers do, it goes on giving its last picture. */
+const cameraEndsMidway = (page: Page) =>
+  page.evaluate(() => {
+    const stream = document.createElement("canvas").captureStream();
+    document.querySelector<HTMLVideoElement>("[data-testid=fake-camera] video")!.srcObject = stream;
+    new MutationObserver((_, watching) => {
+      if (!document.body.innerText.includes("Recording: keep signing.")) return;
+      watching.disconnect();
+      setTimeout(() => stream.getTracks().forEach((track) => track.stop()), 400);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+const withPicture = (page: Page) => page.addInitScript(() => void (window.e2eCamera = [640, 480]));
+
+for (const path of ["/record", "/train"])
+  test(`${path}: a take during which the camera ended is not kept`, async ({ page }) => {
+    let sent = 0;
+    page.on("request", (r) => void (/\/api\/(clips|training\/samples)\?/.test(r.url()) && sent++));
+    await withPicture(page);
+    await page.goto(path);
+    await page.getByRole("switch", { name: /^Keep going/ }).press("Space");
+    await expect(button(page, "Record")).toBeEnabled();
+    await cameraEndsMidway(page);
+    await button(page, "Record").click();
+    await expect(alert(page)).toContainText("The camera stopped during that take. Record it again.");
+    expect(sent).toBe(0);
+    await button(page, "Record").click(); // the run is over, and the camera is back
+    await expect(target(page)).toContainText("1 of 25");
+  });
+
+test("an attempt during which the camera ended is not scored", async ({ page }) => {
+  await withPicture(page);
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/practice");
+  await expect(record(page)).toBeEnabled();
+  await cameraEndsMidway(page);
+  await record(page).click();
+  await expect(alert(page)).toContainText("The camera stopped during that attempt. Try it again.");
+  expect((await (await page.request.get("/api/me/stored")).json()).attempts).toBe(0);
+  await record(page).click();
+  await expect(result(page)).toContainText("Recognised");
 });

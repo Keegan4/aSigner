@@ -53,6 +53,7 @@ export type SetAside = { take: NewTake; why: string };
 const IDLE: TakePhase = { name: "idle" };
 
 const LEFT = "That take was cut short when you left the page. Record it again.";
+const CAMERA_ENDED = "The camera stopped during that take. Record it again.";
 
 /**
  * Records takes of `sign`: one for each `record()`, or with `handsFree` one after
@@ -213,19 +214,22 @@ export function useTakes({
     };
   }, [begin, label]);
 
-  // The camera stops with the page, and what is left of the take would be kept as if it were the whole sign.
+  /** Drops the take being recorded, if any: what there is of it would be kept as if it were the whole sign. */
+  const cut = useCallback((text: string) => {
+    if (!buffer.current) return;
+    clearTimeout(timer.current);
+    buffer.current = null;
+    setRun(false);
+    setPhase(IDLE);
+    setMessage({ tone: "danger", text });
+  }, [setPhase, setRun]);
+
+  // The camera stops with the page.
   useEffect(() => {
-    const check = () => {
-      if (document.visibilityState !== "hidden" || !buffer.current) return;
-      clearTimeout(timer.current);
-      buffer.current = null;
-      setRun(false);
-      setPhase(IDLE);
-      setMessage({ tone: "danger", text: LEFT });
-    };
+    const check = () => document.visibilityState === "hidden" && cut(LEFT);
     document.addEventListener("visibilitychange", check);
     return () => document.removeEventListener("visibilitychange", check);
-  }, [setPhase, setRun]);
+  }, [cut]);
 
   // Leaving the page only hides it, and nothing may be recorded meanwhile.
   useEffect(() => () => setRun(false), [setRun]);
@@ -334,6 +338,8 @@ export function useTakes({
     running,
     message,
     onFrame,
+    /** To be called when the camera has ended. Until that is noticed its last picture goes on coming. */
+    cameraEnded: () => cut(CAMERA_ENDED),
     record,
     stop,
     undo,

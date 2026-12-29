@@ -133,7 +133,7 @@ So that the home page, a lesson and a sign's practice page can be read before th
 ### Camera and tracking
 
 - Signed out, a sign's practice page, the quiz's "Make the sign" and `/translate` ask to sign in and leave the camera alone. `/check` and the demo mode of practice work signed out.
-- A camera that a phone ended (locked, in a call, in another app) is started again (`useCameraEnd.ts`). Chromium goes on counting `currentTime` on the last picture, so the tracker would go on reading it, and a take would hold a hand that stands still.
+- A camera that a phone ended (locked, in a call, in another app) is started again (`useCameraEnd.ts`). Chromium goes on counting `currentTime` on the last picture, so the tracker would go on reading it, and a take would hold a hand that stands still. So a take or attempt during which the camera ended is dropped, also when the page was never hidden, as with a camera that was unplugged.
 - Until its first frame the camera view says that the video stays in the browser and that the server gets only the points (`Camera.tsx`). See "MediaPipe reports to Google" below before widening that claim. Record waits for that frame (`useCameraRuns`).
 - Practice scrolls the camera, an attempt's outcome and the score at the end into view (`bringIntoView`), because they do not all fit on a phone or a laptop. A page come back to stays at its top. In a very low window the buttons are beside the camera (`short:` in `globals.css`).
 - An attempt or take needs 5 tracked frames in its second (`MIN_FRAMES`), so a device below 4 a second never gets one and below 5 only sometimes. The page then names the measured rate and what may help (`lib/frameRate.ts`). The live translator says the same once it has been below 5 for 5 seconds.

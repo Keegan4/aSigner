@@ -207,7 +207,13 @@ export function TakeRecorder({
               )
             }
           >
-            <CameraTracker onFrame={onFrame} onEnd={cameraEnded} />
+            <CameraTracker
+              onFrame={onFrame}
+              onEnd={() => {
+                cameraEnded();
+                takes.cameraEnded();
+              }}
+            />
           </CameraStage>
         </div>
 
