@@ -13,7 +13,7 @@ import { Stat, StatGrid } from "@/components/ui/Stat";
 import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
 import { getJson, type LessonSummary, type Progress, type SignProgress } from "@/lib/api";
-import { canScore } from "@/lib/guided";
+import { canScore, practised } from "@/lib/guided";
 import { practiceHref } from "@/lib/links";
 import { loadRecent } from "@/lib/recent";
 import { comeBack, reviewDay } from "@/lib/review";
@@ -50,7 +50,8 @@ export function ProgressView() {
   const due = progress.signs.filter((s) => s.due);
   const unscored = progress.signs.filter((s) => !canScore(s)).length;
   const mastered = progress.signs.filter((s) => s.mastery === max).length;
-  const total = lessons.reduce((sum, l) => sum + l.sign_count, 0);
+  const total = lessons.reduce((sum, l) => sum + practised(l, progress).of, 0);
+  const beyond = lessons.reduce((sum, l) => sum + l.sign_count, 0) - total;
   const practise = (s: SignProgress) => practiceHref({ id: s.sign_id, lesson: s.category });
 
   return (
@@ -67,6 +68,12 @@ export function ProgressView() {
         <p className="text-sm text-muted">
           The installed sign model cannot score {unscored} of the signs you have practised.{" "}
           {unscored === 1 ? "Its review waits" : "Their reviews wait"} until it can.
+        </p>
+      )}
+      {beyond > 0 && (
+        <p className="text-sm text-muted">
+          {beyond} more {beyond === 1 ? "sign" : "signs"} in the lessons cannot be scored yet, and{" "}
+          {beyond === 1 ? "is" : "are"} not counted here.
         </p>
       )}
       {progress.signs.length === 0 && (
@@ -134,7 +141,7 @@ export function ProgressView() {
                 {lesson.title}
               </h2>
               <p className="text-sm text-muted tabular-nums">
-                {signs.length} of {lesson.sign_count} practised
+                {signs.length} of {practised(lesson, progress).of} practised
               </p>
             </div>
             <div className="overflow-x-auto">

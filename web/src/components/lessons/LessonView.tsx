@@ -160,7 +160,7 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
       </ul>
       {!described && (
         <p className="text-sm text-muted">
-          {shown ? "Descriptions await review by an SgSL signer." : "There are no demonstrations or descriptions here yet."}
+          {shown ? "Descriptions await review by an SgSL signer." : "There are no demonstrations or descriptions here yet. The SgSL Sign Bank shows the signs, and needs no camera."}
         </p>
       )}
     </Shell>

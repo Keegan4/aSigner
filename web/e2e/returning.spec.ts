@@ -15,7 +15,7 @@ test("an app left open says what has fallen due since", async ({ page, api, cons
     await api.reset({ tried: ["A", "B"] });
     await page.goto(path);
     await expect(main(page)).toContainText(before);
-    await expect(main(page)).toContainText(path === "/" ? "2 of 26 practised" : before);
+    await expect(main(page)).toContainText(path === "/" ? "2 of 9 practised" : before);
     await expect(main(page)).not.toContainText(after);
     await api.reset({ due: ["A", "B"] }); // three days later
     await comeBack(page);
@@ -312,7 +312,7 @@ test("signs that a new model cannot score are not due, and their reviews wait", 
   await api.reset({ due: ["D", "GOOD"], tried: ["A"] });
   const next = /1 sign comes back on \w+ \w+\./;
   await page.goto("/");
-  await expect(main(page)).toContainText("1 of 24 practised");
+  await expect(main(page)).toContainText("1 of 1 practised");
   await expect(main(page).getByRole("link", { name: /due/ })).toHaveCount(0);
   await expect(main(page)).toContainText(next);
   await page.goto("/progress");

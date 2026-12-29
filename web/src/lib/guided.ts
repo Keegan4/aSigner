@@ -10,6 +10,16 @@ const REPEATS = 2;
 export const canScore = (sign: Pick<Sign, "can_score">) => sign.can_score !== false;
 
 /**
+ * How many of a lesson's signs have been practised, of how many. Signs that the model has not learnt are left out,
+ * since no practice would ever fill that gap, but for one that was practised with an earlier model.
+ */
+export function practised(lesson: LessonSummary, progress: Progress): { done: number; of: number } {
+  const mine = progress.signs.filter((s) => s.category === lesson.slug);
+  const known = lesson.can_score_count;
+  return { done: mine.length, of: known === null ? lesson.sign_count : known + mine.filter((s) => !canScore(s)).length };
+}
+
+/**
  * What to do next in a lesson: signs not tried yet, in the lesson's order, with
  * some that are due in between, longest overdue first. Signs that cannot be
  * scored are left out, since nothing would ever mark them as tried. `later`

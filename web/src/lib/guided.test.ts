@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Lesson, LessonSummary, Progress } from "./api";
-import { nextLesson, nextSigns } from "./guided";
+import { nextLesson, nextSigns, practised } from "./guided";
 
 /** Signs 1 to `count`; those in `unlearnt` cannot be scored. */
 const lesson = (count: number, unlearnt: number[] = []) =>
@@ -22,6 +22,21 @@ const progress = (days: Record<number, number>, category = "words") =>
   }) as unknown as Progress;
 
 const ids = (...args: Parameters<typeof nextSigns>) => nextSigns(...args).map((s) => s.id);
+
+describe("practised", () => {
+  const words = (known: number | null) => ({ slug: "words", sign_count: 24, can_score_count: known }) as LessonSummary;
+  const tried = (...canScore: boolean[]) =>
+    ({ signs: canScore.map((can_score, i) => ({ sign_id: i, category: "words", can_score })) }) as unknown as Progress;
+
+  it("counts out of the signs that can be scored, so that a lesson can be complete", () => {
+    expect(practised(words(8), tried(...Array(8).fill(true)))).toEqual({ done: 8, of: 8 });
+    expect(practised(words(null), tried(true))).toEqual({ done: 1, of: 24 });
+  });
+
+  it("counts a sign that was practised with an earlier model on both sides", () => {
+    expect(practised(words(8), tried(true, false))).toEqual({ done: 2, of: 9 });
+  });
+});
 
 describe("nextSigns", () => {
   it("starts with the first signs, in the lesson's order", () => {

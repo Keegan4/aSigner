@@ -64,6 +64,24 @@ test("a lesson that is done says so, and leaves the signs that cannot be scored"
   await expect(page.getByText("Sign 1 of 1")).toBeVisible();
 });
 
+test("the last sign of a lesson says that it was, and every page counts the lesson as complete", async ({ page, api }) => {
+  await api.reset({ tried: [..."BCEFGHIJ"] });
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/learn");
+  await page.getByRole("button", { name: "Record" }).click();
+  await page.getByRole("button", { name: "Finish" }).click();
+  const main = page.getByRole("main").filter({ visible: true });
+  await expect(main).toContainText("You have tried every sign in this lesson that can be scored.");
+  await page.goto("/");
+  await expect(main).toContainText("17 of its signs cannot be scored yet.");
+  await expect(main).toContainText("9 of 9 practised");
+  await expect(main).not.toContainText("0 of 0");
+  await page.goto("/progress");
+  await expect(main.locator("dl")).toContainText("9 of 9");
+  await expect(main).toContainText("41 more signs in the lessons cannot be scored yet, and are not counted here.");
+  await expect(main).toContainText("9 of 9 practised");
+});
+
 // The stand-in model has learnt letters alone, and this lesson has none.
 test("a lesson of which the model knows nothing says that it cannot be scored yet", async ({ page, api }) => {
   await api.reset({ tried: ["HOME"] }); // with an earlier model

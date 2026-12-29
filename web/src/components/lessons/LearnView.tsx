@@ -85,7 +85,9 @@ function Next({
     );
   }
   const queue = state.status === "ready" ? (state.data ?? []) : null;
-  if (queue?.length === 0) return null;
+  if (queue?.length === 0) {
+    return <p className="basis-full font-medium">You have tried every sign in this lesson that can be scored.</p>;
+  }
   return (
     <Button
       variant="primary"

@@ -21,7 +21,7 @@ import { useLoad } from "@/hooks/useLoad";
 import { useSession } from "@/hooks/useSession";
 import { useTrackingAhead } from "@/hooks/useTrackingAhead";
 import { getJson, type LessonSummary, type Progress } from "@/lib/api";
-import { nextLesson } from "@/lib/guided";
+import { nextLesson, practised } from "@/lib/guided";
 import { comeBack } from "@/lib/review";
 
 /** `ahead`: the lessons as they are in the HTML, until the browser has asked for itself. */
@@ -197,6 +197,8 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
 function LessonCard({ lesson, progress }: { lesson: LessonSummary; progress: Progress | null }) {
   // Progress rows carry their lesson's slug as `category`.
   const mine = progress?.signs.filter((s) => s.category === lesson.slug) ?? [];
+  const { done, of } = progress ? practised(lesson, progress) : { done: 0, of: 0 };
+  const unscored = lesson.can_score_count === null ? 0 : lesson.sign_count - lesson.can_score_count;
   const mastered = progress ? mine.filter((s) => s.mastery === progress.max_mastery).length : 0;
   return (
     <Card interactive className="flex w-full flex-col gap-4">
@@ -208,23 +210,25 @@ function LessonCard({ lesson, progress }: { lesson: LessonSummary; progress: Pro
         </h3>
         <Badge className="shrink-0 tabular-nums">{lesson.sign_count} signs</Badge>
       </div>
-      <p className="text-sm text-muted">{lesson.summary}</p>
+      <p className="text-sm text-muted">
+        {lesson.summary}
+        {unscored > 0 && ` ${unscored} of its signs cannot be scored yet.`}
+      </p>
       {/* One line with progress or without, which comes later. */}
       <div className="mt-auto flex min-h-5 flex-wrap items-center gap-x-2 text-xs text-muted">
-        {progress ? (
+        {of > 0 ? (
           <>
             <span>
-              <span className="font-semibold text-foreground tabular-nums">{mine.length}</span> of{" "}
-              {lesson.sign_count} practised
+              <span className="font-semibold text-foreground tabular-nums">{done}</span> of {of} practised
             </span>
             <Meter
               kind="progress"
               size="sm"
               tone="success"
-              value={mine.length}
-              max={Math.max(1, lesson.sign_count)}
+              value={done}
+              max={of}
               label={`${lesson.title}: signs practised`}
-              valueText={`${mine.length} of ${lesson.sign_count}`}
+              valueText={`${done} of ${of}`}
               className="w-auto min-w-6 flex-1"
             />
             {mastered > 0 && <span className="tabular-nums">{mastered} mastered</span>}
