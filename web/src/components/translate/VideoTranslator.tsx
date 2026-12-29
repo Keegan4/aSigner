@@ -23,6 +23,7 @@ import { otherUserSeen } from "@/lib/otherUser";
 import { forUser, OTHER_USER, TOO_MANY, TOO_MANY_TEXT } from "@/lib/reconnect";
 import { FRAME_SIZE, packFrame } from "@/lib/tracking/features";
 import type { Trackers } from "@/lib/tracking/landmarkers";
+import { inCameraShape } from "@/lib/videoShape";
 
 /** Messages of the server's /ws/translate-video endpoint (server/app/ws/translate.py). */
 type Message =
@@ -324,7 +325,9 @@ export function VideoTranslator() {
           draw.drawLandmarks(points, { color: "#fef3c7", radius: 2 });
         }
         const message = new ArrayBuffer(FRAME_SIZE * 4 + 8);
-        new Float32Array(message, 0, FRAME_SIZE).set(packFrame(result));
+        new Float32Array(message, 0, FRAME_SIZE).set(
+          packFrame(inCameraShape(result, video.videoWidth, video.videoHeight)),
+        );
         new DataView(message).setFloat64(FRAME_SIZE * 4, t, true);
         if (ws.readyState !== WebSocket.OPEN) throw new Trouble(LOST);
         ws.send(message);

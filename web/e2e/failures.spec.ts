@@ -2,6 +2,7 @@ import path from "node:path";
 
 import type { Page } from "@playwright/test";
 
+import { POSE } from "../src/lib/tracking/features";
 import { alert, expect, forgive, main, realPractice, show, test } from "./test";
 
 /** Every page that asks the server for something, and what it shows once it has it. */
@@ -499,6 +500,27 @@ test.describe("translating a video", () => {
     await page.evaluate(() => void (window.e2eSign = "A"));
     await start(page).click();
     await expect(read(page)).toContainText("A sentence.");
+  });
+
+  test("sends what is tracked in an upright video as a camera would see it", async ({ page }) => {
+    const shoulders: number[] = [];
+    await page.routeWebSocket("**/ws/translate-video", (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((message) => {
+        if (typeof message !== "string") for (const at of [11, 12]) shoulders.push(message.readFloatLE((POSE + at * 3) * 4));
+        server.send(message);
+      });
+    });
+    await page.addInitScript(() => {
+      Object.defineProperty(HTMLVideoElement.prototype, "videoWidth", { get: () => 1080 });
+      Object.defineProperty(HTMLVideoElement.prototype, "videoHeight", { get: () => 1920 });
+    });
+    await choose(page);
+    await start(page).click();
+    await expect(start(page)).toHaveText("Translate again");
+    // Tracked at 0.6 and 0.4 of the width.
+    expect(shoulders[0]).toBeCloseTo(0.5 + (0.1 * (9 / 16)) / (4 / 3));
+    expect(shoulders[1]).toBeCloseTo(0.5 - (0.1 * (9 / 16)) / (4 / 3));
   });
 
   test("asks to sign in before a video is chosen", async ({ page, consoleErrors }) => {
