@@ -73,6 +73,7 @@ def _store_clip(
     )
     if not known:
         raise HTTPException(404, "Unknown sign.")
+    db.commit()  # gives the connection back: the folder may be slow, or being read for somebody else
     try:
         frames = decode_take(body)
     except ValueError as e:
