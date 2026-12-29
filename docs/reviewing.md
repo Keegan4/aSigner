@@ -36,7 +36,7 @@ Check: a pass needs the sign to be the likeliest and to reach the pass score; `e
 Check: both layouts are the same 256 numbers. A mistake here raises no error, only worse answers, and takes stored meanwhile stay wrong. `inCameraShape` is new in 38: it must leave a 4:3 picture as it is.
 
 **9. Takes that are not saved yet** (`web/src/hooks/useTakes.ts`, `services/discarded.py`).
-Check: whatever fails, a good take goes to `unsaved` and stays on the page; the same take sent twice is kept once; one that was discarded is refused when it comes late. The last holds within one server process only.
+Check: a good take that could not be sent goes to `unsaved` and stays on the page (not one refused because there are too many of the sign); the same take sent twice is kept once; one that was discarded is refused when it comes late. The last holds within one server process only.
 
 **10. Sentences when the server stops** (`services/translations.py`, `ws/writer.py`).
 Check: whatever is under way is stored when it is cancelled, once, and as its glosses if the model had not answered.
