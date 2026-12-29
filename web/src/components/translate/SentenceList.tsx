@@ -2,8 +2,10 @@ import { memo } from "react";
 
 import { Card } from "@/components/ui/Card";
 import { GlossTokens } from "@/components/ui/Gloss";
+import { SignsRead } from "@/components/translate/SignsRead";
 import type { Translation } from "@/lib/api";
 import { MOST_SHOWN, type PendingSentence } from "@/lib/pendingSentences";
+import { shownText } from "@/lib/translation";
 
 /**
  * Finished sentences, newest first, under those the server is still writing.
@@ -41,12 +43,12 @@ export const SentenceList = memo(function SentenceList({
       {sentences.length === 0 && pending.length === 0 && (
         <p className="text-sm text-muted">Finished sentences appear here and are saved.</p>
       )}
-      {/* Always there and never hidden, so that the first sentence is announced as well. The margin takes back the gap above. */}
-      <ul aria-live="polite" aria-label="Written" className="flex flex-col gap-3 empty:-mt-3">
+      {/* Not announced here: LastSentence does that. The margin takes back the gap above. */}
+      <ul aria-label="Written" className="flex flex-col gap-3 empty:-mt-3">
         {sentences.map((s) => (
           <Card as="li" key={s.id} padding="sm" className="flex flex-col gap-2 sm:px-4">
-            <p className="text-lg font-medium text-foreground">{s.sentence}</p>
-            <GlossTokens glosses={s.glosses} size="sm" />
+            <p className="text-lg font-medium text-foreground">{shownText(s)}</p>
+            <SignsRead translation={s} />
           </Card>
         ))}
       </ul>

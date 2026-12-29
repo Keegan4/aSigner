@@ -58,8 +58,8 @@ export function AccountView() {
             are scored and not kept.
           </li>
           <li>
-            <strong className="font-semibold">Translations:</strong> the signs that were read, the sentence and the time.
-            You can delete them one by one under <TextLink href="/translations">Past translations</TextLink>.
+            <strong className="font-semibold">Translations:</strong> the signs that were read, the sentence, your
+            correction of it if you made one, and the time. You can delete them one by one under <TextLink href="/translations">Past translations</TextLink>.
           </li>
           <li>
             <strong className="font-semibold">Recorded clips:</strong> what you saved on{" "}

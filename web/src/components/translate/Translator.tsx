@@ -12,6 +12,7 @@ import {
   type Prediction,
   PredictionsPanel,
 } from "@/components/translate/DebugPanels";
+import { LastSentence } from "@/components/translate/LastSentence";
 import { SentenceList } from "@/components/translate/SentenceList";
 import { type LiveSeen, TrainedSignsPanel } from "@/components/translate/TrainedSignsPanel";
 import { StatusDot } from "@/components/ui/Badge";
@@ -57,6 +58,9 @@ export function Translator() {
   const socket = useRef<ReconnectingSocket | null>(null);
   const heardAt = useRef(0);
   const speakRef = useRef(false);
+  // A sentence is being shown to somebody or corrected, so the hands in view are not signing.
+  const awayRef = useRef(false);
+  const onAway = useCallback((away: boolean) => void (awayRef.current = away), []);
   const [link, setLink] = useState<Link_>("connecting");
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [glosses, setGlosses] = useState<string[]>([]);
@@ -136,6 +140,7 @@ export function Translator() {
   }, [user]);
 
   const onFrame = useCallback((frame: Float32Array) => {
+    if (awayRef.current) return;
     feed.current.frame = frame;
     feed.current.sent++;
     feed.current.points += landmarkCount(frame);
@@ -242,6 +247,15 @@ export function Translator() {
                     </span>
                   )}
                 </p>
+                <LastSentence
+                  sentence={sentences[0]}
+                  user={user}
+                  onAway={onAway}
+                  onCorrected={(corrected) => {
+                    setSentences((list) => list.map((s) => (s.id === corrected.id ? corrected : s)));
+                    if (speak && corrected.corrected) say(corrected.corrected);
+                  }}
+                />
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-line pt-4">
                   <Button variant="primary" onClick={() => send("flush")} disabled={glosses.length === 0}>
                     End sentence

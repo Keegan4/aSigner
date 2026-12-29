@@ -102,6 +102,19 @@ export const IconExternal = (p: IconProps) => (
   </Icon>
 );
 
+export const IconLarge = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M14 4h6v6M20 4l-6.5 6.5M10 20H4v-6M4 20l6.5-6.5" />
+  </Icon>
+);
+
+export const IconPencil = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z" />
+    <path d="M13.5 7l3.5 3.5" />
+  </Icon>
+);
+
 export const IconMenu = (p: IconProps) => (
   <Icon {...p}>
     <path d="M4 7h16M4 12h16M4 17h16" />

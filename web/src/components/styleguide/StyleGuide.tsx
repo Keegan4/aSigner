@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { CameraStage, StagePill, type StageOverlay } from "@/components/camera/CameraStage";
 import { CaptureControls, CaptureSign, SignChips } from "@/components/camera/CapturePanel";
@@ -10,6 +10,7 @@ import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { Chip, ChipLink } from "@/components/ui/Chip";
 import { DayBars } from "@/components/ui/DayBars";
+import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, FileInput, Input, SearchInput, Select, Textarea } from "@/components/ui/Field";
 import { GlossTokens } from "@/components/ui/Gloss";
@@ -67,6 +68,33 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
       <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">{label}</h3>
       <div className="flex flex-wrap items-center gap-3">{children}</div>
     </div>
+  );
+}
+
+function DialogExample() {
+  const button = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button ref={button} onClick={() => setOpen(true)}>
+        Open a dialog
+      </Button>
+      {open && (
+        <Dialog
+          ref={dialog}
+          labelledBy="sg-dialog"
+          from={button}
+          onClose={() => setOpen(false)}
+          className="m-auto rounded-card border border-line p-5 shadow-raised"
+        >
+          <h2 id="sg-dialog" className="mb-4 text-lg font-semibold">
+            Nothing else until this is closed
+          </h2>
+          <Button onClick={() => dialog.current?.close()}>Close</Button>
+        </Dialog>
+      )}
+    </>
   );
 }
 
@@ -192,6 +220,9 @@ export function StyleGuide() {
             The icon and title carry the meaning, so it never rests on colour alone.
           </Callout>
         ))}
+        <Row label="Dialog">
+          <DialogExample />
+        </Row>
         <Row label="Badges">
           {(["neutral", "accent", "success", "warning", "danger", "info"] as BadgeTone[]).map((tone) => (
             <Badge key={tone} tone={tone}>

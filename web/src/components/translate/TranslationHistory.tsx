@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 
+import { SentenceActions } from "@/components/translate/SentenceActions";
+import { SignsRead } from "@/components/translate/SignsRead";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Deletable } from "@/components/ui/Deletable";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { GlossTokens } from "@/components/ui/Gloss";
 import { IconChat, IconCheck, IconClock, IconCopy, IconSpeaker } from "@/components/ui/Icons";
 import { Shell } from "@/components/ui/Shell";
 import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
@@ -16,6 +17,7 @@ import { getJson, type Translation } from "@/lib/api";
 import { timeText } from "@/lib/dates";
 import { actingAs, withMe } from "@/lib/request";
 import { hush, speak } from "@/lib/speech";
+import { shownText } from "@/lib/translation";
 
 type History = {
   /** Whose they are. */
@@ -98,15 +100,21 @@ export function TranslationHistory() {
   }
 
   /** Deletes after the row's confirmation, then says so and moves focus to the next row (or the page). */
-  async function confirmDelete({ id, sentence }: Translation) {
+  async function confirmDelete({ id, ...words }: Translation) {
     if (!(await remove(`/api/translations/${id}`, "That translation could not be deleted. Try again."))) return false;
     const rows = history?.rows ?? [];
     const at = rows.findIndex((r) => r.id === id);
     const next = rows[at + 1] ?? rows[at - 1];
     focusAfter(next ? `[data-delete-id="${next.id}"]` : null);
-    setNotice(`Translation deleted: ${sentence}`); // named, because the same words again would not be read out
+    setNotice(`Translation deleted: ${shownText(words)}`); // named, because the same words again would not be read out
     setData((h) => h && { ...h, rows: h.rows.filter((r) => r.id !== id) });
     return true;
+  }
+
+  function corrected(row: Translation) {
+    clear();
+    setNotice(row.corrected ? `Corrected: ${row.corrected}` : `Correction undone: ${row.sentence}`);
+    setData((h) => h && { ...h, rows: h.rows.map((r) => (r.id === row.id ? row : r)) });
   }
 
   return (
@@ -155,7 +163,15 @@ export function TranslationHistory() {
             <>
               <ul className="flex flex-col gap-3">
                 {history.rows.map((row) => (
-                  <Row key={row.id} row={row} canSpeak={canSpeak} onCopy={copy} onDelete={() => confirmDelete(row)} />
+                  <Row
+                    key={row.id}
+                    row={row}
+                    user={history.user}
+                    canSpeak={canSpeak}
+                    onCopy={copy}
+                    onCorrected={corrected}
+                    onDelete={() => confirmDelete(row)}
+                  />
                 ))}
               </ul>
               {history.before !== null && (
@@ -178,18 +194,23 @@ export function TranslationHistory() {
 /** One saved translation. Delete asks once more, inline, before anything is sent. */
 function Row({
   row,
+  user,
   canSpeak,
   onCopy,
+  onCorrected,
   onDelete,
 }: {
   row: Translation;
+  user: number;
   canSpeak: boolean;
   /** Resolves true when the text is on the clipboard. */
   onCopy: (text: string) => Promise<boolean>;
+  onCorrected: (row: Translation) => void;
   /** Resolves true when the translation is gone (the row then unmounts). */
   onDelete: () => Promise<boolean>;
 }) {
   const [copied, setCopied] = useState(false);
+  const text = shownText(row);
 
   useEffect(() => {
     if (!copied) return;
@@ -199,27 +220,28 @@ function Row({
 
   return (
     <Card as="li" data-row-id={row.id} tabIndex={-1} className="flex flex-col gap-3">
-      <p className="text-lg font-medium text-foreground">{row.sentence}</p>
-      <GlossTokens glosses={row.glosses} size="sm" />
+      <p className="text-lg font-medium text-foreground">{text}</p>
+      <SignsRead translation={row} />
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-3 text-sm">
         <time dateTime={row.created_at} className="inline-flex items-center gap-1.5 text-muted">
           <IconClock size={16} />
           {timeText(new Date(row.created_at))}
         </time>
-        <Deletable name={`translation: ${row.sentence}`} focusId={row.id} onDelete={onDelete}>
+        <Deletable name={`translation: ${text}`} focusId={row.id} onDelete={onDelete}>
+          <SentenceActions translation={row} user={user} onCorrected={onCorrected} />
           <Button
             size="sm"
             variant="ghost"
             icon={copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
-            onClick={async () => setCopied(await onCopy(row.sentence))}
-            aria-label={`${copied ? "Copied" : "Copy"} translation: ${row.sentence}`}
+            onClick={async () => setCopied(await onCopy(text))}
+            aria-label={`${copied ? "Copied" : "Copy"} translation: ${text}`}
           >
             {copied ? "Copied" : "Copy"}
           </Button>
           {canSpeak && (
             <Button size="sm" variant="ghost" icon={<IconSpeaker size={16} />} onClick={() => {
               hush();
-              speak(row.sentence);
+              speak(text);
             }}>
               Speak
             </Button>

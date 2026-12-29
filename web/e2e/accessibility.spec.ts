@@ -104,6 +104,16 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: /^Delete translation/ }).click();
       await expect(page.getByText("Delete for good?")).toBeVisible();
       await expectAccessible(page, "confirming a deletion");
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("button", { name: /^Show large/ }).click();
+      await page.getByRole("button", { name: "Turn upside down" }).click();
+      await expectAccessible(page, "a sentence shown large");
+      await page.getByRole("button", { name: "Close" }).click();
+      await page.getByRole("button", { name: /^Correct/ }).click();
+      await page.getByLabel("What was meant").fill("");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText("Write what was meant.")).toBeVisible();
+      await expectAccessible(page, "a correction refused");
 
       await saveClip(page, "A", 12);
       await saveClip(page, "B");

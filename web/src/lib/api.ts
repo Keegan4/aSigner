@@ -42,7 +42,16 @@ export type SignProgress = {
   /** Never of a sign that the model has not learnt. */
   due: boolean;
 };
-export type Translation = { id: number; glosses: string[]; sentence: string; created_at: string };
+export type Translation = {
+  id: number;
+  /** The signs the model read. */
+  glosses: string[];
+  /** What aSigner wrote for them: the signs themselves, or a sentence the language model put around them. */
+  sentence: string;
+  /** What the user says was meant instead. Older servers do not send it. */
+  corrected?: string | null;
+  created_at: string;
+};
 export type Progress = { max_mastery: number; signs: SignProgress[] };
 
 /**
