@@ -105,7 +105,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.getByText("Delete for good?")).toBeVisible();
       await expectAccessible(page, "confirming a deletion");
 
-      await saveClip(page, "A");
+      await saveClip(page, "A", 12);
       await saveClip(page, "B");
       await page.goto("/record/clips");
       await page.getByRole("button", { name: "Show clips of A" }).click();

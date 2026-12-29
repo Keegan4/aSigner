@@ -128,7 +128,7 @@ def unseen_clips(
     user: User = Depends(current_user),
     clips_dir: Path = Depends(get_clips_dir),
 ):
-    """Those of the user's clips of one sign in which no hand was seen for over a quarter of the time,
+    """Those of the user's clips of one sign in which no hand was seen for more than half of the time,
     newest first. None of "No sign", where hands may be out of view."""
     if not _SAFE.fullmatch(label):
         raise HTTPException(404, "Unknown sign.")

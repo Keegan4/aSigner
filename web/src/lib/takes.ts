@@ -21,8 +21,9 @@ export const SIGN_PAUSE_MS = 4000;
 // frames. Low, because tracking drops out while a hand moves fast.
 const MIN_HAND_SHARE = 0.25;
 // Below this share it is only kept when asked to be: there is less of the sign in it than of nothing.
+// Must match MOSTLY_SEEN in server/app/services/clips.py, which marks clips by it.
 const MOSTLY_SEEN = 0.5;
-/** Below this it is said. Must match WELL_SEEN in server/app/services/clips.py. */
+// Below this it is saved, and said.
 const WELL_SEEN = 0.75;
 
 /** Must match IDLE_LABEL in server/app/recognition/features.py. */

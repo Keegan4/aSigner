@@ -268,28 +268,28 @@ def with_hand(pattern: str) -> bytes:
     return frames.tobytes()
 
 
-def test_clips_with_no_hand_for_a_while_are_named_newest_first(signed_in, user, other, clips_dir, monkeypatch):
+def test_clips_with_no_hand_for_most_of_the_time_are_named_newest_first(signed_in, user, other, clips_dir, monkeypatch):
     signed_in.post(f"/test/login/{other.id}")
-    post(signed_in, with_hand("....RRRR"))
+    post(signed_in, with_hand(".....RRR"))
     signed_in.post(f"/test/login/{user.id}")
     ids = {}
-    for i, pattern in enumerate(["....RRRR", "..RRRRLL", "RRRRR...", "........"]):
+    for i, pattern in enumerate([".....RRR", "....RRLL", "RRR.....", "........"]):
         ids[pattern] = post(signed_in, with_hand(pattern), fps=8).json()["id"]
         os.utime(clips_dir / "A" / f"{ids[pattern]}.npz", (1_800_000_000 + i, 1_800_000_000 + i))
-    post(signed_in, with_hand("....RRRR"), label="B")
-    post(signed_in, with_hand("....RRRR"), label="_idle")
+    post(signed_in, with_hand(".....RRR"), label="B")
+    post(signed_in, with_hand(".....RRR"), label="_idle")
     (clips_dir / "A" / f"u{user.id}_damaged.npz").write_bytes(b"")
 
     found = signed_in.get("/api/clips/unseen?label=A").json()
-    assert [(c["id"], c["hand"]) for c in found] == [(ids["........"], 0), (ids["RRRRR..."], 5), (ids["....RRRR"], 4)]
-    assert found[2] == {"id": ids["....RRRR"], "saved_at": "2027-01-15T08:00:00+00:00", "frames": 8, "fps": 8, "hand": 4}
+    assert [(c["id"], c["hand"]) for c in found] == [(ids["........"], 0), (ids["RRR....."], 3), (ids[".....RRR"], 3)]
+    assert found[2] == {"id": ids[".....RRR"], "saved_at": "2027-01-15T08:00:00+00:00", "frames": 8, "fps": 8, "hand": 3}
     assert signed_in.get("/api/clips/unseen?label=_idle").json() == []  # resting hands may be out of view
     assert signed_in.get("/api/clips/unseen?label=C").json() == []
     assert signed_in.get("/api/clips/unseen?label=..").status_code == 404
 
     os.remove(clips_dir / "A" / f"u{user.id}_damaged.npz")
     monkeypatch.setattr(get_settings(), "max_clips_per_sign", 2)  # no more are looked at than may be kept
-    assert [c["hand"] for c in signed_in.get("/api/clips/unseen?label=A").json()] == [0, 5]
+    assert [c["hand"] for c in signed_in.get("/api/clips/unseen?label=A").json()] == [0, 3]
     signed_in.post("/api/auth/logout")
     assert signed_in.get("/api/clips/unseen?label=A").status_code == 401
 

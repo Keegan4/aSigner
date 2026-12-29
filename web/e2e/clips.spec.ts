@@ -47,7 +47,7 @@ test("saved clips can be found after the visit, replayed and deleted one by one"
   await expect(button(page, /^Replay/)).toHaveCount(0);
 });
 
-test("clips with no hand for a while are marked, and can be shown alone", async ({ page, api, consoleErrors }) => {
+test("clips with no hand for most of the time are marked, and can be shown alone", async ({ page, api, consoleErrors }) => {
   await api.reset({ clips: { A: 25 } }); // damaged ones, of which nothing can be said
   await page.goto("/record/clips");
   await button(page, "Show clips of A").click();
@@ -55,11 +55,12 @@ test("clips with no hand for a while are marked, and can be shown alone", async 
   const only = page.getByRole("switch", { name: /^Only those with no hand seen/ });
   await expect(only).toHaveCount(0);
 
-  await saveClip(page, "A");
-  await saveClip(page, "A");
+  await saveClip(page, "A"); // half of it, which is not marked
+  await saveClip(page, "A", 12);
+  await saveClip(page, "A", 12);
   await page.reload();
   await button(page, "Show clips of A").click();
-  await expect(clips(page).first()).toContainText("1.0 seconds, no hand seen for 0.5 of them");
+  await expect(clips(page).first()).toContainText("1.0 seconds, no hand seen for 0.6 of them");
   await expect(only).toHaveAccessibleName(/\(2\)$/);
   await only.press("Space");
   await expect(only).toBeChecked();
@@ -74,7 +75,7 @@ test("clips with no hand for a while are marked, and can be shown alone", async 
   await expect(only).toHaveCount(0); // and the whole list is back
   await expect(clips(page)).toHaveCount(18);
   await expect(button(page, "Delete all clips of A")).toBeFocused();
-  expect(await counts(page)).toEqual({ A: 25 });
+  expect(await counts(page)).toEqual({ A: 26 });
 
   // The list does not wait for the marks to work.
   await page.route("**/api/clips/unseen?*", (route) => route.abort());

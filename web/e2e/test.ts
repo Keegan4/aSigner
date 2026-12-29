@@ -107,10 +107,10 @@ export async function leave(page: Page) {
 export const comeBack = (page: Page) =>
   page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
 
-/** Stores a take for whoever is signed in: a hand moving to the side for half a second, then nothing for as long. */
-export async function saveClip(page: Page, label: string) {
+/** Stores a take for whoever is signed in: a hand moving to the side for so many frames of 30, then nothing. */
+export async function saveClip(page: Page, label: string, seen = 15) {
   const frames = new Float32Array(FRAME_SIZE * 30);
-  for (let i = 0; i < 15; i++) {
+  for (let i = 0; i < seen; i++) {
     const frame = frames.subarray(i * FRAME_SIZE);
     const x = 0.35 + i * 0.01;
     // Shoulders, elbows and wrists, then the hand: five fingers of four points above the wrist.

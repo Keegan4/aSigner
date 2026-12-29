@@ -83,13 +83,13 @@ def _dated(folder: Path, signer: str) -> list[tuple[int, str]]:
     return found
 
 
-# The share of a clip's frames with a hand in them below which it is worth another look.
-# Must match WELL_SEEN in web/src/lib/takes.ts.
-WELL_SEEN = 0.75
+# The share of a clip's frames with a hand in them below which it is worth another look. Not higher: leaving out
+# those below 0.75 made a trained model worse. Must match MOSTLY_SEEN in web/src/lib/takes.ts.
+MOSTLY_SEEN = 0.5
 
 
 def list_unseen(clips_dir: Path, signer: str, label: str, limit: int) -> list[dict]:
-    """Those of the signer's newest `limit` clips in which no hand was seen for much of the time, newest first.
+    """Those of the signer's newest `limit` clips in which no hand was seen for most of the time, newest first.
 
     `hand` is the number of frames with a hand. Unlike the list, this unpacks the clips, 0.3 ms for each.
     """
@@ -103,7 +103,7 @@ def list_unseen(clips_dir: Path, signer: str, label: str, limit: int) -> list[di
                 hand = int(frames[:, LEFT_HAND:POSE].any(axis=1).sum())
             except Exception:  # damaged, as in _length, or deleted since
                 continue
-            if hand < WELL_SEEN * len(frames):
+            if hand < MOSTLY_SEEN * len(frames):
                 saved_at = datetime.fromtimestamp(at / 1e9, timezone.utc)
                 unseen.append({"id": clip_id, "saved_at": saved_at, "frames": len(frames), "fps": fps, "hand": hand})
     return unseen

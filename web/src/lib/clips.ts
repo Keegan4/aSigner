@@ -5,7 +5,7 @@ import { FRAME_SIZE, HAND_POINTS, POSE, POSE_POINTS } from "@/lib/tracking/featu
 /** One clip saved on /record (GET /api/clips). The length is null when the file is damaged. */
 export type Clip = { id: string; saved_at: string; frames: number | null; fps: number | null };
 export type ClipPage = { clips: Clip[]; next: string | null };
-/** One in which no hand was seen for over a quarter of the time: `hand` is the number of frames with one. */
+/** One in which no hand was seen for more than half of the time: `hand` is the number of frames with one. */
 export type UnseenClip = Clip & { frames: number; fps: number; hand: number };
 
 const PAGE = 20;

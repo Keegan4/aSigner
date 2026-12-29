@@ -237,7 +237,7 @@ function ClipList({
         <Switch
           checked={only}
           onChange={(e) => setOnlyUnseen(e.target.checked)}
-          label={`Only those with no hand seen for a while (${unseen.length})`}
+          label={`Only those with no hand seen for most of the time (${unseen.length})`}
         />
       )}
       <ul className="flex flex-col divide-y divide-line border-t border-line">
