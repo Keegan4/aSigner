@@ -10,13 +10,13 @@ import { Deletable } from "@/components/ui/Deletable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconChat, IconCheck, IconClock, IconCopy, IconSpeaker } from "@/components/ui/Icons";
 import { Shell } from "@/components/ui/Shell";
-import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { Failed, InSight, LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
 import { useFocusAfter } from "@/hooks/useFocusAfter";
 import { useOwnList } from "@/hooks/useOwnList";
 import { getJson, type Translation } from "@/lib/api";
 import { timeText } from "@/lib/dates";
 import { actingAs, withMe } from "@/lib/request";
-import { hush, speak } from "@/lib/speech";
+import { hush, speak, watchVoices } from "@/lib/speech";
 import { shownText } from "@/lib/translation";
 
 type History = {
@@ -58,6 +58,8 @@ export function TranslationHistory() {
   const [notice, setNotice] = useState("");
   const focusAfter = useFocusAfter(state);
   const [canSpeak, setCanSpeak] = useState(false);
+  const [spoke, setSpoke] = useState(false);
+  const [noVoice, setNoVoice] = useState(false);
 
   useEffect(() => {
     // Known only in the browser, and too late to matter: the rows come from a request.
@@ -65,8 +67,10 @@ export function TranslationHistory() {
     return () => {
       clearTimeout(timer);
       hush();
+      setSpoke(false);
     };
   }, []);
+  useEffect(() => (spoke ? watchVoices(setNoVoice) : undefined), [spoke]);
 
   async function loadMore(from: History, before: number) {
     setLoadingMore(true);
@@ -147,6 +151,11 @@ export function TranslationHistory() {
             {notice}
           </p>
           {trouble}
+          {noVoice && (
+            <InSight>
+              <Failed text="This browser has no voice, so nothing is read aloud." />
+            </InSight>
+          )}
           {history.rows.length === 0 && history.before === null ? (
             <EmptyState
               icon={<IconClock size={24} />}
@@ -167,7 +176,14 @@ export function TranslationHistory() {
                     key={row.id}
                     row={row}
                     user={history.user}
-                    canSpeak={canSpeak}
+                    onSpeak={
+                      canSpeak &&
+                      ((text) => {
+                        hush();
+                        speak(text);
+                        setSpoke(true);
+                      })
+                    }
                     onCopy={copy}
                     onCorrected={corrected}
                     onDelete={() => confirmDelete(row)}
@@ -195,14 +211,15 @@ export function TranslationHistory() {
 function Row({
   row,
   user,
-  canSpeak,
+  onSpeak,
   onCopy,
   onCorrected,
   onDelete,
 }: {
   row: Translation;
   user: number;
-  canSpeak: boolean;
+  /** False where the browser cannot read aloud. */
+  onSpeak: false | ((text: string) => void);
   /** Resolves true when the text is on the clipboard. */
   onCopy: (text: string) => Promise<boolean>;
   onCorrected: (row: Translation) => void;
@@ -238,11 +255,8 @@ function Row({
           >
             {copied ? "Copied" : "Copy"}
           </Button>
-          {canSpeak && (
-            <Button size="sm" variant="ghost" icon={<IconSpeaker size={16} />} onClick={() => {
-              hush();
-              speak(text);
-            }}>
+          {onSpeak && (
+            <Button size="sm" variant="ghost" icon={<IconSpeaker size={16} />} onClick={() => onSpeak(text)}>
               Speak
             </Button>
           )}

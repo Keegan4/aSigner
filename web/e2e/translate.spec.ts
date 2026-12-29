@@ -196,6 +196,16 @@ test("a browser that has no voice says so, but not before it has had time to lis
   await expect(none).toHaveCount(0);
 });
 
+test("past translations say so as well once one is to be spoken", async ({ page, api }) => {
+  await api.reset({ translations: 1 });
+  await page.addInitScript(() => {
+    window.speechSynthesis.getVoices = () => [];
+  });
+  await page.goto("/translations");
+  await page.getByRole("button", { name: "Speak" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("This browser has no voice, so nothing is read aloud.");
+});
+
 const slow = "Tracking runs at about";
 
 test("a device too slow for any sign to be read is told so, once, until it is fast enough", async ({ page }) => {
