@@ -8,6 +8,8 @@ declare global {
   interface Window {
     /** What the learner is doing in front of the camera. Undefined means "A". */
     e2eSign?: "A" | "B" | "C" | null;
+    /** Whether nothing but a hand is found, as when somebody is too near. */
+    e2eNoBody?: boolean;
     /** Whether the camera gives no frames, as in a browser tab that is not in front. */
     e2ePaused?: boolean;
     /** Ends the camera that is running, for good, as Safari does with a page it puts into its back/forward cache. */
@@ -34,7 +36,7 @@ const FPS = 30;
 /** The frame server/tests/test_translate.py makes for a sign: the index fingertip says which. */
 function frameOf(sign: "A" | "B" | "C" | null): Float32Array {
   const frame = new Float32Array(FRAME_SIZE);
-  frame.set([0.6, 0.5, 0, 0.4, 0.5, 0], POSE + 11 * 3); // shoulders
+  if (!window.e2eNoBody) frame.set([0.6, 0.5, 0, 0.4, 0.5, 0], POSE + 11 * 3); // shoulders
   if (sign) {
     frame.set([0.5, 0.5, 0], RIGHT_HAND); // wrist
     frame.set([0.5 + 0.1 * "ABC".indexOf(sign), 0.5, 0], RIGHT_HAND + 8 * 3);

@@ -1,5 +1,6 @@
 import { MIN_FRAMES, tooFewFrames } from "@/lib/frameRate";
-import { hasHand } from "@/lib/handWatch";
+import { handText } from "@/lib/clips";
+import { hasBody, hasHand } from "@/lib/handWatch";
 import { CLIP_SECONDS, FRAME_SIZE } from "@/lib/tracking/features";
 
 /**
@@ -127,6 +128,16 @@ export function gap(label: string, frames: Float32Array[]): Gap | null {
         ? ["No hand was seen at the end.", "Keep your hand in view until the recording ends."]
         : ["No hand was seen for part of it.", "Keep your hand where the camera can see it."];
   return { worthSaving: count >= frames.length * MOSTLY_SEEN, what, advice };
+}
+
+/** What the camera did not see of an attempt that was missed, with what may help. Nothing when it saw it all. */
+export function unseenIn(gloss: string, frames: Float32Array[]): string[] {
+  const said: string[] = [];
+  if (!frames.every(hasHand)) said.push([handText(frames), gap(gloss, frames)?.advice].filter(Boolean).join(" "));
+  // Measured (HANDOFF.md, T2): without a body hardly any word is read right, and a quarter of the letters are not.
+  if (frames.length > 0 && !frames.some(hasBody))
+    said.push("Your shoulders were not seen, and signs are often misread without them. Move back until they are in the picture.");
+  return said;
 }
 
 /** Whether anybody was in front of the camera, which is all a "No sign" take can be asked for. */

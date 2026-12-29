@@ -26,7 +26,7 @@ test("a missed attempt can be looked at until the next one, and never leaves the
   await page.goto("/lessons/alphabet/practice");
   await miss(page);
   const said = await result(page).getByText(/^A hand was seen in/).innerText();
-  const [, seen, all] = said.match(/in (\d+) of (\d+) frames\.$/)!.map(Number);
+  const [, seen, all] = said.match(/in (\d+) of (\d+) frames\. Have your hand in view before the countdown ends\.$/)!.map(Number);
   expect(seen).toBeGreaterThan(0);
   expect(all).toBeGreaterThan(seen);
 
@@ -54,6 +54,15 @@ test("a missed attempt can be looked at until the next one, and never leaves the
   await expect(result(page)).toContainText("Recognised");
   await expect(result(page)).not.toContainText("frames");
   await expect(see(page)).toHaveCount(0); // it was a pass
+});
+
+test("a miss says when the shoulders were not seen, and only then", async ({ page }) => {
+  await page.goto("/lessons/alphabet/practice");
+  await miss(page);
+  await expect(result(page)).not.toContainText("shoulders");
+  await page.evaluate(() => void (window.e2eNoBody = true));
+  await miss(page);
+  await expect(result(page)).toContainText("Your shoulders were not seen");
 });
 
 test("what the camera saw goes with the sign and with the page", async ({ page }) => {

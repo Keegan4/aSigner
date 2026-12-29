@@ -1,8 +1,14 @@
-import { LEFT_HAND, POSE } from "@/lib/tracking/features";
+import { FACE, LEFT_HAND, POSE } from "@/lib/tracking/features";
 
 /** Whether a frame has either hand in it: a hand that is not tracked is all zeros. */
 export function hasHand(frame: Float32Array): boolean {
   for (let i = LEFT_HAND; i < POSE; i++) if (frame[i] !== 0) return true;
+  return false;
+}
+
+/** Whether a frame has the body in it, shoulders included: they are found together or not at all. */
+export function hasBody(frame: Float32Array): boolean {
+  for (let i = POSE; i < FACE; i++) if (frame[i] !== 0) return true;
   return false;
 }
 

@@ -31,14 +31,13 @@ import {
 } from "@/lib/practice";
 import { bringIntoView } from "@/lib/bringIntoView";
 import { cn } from "@/lib/cn";
-import { handText } from "@/lib/clips";
 import { measureRate, tooFewFrames } from "@/lib/frameRate";
 import { handsFreeStep, MAX_MISSES, RESULT_PAUSE_MS } from "@/lib/handsFree";
 import { pairHref } from "@/lib/pair";
 import { readingText, weakText } from "@/lib/reading";
 import { type ConnectionState, TOO_MANY_TEXT } from "@/lib/reconnect";
 import { hasHand, watchHand } from "@/lib/handWatch";
-import { COUNTDOWN_SECONDS } from "@/lib/takes";
+import { COUNTDOWN_SECONDS, unseenIn } from "@/lib/takes";
 
 // The countdown and the length are those of the takes the model is trained on
 // (hooks/useTakes.ts), so that an attempt looks like them.
@@ -649,10 +648,12 @@ function ResultBanner({
           {result.no_sign && (
             <p className="text-sm text-foreground">No clear sign was seen. Check that your hand is in view.</p>
           )}
-          {/* Only where it may be the reason: with a hand in every frame it says nothing. */}
-          {!result.passed && attempt?.frames.some((f) => !hasHand(f)) && (
-            <p className="text-sm text-foreground">{handText(attempt.frames)}</p>
-          )}
+          {!result.passed &&
+            unseenIn(gloss, attempt?.frames ?? []).map((text) => (
+              <p key={text} className="text-sm text-foreground">
+                {text}
+              </p>
+            ))}
           {weak && <p className="text-sm text-foreground">{weak}</p>}
         </div>
       </div>

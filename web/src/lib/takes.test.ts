@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { FRAME_SIZE, POSE } from "@/lib/tracking/features";
-import { byNeed, flaw, gap, IDLE_LABEL, minutesToGo, neediest, overall, pack, someoneThere, takesToGo, type TakeSign, TARGET_PER_SIGN } from "./takes";
+import { FACE, FRAME_SIZE, POSE } from "@/lib/tracking/features";
+import { byNeed, flaw, gap, IDLE_LABEL, minutesToGo, neediest, overall, pack, someoneThere, takesToGo, type TakeSign, TARGET_PER_SIGN, unseenIn } from "./takes";
 
 const sign = (label: string, takes: number, learnt: boolean | null = true, everyone?: number): TakeSign => ({
   label,
@@ -87,6 +87,18 @@ describe("a take", () => {
     expect(gap("HELP", seen("...xxxxxxxxx"))).toBeNull();
     expect(gap("HELP", seen("............"))).toBeNull(); // see flaw
     expect(gap(IDLE_LABEL, seen("......xxxxxx"))).toBeNull();
+  });
+
+  it("says of a missed attempt what was not seen of it, and what may help", () => {
+    expect(unseenIn("A", seen("xxxx"))).toEqual([]);
+    expect(unseenIn("A", [])).toEqual([]);
+    expect(unseenIn("A", seen("xxx.xxxxx"))).toEqual(["A hand was seen in 8 of 9 frames."]);
+    expect(unseenIn("A", seen("....xxxx"))).toEqual([
+      "A hand was seen in 4 of 8 frames. Have your hand in view before the countdown ends.",
+    ]);
+    const noBody = seen("xxxx").map((f) => f.map((v, i) => (i >= POSE && i < FACE ? 0 : v)));
+    expect(unseenIn("A", noBody)).toEqual([expect.stringMatching(/^Your shoulders were not seen/)]);
+    expect(unseenIn("A", [...noBody, ...seen("x")])).toEqual([]);
   });
 
   it("of no sign may be of resting hands", () => {
