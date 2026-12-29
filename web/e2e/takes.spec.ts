@@ -38,6 +38,9 @@ test("a hands-free run records take after take until it is stopped", async ({ pa
   await page.goto("/train");
   await expect(target(page)).toContainText("0 of 25 from you");
   await keepGoing(page).press("Space");
+  await expect(button(page, "Record")).toBeEnabled();
+  // From here on no time passes in the page but by `runFor`. "Saved" is there for 1.5 s, which a busy machine would miss.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
   await button(page, "Record").click();
   const taken = async (n: number) =>
     expect(async () => {
