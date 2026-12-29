@@ -1,8 +1,8 @@
 "use client";
 
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 
-import { CameraStage, type StageOverlay, StagePill } from "@/components/camera/CameraStage";
+import { CameraNote, CameraStage, type StageOverlay, StagePill } from "@/components/camera/CameraStage";
 import { CameraTracker } from "@/components/camera/Camera";
 import { CaptureControls, CaptureSign, type SignChipItem, SignChips } from "@/components/camera/CapturePanel";
 import { Button } from "@/components/ui/Button";
@@ -10,7 +10,7 @@ import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { Meter } from "@/components/ui/Meter";
 import { Announced } from "@/components/ui/States";
-import { useBroughtBack } from "@/hooks/useBroughtBack";
+import { useCameraRuns } from "@/hooks/useCameraRuns";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useStepFocus } from "@/hooks/useStepFocus";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
@@ -73,18 +73,15 @@ export function TakeRecorder({
   // null until it is clear.
   const [handInView, setHandInView] = useState<boolean | null>(null);
   const [watch] = useState(() => watchHand(setHandInView));
-  // As in practice, the page is there long before the camera, and is only hidden when it is left.
-  const [cameraRuns, setCameraRuns] = useState(false);
-  useEffect(() => () => setCameraRuns(false), []);
-  useBroughtBack(() => setCameraRuns(false));
+  const [cameraRuns, cameraSeen] = useCameraRuns();
   const { onFrame: keep } = takes;
   const onFrame = useCallback(
     (frame: Float32Array) => {
-      setCameraRuns(true);
+      cameraSeen();
       keep(frame);
       watch(frame, performance.now());
     },
-    [keep, watch],
+    [cameraSeen, keep, watch],
   );
 
   const step = (by: number) => onSelect(sorted[(sorted.indexOf(sign) + by + sorted.length) % sorted.length].label);
@@ -197,10 +194,7 @@ export function TakeRecorder({
           <p ref={line} tabIndex={-1} role="status" className="text-lg font-medium text-foreground outline-none">
             {prompt}
           </p>
-          <p role="status" className="text-sm text-muted">
-            {noHand && "No hand in view yet. Hold it up where the camera can see it."}
-            {!cameraRuns && "The first time, about 20 MB is downloaded to track your hands, body and face."}
-          </p>
+          <CameraNote noHand={noHand} starting={!cameraRuns} />
         </div>
         <Announced>
           {waiting && takes.aside.length > 0 && (

@@ -2,7 +2,7 @@
 
 import { type Ref, useCallback, useEffect, useRef, useState } from "react";
 
-import { CameraStage, type StageOverlay } from "@/components/camera/CameraStage";
+import { CameraNote, CameraStage, type StageOverlay } from "@/components/camera/CameraStage";
 import { CameraTracker } from "@/components/camera/Camera";
 import { FrameReplay } from "@/components/camera/FrameReplay";
 import { Button, ButtonLink, TextLink } from "@/components/ui/Button";
@@ -14,7 +14,7 @@ import { ModelNote } from "@/components/ui/ModelNote";
 import { Demo } from "@/components/ui/Shell";
 import { Announced, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
-import { useBroughtBack } from "@/hooks/useBroughtBack";
+import { useCameraRuns } from "@/hooks/useCameraRuns";
 import { SHORTCUT_SETTING, useCharacterKeys } from "@/hooks/useCharacterKeys";
 import { usePageUser } from "@/hooks/useSession";
 import { useShortcuts } from "@/hooks/useShortcuts";
@@ -141,9 +141,8 @@ export function PracticeSession({
   const [handInView, setHandInView] = useState<boolean | null>(null);
   const [watch] = useState(() => watchHand(setHandInView));
   const [tracking] = useState(measureRate);
-  // The camera page is there long before the camera: an attempt begun meanwhile has nothing in it to score.
-  const [cameraRuns, setCameraRuns] = useState(false);
-  useBroughtBack(() => setCameraRuns(false)); // it starts again (Camera.tsx)
+  // An attempt begun before it does has nothing in it to score.
+  const [cameraRuns, cameraSeen] = useCameraRuns();
   // "Keep going" is the remembered switch; a run is one stretch of it, from Record until something stops it.
   const [keepGoing, setKeepGoing] = useStoredFlag("keep-going", false);
   const [running, setRunning] = useState(false);
@@ -291,7 +290,6 @@ export function PracticeSession({
       opened.close();
       // Leaving the page only hides it, so it must be fit to be shown again.
       setStatus("connecting");
-      setCameraRuns(false);
       abandon();
     };
   }, [abandon, user]);
@@ -327,7 +325,7 @@ export function PracticeSession({
   }, [settled, error]);
 
   const onFrame = useCallback((frame: Float32Array) => {
-    setCameraRuns(true);
+    cameraSeen();
     if (recording.current) {
       link.current?.frame(frame);
       frames.current.push(frame);
@@ -336,7 +334,7 @@ export function PracticeSession({
     const now = performance.now();
     tracking.frame(now);
     watch(frame, now);
-  }, [tracking, watch]);
+  }, [cameraSeen, tracking, watch]);
 
   function record() {
     clearTimeout(timer.current);
@@ -464,10 +462,7 @@ export function PracticeSession({
                     {status !== "open" && <span aria-hidden className="spinner size-4" />}
                     {status === "connecting" ? "Connecting…" : status === "reconnecting" ? "Connection lost. Reconnecting…" : prompt}
                   </p>
-                  <p role="status" className="text-sm text-muted">
-                    {noHand && "No hand in view yet. Hold it up where the camera can see it."}
-                    {!cameraRuns && status === "open" && "The first time, about 20 MB is downloaded to track your hands, body and face."}
-                  </p>
+                  <CameraNote noHand={noHand} starting={!cameraRuns && status === "open"} />
                 </div>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-2">

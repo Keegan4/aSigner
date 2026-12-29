@@ -1,9 +1,10 @@
 "use client";
 
-import { type ComponentProps, useCallback, useEffect, useState } from "react";
+import { type ComponentProps, useCallback, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { useBroughtBack } from "@/hooks/useBroughtBack";
+import { useCameraRuns } from "@/hooks/useCameraRuns";
 import { useLoad } from "@/hooks/useLoad";
 import { RequestError } from "@/lib/request";
 import { trackingAsked } from "@/lib/trackingAhead";
@@ -48,20 +49,16 @@ function loadTracker(): Promise<Tracker> {
  * the browser asks for the camera.
  */
 export function CameraTracker({ onFrame, ...props }: ComponentProps<Tracker>) {
-  const [runs, setRuns] = useState(false);
+  const [runs, running] = useCameraRuns();
   const [start, setStart] = useState(0);
   // The camera has ended, and the tracker would wait for its next picture for ever.
-  useBroughtBack(() => {
-    setRuns(false);
-    setStart((n) => n + 1);
-  });
-  useEffect(() => () => setRuns(false), []); // leaving the page only hides it, and stops the camera
+  useBroughtBack(() => setStart((n) => n + 1));
   const seen = useCallback(
     (frame: Float32Array) => {
-      setRuns(true);
+      running();
       onFrame?.(frame);
     },
-    [onFrame],
+    [onFrame, running],
   );
   return (
     <div className="@container relative">

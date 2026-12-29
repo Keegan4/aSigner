@@ -109,3 +109,13 @@ export function StagePill({ children }: { children: ReactNode }) {
     </span>
   );
 }
+
+/** What a page that records says besides its prompt while the camera is not ready for it. Always there, to be read out. */
+export function CameraNote({ noHand, starting }: { noHand: boolean; starting: boolean }) {
+  return (
+    <p role="status" className="text-sm text-muted">
+      {noHand && "No hand in view yet. Hold it up where the camera can see it."}
+      {starting && "The first time, about 20 MB is downloaded to track your hands, body and face."}
+    </p>
+  );
+}
