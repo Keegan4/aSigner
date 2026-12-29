@@ -10,6 +10,7 @@ from app.models import User, now
 from app.routes.deps import current_user, read_take, session_user_id
 from app.services.account import count_rows, export
 from app.services.clips import count_clips, delete_clips_for, get_clips_dir, signer_id
+from app.services.sessions import signed_in_user
 
 router = APIRouter(prefix="/api/me", tags=["me"])
 
@@ -80,8 +81,11 @@ def delete_me(
 
     Other sites cannot ask: the session cookie is SameSite=Lax, and browsers send a
     DELETE from another origin only if this server allows it, which it never does."""
+    user = signed_in_user(db, request.session)
+    if user is None and db.get(User, user_id) is not None:  # signed out, but the account is still there
+        raise HTTPException(401, "Not signed in")
+    db.commit()  # hands the connection back before looking through the files
     delete_clips_for(signer_id(user_id), clips_dir)
-    user = db.get(User, user_id)
     if user is not None:
         db.delete(user)
         db.commit()

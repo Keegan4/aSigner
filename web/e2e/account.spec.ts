@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
 import { API, WEB } from "./ports";
-import { expect, forgive, signIn, test } from "./test";
+import { expect, forgive, realPractice, signIn, test } from "./test";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const alert = (page: Page) => page.getByRole("main").getByRole("alert");
@@ -218,4 +218,50 @@ test("another origin cannot delete the account, on this site or off it", async (
     expect(await account(page)).toBe(200);
   }
   consoleErrors.length = 0; // the browser says why it refused, among other things
+});
+
+test("signing out ends the session for a copy of its cookie as well", async ({ page, context, playwright, consoleErrors }) => {
+  await page.goto("/account");
+  const copy = await playwright.request.newContext({ baseURL: WEB, storageState: await context.storageState() });
+  expect((await copy.get("/api/me")).status()).toBe(200);
+  await button(page, "Sign out").first().click();
+  await expect(page.getByRole("banner").getByRole("link", { name: /^Sign in/ }).first()).toBeVisible();
+  expect((await copy.get("/api/me")).status()).toBe(401);
+  await copy.dispose();
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
+});
+
+test("signing out everywhere signs out another browser, also where it is practising", async ({ page, browser, consoleErrors }) => {
+  const elsewhere = await browser.newContext({ baseURL: WEB });
+  const other = await elsewhere.newPage();
+  await signIn(other, "developer");
+  await realPractice(other);
+  await other.goto("/lessons/alphabet/practice");
+  const record = other.getByRole("button", { name: "Record" });
+  await expect(record).toBeEnabled();
+
+  await page.goto("/account");
+  await page.route("**/api/auth/logout-everywhere", (route) => route.abort(), { times: 1 });
+  await button(page, "Sign out everywhere").click();
+  await expect(alert(page)).toContainText("You may still be signed in. Trying again does no harm.");
+  await button(page, "Sign out everywhere").click();
+  await expect(page).toHaveURL(`${WEB}/`);
+  await expect(page.getByRole("banner").getByRole("link", { name: /^Sign in/ }).first()).toBeVisible();
+
+  await record.click();
+  await expect(other.getByRole("main").getByRole("link", { name: "Sign in with Google" })).toBeVisible();
+  await signIn(page, "developer");
+  expect((await (await page.request.get("/api/me/stored")).json()).attempts).toBe(2); // none was added
+  await elsewhere.close();
+  forgive(consoleErrors, /401 \(Unauthorized\)|ERR_FAILED/);
+});
+
+test("a page left open does not sign out whoever signs in since", async ({ page, consoleErrors }) => {
+  await page.goto("/account");
+  await expect(button(page, "Sign out everywhere")).toBeVisible();
+  await signIn(page, "somebody else"); // in another tab
+  await button(page, "Sign out everywhere").click();
+  await expect(alert(page)).toContainText("Somebody else has signed in");
+  expect(await account(page)).toBe(200);
+  forgive(consoleErrors, /409 \(Conflict\)/);
 });

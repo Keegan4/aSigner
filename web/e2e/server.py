@@ -30,6 +30,7 @@ from app.routes.auth import upsert_user  # noqa: E402
 from app.seed import load_seed  # noqa: E402
 from app.services import sentence  # noqa: E402
 from app.services.clips import get_clips_dir, signer_id  # noqa: E402
+from app.services.sessions import sign_in  # noqa: E402
 from tests.test_translate import FakeRecogniser  # noqa: E402
 
 
@@ -112,8 +113,7 @@ def other_user(request: Request):
     """Signs the browser in as somebody else, until the next reset."""
     with SessionLocal() as db:
         user = upsert_user(db, {"sub": "other", "email": "other@localhost", "name": "Somebody else"})
-    request.session.clear()
-    request.session["user_id"] = user.id
+        sign_in(db, user.id, request.session)
 
 
 @app.post("/e2e/sentences/{state}", status_code=204)

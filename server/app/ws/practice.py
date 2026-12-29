@@ -14,7 +14,7 @@ from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services.inference import run_inference
 from app.services.model_info import describe
 from app.services.practice import MAX_FRAMES, MIN_FRAMES, in_utc, last_window, score_clip, store_attempt
-from app.ws.session import socket_user
+from app.ws.session import socket_user, still_signed_in
 
 router = APIRouter()
 
@@ -113,6 +113,7 @@ async def practice(
                     await error("too_short", "Not enough frames were received to score.")
                 else:
                     result = await run_inference(score_clip, recogniser, attempt, sign.gloss)
+                    await still_signed_in(ws, sessions)
                     progress = await run_in_threadpool(
                         store_attempt, sessions, user_id, sign.id, result.score, result.passed, extra
                     )

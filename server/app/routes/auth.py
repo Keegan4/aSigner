@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.models import User
+from app.routes.deps import current_user
+from app.services import sessions
 
 logger = logging.getLogger(__name__)
 
@@ -74,8 +76,7 @@ async def callback(request: Request, db: Session = Depends(get_db)):
     if not info or not info.get("email_verified", False):
         return not_signed_in("no verified account came back")
     user = await run_in_threadpool(upsert_user, db, info)
-    request.session.clear()
-    request.session["user_id"] = user.id
+    await run_in_threadpool(sessions.sign_in, db, user.id, request.session)
     return RedirectResponse(get_settings().frontend_url)
 
 
@@ -90,8 +91,7 @@ def dev_login(request: Request, db: Session = Depends(get_db)):
     if not dev_login_allowed():
         raise HTTPException(404, "Not found")
     user = upsert_user(db, {"sub": "dev-local", "email": "dev@localhost", "name": "Local developer"})
-    request.session.clear()
-    request.session["user_id"] = user.id
+    sessions.sign_in(db, user.id, request.session)
     return RedirectResponse(get_settings().frontend_url)
 
 
@@ -102,5 +102,12 @@ def methods():
 
 
 @router.post("/logout", status_code=204)
-def logout(request: Request):
-    request.session.clear()
+def logout(request: Request, db: Session = Depends(get_db)):
+    """Ends the session itself, so that a copy of the cookie is worth nothing either."""
+    sessions.sign_out(db, request.session)
+
+
+@router.post("/logout-everywhere", status_code=204)
+def logout_everywhere(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Ends every session of the user, this one included."""
+    sessions.sign_out_everywhere(db, user.id, request.session)

@@ -9,7 +9,7 @@ from starlette.websockets import WebSocketDisconnect
 from app.core.config import get_settings
 from app.core.db import Base, get_session_factory, make_engine
 from app.main import app
-from app.models import Attempt, Lesson, LessonSign, Progress, Sign, Translation, User, now
+from app.models import Attempt, Lesson, LessonSign, Progress, Sign, Translation, User, UserSession, now
 from app.recognition.recogniser import UnusableModel, get_recogniser
 from app.routes import auth
 from app.routes.auth import upsert_user
@@ -217,7 +217,7 @@ def test_deleting_an_account_leaves_nothing_behind_and_loads_no_history(
     signed_in, user, db_factory, queries
 ):
     owned = [t for t in Base.metadata.sorted_tables if "user_id" in t.c]
-    assert {t.name for t in owned} == {"attempts", "progress", "translations"}
+    assert {t.name for t in owned} == {"attempts", "progress", "translations", "user_sessions"}
     with db_factory() as db:
         other = User(google_sub="sub-2", email="other@example.com")
         db.add(other)
@@ -228,6 +228,7 @@ def test_deleting_an_account_leaves_nothing_behind_and_loads_no_history(
                 db.add(Attempt(user_id=owner, sign_id=sign.id, score=0.9, passed=True))
                 db.add(Progress(user_id=owner, sign_id=sign.id))
                 db.add(Translation(user_id=owner, glosses=[], sentence="x"))
+                db.add(UserSession(id=f"{owner}-{sign.id}", user_id=owner))
         db.commit()
 
     queries.clear()

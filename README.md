@@ -125,7 +125,7 @@ git checkout <the older version>
 docker compose up -d --build
 ```
 
-Nothing of the users' is lost. Go back with both the server and the web app: newer pages cannot practise or translate with an older server.
+Nothing of the users' is lost, and they stay signed in. But versions from before 29 December 2026 do not know which sessions were ended: a copy of a cookie works there again for the rest of its 14 days, unless you set a new `SESSION_SECRET`. Go back with both the server and the web app: newer pages cannot practise or translate with an older server.
 
 ### Restore, also on a new machine
 
@@ -146,8 +146,9 @@ docker compose exec postgres dropdb -U asigner asigner
 docker compose exec postgres createdb -U asigner asigner
 ```
 
-- Set a new `SESSION_SECRET` whenever you restore, also on the same machine. The numbers of accounts made after the backup are given out again, and with the old secret a browser still signed in to one of them would be in somebody else's account. Everybody signs in again and finds what they had.
-- For the same reason, do not keep clips that are newer than the backup.
+- Whoever has signed in since the backup signs in again. Whoever was signed in when it was made is so again, for the rest of their 14 days, even if they signed out since. If somebody signed out because of a lost or shared device, set a new `SESSION_SECRET`: it signs everybody out.
+- To go on with a version from before 29 December 2026, always set a new `SESSION_SECRET`. The numbers of accounts made after the backup are given out again, and those versions would let a browser that was signed in to one of them into somebody else's account.
+- Do not keep clips that are newer than the backup: they would belong to whoever gets the number of their account.
 - On a new machine with another address, change `FRONTEND_URL` and the redirect URI at Google as well.
 - With a new, empty Postgres database the clips in the repository belong to whoever signs in first (`u1`), who can also delete them. Sign in first yourself.
 

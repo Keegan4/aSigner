@@ -1,6 +1,6 @@
 """Who is on the other end of a WebSocket."""
 from collections import Counter
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import suppress
 
 from fastapi import Depends, WebSocket, WebSocketDisconnect
@@ -11,7 +11,7 @@ from starlette.websockets import WebSocketState
 
 from app.core.config import get_settings
 from app.core.db import get_session_factory
-from app.models import User
+from app.services.sessions import signed_in_user
 
 TOO_MANY_SOCKETS = 4429
 SOMEBODY_ELSE = 4409
@@ -19,6 +19,11 @@ SOMEBODY_ELSE = 4409
 # A page names the user it was opened for by offering this subprotocol with the id after
 # it: browsers let a page set no other header, and an address would end up in logs.
 FOR_USER = "asigner.user."
+
+
+class SignedOut(Exception):
+    """The session of a socket has ended since it was opened."""
+
 
 # How many sockets each signed-in user has open here. Only touched on the event
 # loop, so it needs no lock. Each server process counts its own.
@@ -34,8 +39,10 @@ async def socket_user(
     inference threads from everyone else by opening more. Closed with a code
     of its own, because trying again does not help until another one is closed.
 
-    If the account is deleted while the socket is open, the database refuses the
-    next thing stored for it, and the socket ends as one that is not signed in.
+    If the session ends while the socket is open, by signing out or because the account
+    is deleted, the socket ends as one that is not signed in as soon as there is something
+    to store or to answer (`still_signed_in`). An account deleted in between is noticed by
+    the database, which refuses what is stored for it.
     """
     user_id = await authorise(ws, sessions)
     if user_id is None:
@@ -47,21 +54,27 @@ async def socket_user(
         _open[user_id] += 1
         try:
             yield user_id
-        except IntegrityError:
-            if await run_in_threadpool(_has_account, sessions, user_id):
+        except (SignedOut, IntegrityError) as exc:
+            if isinstance(exc, IntegrityError) and await run_in_threadpool(_signed_in, sessions, ws.session):
                 raise
             if ws.application_state is WebSocketState.CONNECTED:
                 with suppress(WebSocketDisconnect):  # the client may have gone as well
-                    await ws.close(code=4401, reason="Account deleted")
+                    await ws.close(code=4401, reason="Signed out")
         finally:
             _open[user_id] -= 1
             if not _open[user_id]:
                 del _open[user_id]
 
 
-def _has_account(sessions: sessionmaker[Session], user_id: int) -> bool:
+def _signed_in(sessions: sessionmaker[Session], cookie: Mapping) -> bool:
     with sessions() as db:
-        return db.get(User, user_id) is not None
+        return signed_in_user(db, cookie) is not None
+
+
+async def still_signed_in(ws: WebSocket, sessions: sessionmaker[Session]) -> None:
+    """To be awaited before something is stored for the user; ends the handler if they have signed out."""
+    if not await run_in_threadpool(_signed_in, sessions, ws.session):
+        raise SignedOut
 
 
 async def authorise(ws: WebSocket, sessions: sessionmaker[Session]) -> int | None:
@@ -75,7 +88,7 @@ async def authorise(ws: WebSocket, sessions: sessionmaker[Session]) -> int | Non
     opened for (FOR_USER), and is refused if that is not them: another tab may have
     signed in as somebody else since. That is the X-User-Id of routes/deps.py.
 
-    A missing session, or one whose account has been deleted, is accepted and
+    A missing session, or one that has ended, is accepted and
     then closed, because a browser only sees the close code (4401, which the
     client turns into a sign-in prompt) after accepting.
     """
@@ -84,7 +97,7 @@ async def authorise(ws: WebSocket, sessions: sessionmaker[Session]) -> int | Non
         return None
     user_id = ws.session.get("user_id")
     # Looked up before accepting: from then on the client counts this socket as open, and so must we.
-    known = bool(user_id) and await run_in_threadpool(_has_account, sessions, user_id)
+    known = await run_in_threadpool(_signed_in, sessions, ws.session)
     # Whoever offers a subprotocol hangs up unless it is taken up, so it is even when refused.
     named = next((p for p in ws.scope.get("subprotocols", ()) if p.startswith(FOR_USER)), None)
     await ws.accept(subprotocol=named)

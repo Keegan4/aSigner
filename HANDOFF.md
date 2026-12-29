@@ -21,6 +21,7 @@ A portfolio project (not commercial) that teaches Singapore Sign Language (SgSL)
 
 Working and tested (server and training tests, web unit tests (`npm test`, Vitest: frame packing and the practice client), browser tests (`npm run e2e`), type-check, lint and build; CI runs all of it on every pull request, the server tests on SQLite and Postgres 16):
 
+- Sign-in lasts 14 days. The cookie names a row of `user_sessions` (`server/app/services/sessions.py`), read together with the user in one query. Signing out deletes the row, `POST /api/auth/logout-everywhere` (on `/account`) all of the user's, and copies of the cookie are worth nothing from then on. An open socket ends with 4401 as soon as it has something to store. Cookies from before there were rows go on working, all of a user's as one session, for the two weeks that they last.
 - Auth, session cookie, lessons API, translation history API, delete-my-data, authenticated `/ws/echo`.
 - Account page (`/account`): `GET /api/me/stored` counts, `/api/me/export` streams one JSON file a page of rows at a time with no connection held in between (`server/app/services/account.py`; a new table with a `user_id` must be added there), `DELETE /api/me` may be repeated after a lost answer. Other sites cannot delete an account: the cookie is SameSite=Lax, and there is no CORS, so do not add any for these routes.
 - Schema and Alembic migrations (applied to Postgres 16; `alembic check` reports no drift); seed with the Alphabet lesson.
@@ -132,7 +133,7 @@ Never verified:
 - A new REST resource: a module in `server/app/routes/` with its own `router`, added to the list in `routes/__init__.py`. A new socket: the same in `server/app/ws/`.
 - Routes and sockets stay thin. Anything worth testing without HTTP goes in `server/app/services/`. Services do not import from `routes/` or `ws/`.
 - Database work in a socket or an `async` route goes in a thread (`run_in_threadpool`). Sockets take `get_session_factory`, not `get_db`, and open a session per piece of work, so nobody holds a connection while signing or while a sentence is being made (`server/tests/test_connections.py`).
-- A new socket takes its user from `Depends(socket_user)` and returns when that is None.
+- A new socket takes its user from `Depends(socket_user)`, returns when that is None, and awaits `still_signed_in` before it stores something.
 - A socket's loop goes back to the event loop for every message (`await asyncio.sleep(0)`): uvicorn hands over what has already come without doing so, and a flood of messages then stops everyone else.
 - A route takes at most 16 KB (`MAX_BODY` in `main.py`), because a body is read before anyone asks who sent it. One that needs more says so with `max_body_size` (`TAKE_ROUTE_MAX_BODY` for takes).
 - Model predictions in a socket go through `run_inference` (`services/inference.py`), not the shared threadpool.
@@ -148,7 +149,7 @@ Never verified:
 - **Next.js is 16.4.** It differs from older versions; read the docs in `web/node_modules/next/dist/docs/` before changing framework-level code.
 - **WebSockets do not go through the Next proxy.** The browser connects straight to the server (`NEXT_PUBLIC_WS_URL`). The cookie still applies because cookies ignore ports. The server checks the `Origin` header against `FRONTEND_URL`.
 - **Close codes need an accepted socket.** `authorise` accepts before closing with 4401 so the browser can see the code.
-- **User ids are never reused**, not even on SQLite (`sqlite_autoincrement` on `User`): session cookies and clip files name a user by id alone. Keep that if the table is ever rebuilt.
+- **User ids are never reused**, not even on SQLite (`sqlite_autoincrement` on `User`): clip files name a user by id alone, and so do cookies from before there was `user_sessions`. Keep that if the table is ever rebuilt.
 - **Python.** The server was developed on 3.14. PyTorch and MediaPipe's Python package may not support 3.14; check before starting `ml/` and use 3.12 or 3.13 there if needed.
 - **Route types are generated.** `npx tsc --noEmit` fails on `LayoutProps` in a fresh checkout until `npx next typegen` (or a build) has run.
 - **A page that is left has no params.** It is only hidden, and rendered once more with `useParams()` empty. Do not drop state then because it no longer fits the param (`SpellView.tsx`).

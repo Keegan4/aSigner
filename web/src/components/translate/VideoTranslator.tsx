@@ -85,6 +85,9 @@ const CONNECT_MS = 15_000;
 /** The server is silent for as long as it writes one sentence, 15 s at most. */
 const SILENCE_MS = 30_000;
 
+const failure = (message: string): Status =>
+  message === "signed-out" || message === "other-user" ? { kind: message } : { kind: "error", message };
+
 /**
  * Translates a recorded video instead of a live camera: a debugging aid for
  * the sign model. The video is stepped through frame by frame in the browser
@@ -177,7 +180,7 @@ export function VideoTranslator() {
         if (!ready || socket.current !== ws) return;
         socket.current = null;
         run.current++;
-        setStatus({ kind: "error", message });
+        setStatus(failure(message));
       };
       waitFor.current = (ms) => {
         clearTimeout(patience.current);
@@ -218,7 +221,7 @@ export function VideoTranslator() {
       };
       ws.onclose = (e) => {
         clearTimeout(patience.current);
-        if (e.code === 4401) reject(new Error("signed-out"));
+        if (e.code === 4401) fail("signed-out"); // also halfway, after signing out in another tab
         else if (e.code === OTHER_USER) {
           otherUserSeen();
           reject(new Error("other-user"));
@@ -298,7 +301,7 @@ export function VideoTranslator() {
       if (run.current !== mine) return;
       socket.current?.close();
       const message = err instanceof Error ? err.message : String(err);
-      setStatus(message === "signed-out" || message === "other-user" ? { kind: message } : { kind: "error", message });
+      setStatus(failure(message));
     }
   }
 

@@ -7,6 +7,7 @@ from app.core.db import get_db
 from app.models import User
 from app.recognition.features import TAKE_MAX_BYTES
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
+from app.services.sessions import signed_in_user
 
 # Made up by the browser for each take it records, so that a take can be sent again when
 # no answer came: whoever sends one twice is given the first. It means nothing to anyone else.
@@ -16,7 +17,7 @@ TakeId = Annotated[str, Query(pattern="^[0-9a-f]{32}$")]
 def session_user_id(
     request: Request, x_user_id: Annotated[int | None, Header()] = None
 ) -> int:
-    """The id in the session cookie, whose account may be gone.
+    """The id in the session cookie, whose session may have ended and whose account may be gone.
 
     A page left open does not notice that another tab has signed in as somebody else.
     Where that would do harm, it names the user it is showing in X-User-Id, and nothing
@@ -29,8 +30,10 @@ def session_user_id(
     return user_id
 
 
-def current_user(user_id: int = Depends(session_user_id), db: Session = Depends(get_db)) -> User:
-    user = db.get(User, user_id)
+def current_user(
+    request: Request, _: int = Depends(session_user_id), db: Session = Depends(get_db)
+) -> User:
+    user = signed_in_user(db, request.session)
     if user is None:
         raise HTTPException(status_code=401, detail="Not signed in")
     # Hands the connection back, so it is not held while the route waits for a

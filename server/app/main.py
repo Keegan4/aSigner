@@ -10,6 +10,7 @@ from app import routes, ws
 from app.core.config import get_settings
 from app.core.db import get_session_factory
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
+from app.services import sessions
 from app.services.sentence import close_client
 
 settings = get_settings()
@@ -34,7 +35,7 @@ app.add_middleware(
     session_cookie="asigner_session",
     same_site="lax",
     https_only=settings.frontend_url.startswith("https://"),
-    max_age=60 * 60 * 24 * 14,
+    max_age=int(sessions.LIFETIME.total_seconds()),
 )
 
 app.include_router(routes.router)

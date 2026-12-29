@@ -1,15 +1,16 @@
 import os
 
 import pytest
-from fastapi import Request
+from fastapi import Depends, Request
 from fastapi.testclient import TestClient
 from sqlalchemy import event
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.db import Base, get_session_factory, make_engine
+from app.core.db import Base, get_db, get_session_factory, make_engine
 from app.main import app
 from app.models import User
 from app.seed import load_seed
+from app.services.sessions import sign_in
 
 
 @pytest.fixture
@@ -34,12 +35,16 @@ def db_factory(tmp_path_factory):
 
 @pytest.fixture
 def client(db_factory):
-    # Test-only route that plants a session, standing in for the Google round trip.
+    # Test-only route that signs in, standing in for the Google round trip. For a user who
+    # does not exist it plants what is left of the cookie of a deleted account.
     if not any(getattr(r, "path", "") == "/test/login/{user_id}" for r in app.routes):
 
         @app.post("/test/login/{user_id}")
-        def _login(user_id: int, request: Request):
-            request.session["user_id"] = user_id
+        def _login(user_id: int, request: Request, db: Session = Depends(get_db)):
+            if db.get(User, user_id):
+                sign_in(db, user_id, request.session)
+            else:
+                request.session["user_id"] = user_id
             return {"ok": True}
 
     app.dependency_overrides[get_session_factory] = lambda: db_factory

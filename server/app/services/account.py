@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Row, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.models import Attempt, Progress, Sign, Translation, User, now
+from app.models import Attempt, Progress, Sign, Translation, User, UserSession, now
 from app.services.translations import of_user
 
 # Rows read, and then sent, at a time.
@@ -29,6 +29,10 @@ def export(sessions: sessionmaker[Session], user: User, clips: dict[str, int]) -
     that a slow download holds no connection, and memory does not grow with the
     account. Rows stored meanwhile may be in it or not.
     """
+    with sessions() as db:
+        signed_in = db.scalars(
+            select(UserSession.created_at).where(UserSession.user_id == user.id).order_by(UserSession.created_at)
+        ).all()
     about = {
         "exported_at": _utc(now()),
         "profile": {
@@ -38,6 +42,7 @@ def export(sessions: sessionmaker[Session], user: User, clips: dict[str, int]) -
             "google_account_id": user.google_sub,
             "joined_at": _utc(user.created_at),
         },
+        "signed_in_since": [_utc(at) for at in signed_in],
         "recorded_clips": {"count": sum(clips.values()), "by_sign": clips},
         "left_out": [
             "The landmark coordinates of clips recorded on /record: only their number is given.",

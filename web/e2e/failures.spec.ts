@@ -379,6 +379,20 @@ test.describe("translating a video", () => {
     await expect(alert(page)).toHaveCount(0);
   });
 
+  test("asks to sign in after signing out in another tab, also when only the end is awaited", async ({ page }) => {
+    await page.routeWebSocket("**/ws/translate-video", (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((message) => {
+        if (String(message).includes('"end"')) void ws.close({ code: 4401 });
+        else server.send(message);
+      });
+    });
+    await choose(page);
+    await start(page).click();
+    await expect(alert(page)).toContainText("Sign in with Google to translate.");
+    await expect(start(page)).toBeEnabled();
+  });
+
   test("works again after leaving the page and coming back", async ({ page }) => {
     await page.routeWebSocket("**/ws/translate-video", (ws) => {
       const server = ws.connectToServer();

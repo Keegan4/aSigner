@@ -136,7 +136,7 @@ def test_a_long_download_is_read_in_pages_and_holds_no_connection(
     data = json.loads(text)
     assert len(data["attempts"]) == len(data["translations"]) == 3000
     assert max(sizes) < 200 * account.PAGE < len(text)
-    assert len([q for q in queries if q.startswith("SELECT")]) == 1 + 2 * (3000 // account.PAGE + 1)
+    assert len([q for q in queries if q.startswith("SELECT")]) == 2 + 2 * (3000 // account.PAGE + 1)
 
 
 def test_a_page_of_translations_does_not_go_through_everybody_s(signed_in, user, other, db_factory):

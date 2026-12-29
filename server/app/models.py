@@ -44,6 +44,16 @@ class User(Base):
     translations: Mapped[list["Translation"]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
 
 
+class UserSession(Base):
+    """A browser that is signed in, until it signs out (app/services/sessions.py)."""
+
+    __tablename__ = "user_sessions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # random; the cookie holds it
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class Sign(Base):
     __tablename__ = "signs"
 

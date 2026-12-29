@@ -20,7 +20,7 @@ from app.services.sentence import make_sentence
 from app.services.translations import save_translation, store_unwritten
 from app.ws.inbox import Inbox
 from app.ws.practice import BAD_MODEL
-from app.ws.session import socket_user
+from app.ws.session import socket_user, still_signed_in
 from app.ws.writer import SentenceWriter
 
 router = APIRouter()
@@ -109,6 +109,8 @@ async def translate(
 
     async def finish(glosses: list[str]):
         if glosses:
+            # Now and not in `write`: what was signed before signing out is still written after it.
+            await still_signed_in(ws, sessions)
             number = writer.next_number()
             await tell({"type": "writing", "number": number, "glosses": glosses})
             await writer.add(number, glosses)
@@ -183,6 +185,7 @@ async def translate_video(
     async def finish(glosses: list[str], at: float):
         if not glosses:
             return
+        await still_signed_in(ws, sessions)
         if save:
             sentence = await save_translation(sessions, user_id, glosses)
             sentence["created_at"] = sentence["created_at"].isoformat()
