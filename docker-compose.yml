@@ -5,8 +5,9 @@ services:
       POSTGRES_USER: asigner
       POSTGRES_PASSWORD: asigner
       POSTGRES_DB: asigner
+    # From this machine alone: the password is in this file, for anyone to read.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -16,8 +17,9 @@ services:
 
   ollama:
     image: ollama/ollama
+    # From this machine alone: it asks nobody who they are.
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama:/root/.ollama
 
