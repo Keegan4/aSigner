@@ -100,6 +100,20 @@ for (const [what, flag] of [["gives no more pictures", "e2eEnded"], ["gives the 
     await expect(page.getByRole("region", { name: "Sign to record" })).toContainText("1 of 25");
   });
 
+test("the last picture of a camera that has ended is not taken for the first of the next", async ({ page }) => {
+  await page.goto("/record");
+  await expect(record(page)).toBeEnabled();
+  await page.evaluate((words) => {
+    window.e2eLate = true;
+    window.e2eTrouble = words;
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  }, IN_USE);
+  await expect(said(page, "may be using it.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Record" })).toBeDisabled();
+  await page.waitForTimeout(5000);
+  expect(await starts(page)).toBe(2);
+});
+
 test("a camera that keeps stopping is given up, until it is asked for", async ({ page }) => {
   await page.addInitScript(() => {
     let ended = 0;

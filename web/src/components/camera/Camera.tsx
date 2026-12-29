@@ -63,6 +63,8 @@ function loadTracker(): Promise<Tracker> {
 export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: ComponentProps<Tracker> & { onEnd?: () => void }) {
   const [runs, running, ended] = useCameraRuns();
   const [start, setStart] = useState(0);
+  /** The same, but at once: the camera before may give one more picture until it is off the page. */
+  const latestStart = useRef(0);
   const [trouble, setTrouble] = useState<CameraTrouble | null>(null);
   const [long, setLong] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -72,9 +74,10 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
   const startAgain = useCallback(() => {
     setTrouble(null);
     setLong(false);
-    setStart((n) => n + 1);
+    setStart((latestStart.current += 1));
   }, []);
   const [tracked, shown] = useCameraEnd(box, () => {
+    latestStart.current += 1;
     ended();
     onEnd?.();
     const now = Date.now();
@@ -115,18 +118,19 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
 
   const seen = useCallback(
     (frame: Float32Array) => {
+      if (start !== latestStart.current) return;
       running();
       tracked();
       onFrame?.(frame);
     },
-    [onFrame, running, tracked],
+    [onFrame, running, start, tracked],
   );
   const videoFrame = useCallback(
     (presented: number) => {
-      shown();
+      if (start === latestStart.current) shown();
       onVideoFrame?.(presented);
     },
-    [onVideoFrame, shown],
+    [onVideoFrame, shown, start],
   );
   return (
     <div ref={box} className="@container">
