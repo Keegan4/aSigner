@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
 import { API, WEB } from "./ports";
-import { expect, forgive, realPractice, signIn, test } from "./test";
+import { expect, forgive, onDeletion, realPractice, signIn, test } from "./test";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const alert = (page: Page) => page.getByRole("main").getByRole("alert");
@@ -138,18 +138,18 @@ test("deleting the account signs out, says so and leaves nothing", async ({ page
 test("a deletion that failed can be tried again, also when only its answer was lost", async ({ page, context, consoleErrors }) => {
   await page.goto("/account");
   await ask(page);
-  await page.route("**/api/me", (route) => route.fulfill({ status: 500, body: "Internal Server Error" }), { times: 1 });
+  await onDeletion(page, (route) => route.fulfill({ status: 500, body: "Internal Server Error" }));
   await forGood(page).click();
   await expect(alert(page)).toContainText("may or may not have been deleted. Trying again does no harm.");
   await expect(forGood(page)).toBeFocused();
   expect(await account(page)).toBe(200);
 
   const cookies = await context.cookies();
-  await page.route("**/api/me", async (route) => {
+  await onDeletion(page, async (route) => {
     await route.fetch(); // it is gone, but the answer is lost
     await context.addCookies(cookies); // and with it the end of the cookie
     await route.abort();
-  }, { times: 1 });
+  });
   await page.keyboard.press("Enter");
   await expect(alert(page)).toContainText("cannot be reached right now. Your account may or may not");
   expect(await account(page)).toBe(401);

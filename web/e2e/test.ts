@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import { type ConsoleMessage, expect, type Locator, type Page, test as base } from "@playwright/test";
+import { type ConsoleMessage, expect, type Locator, type Page, type Route, test as base } from "@playwright/test";
 
 import { FRAME_SIZE, POSE, RIGHT_HAND } from "../src/lib/tracking/features";
 import { API, WEB } from "./ports";
@@ -94,6 +94,19 @@ export function drawnOn(canvas: Locator) {
   return canvas.evaluate((c: HTMLCanvasElement) => {
     const { data } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
     return data.filter((v, i) => i % 4 === 3 && v > 0).length;
+  });
+}
+
+/**
+ * Answers the next request to delete the account, and no other of that address: the header asks there
+ * who is signed in whenever the window gets the focus, and would now and then take the answer.
+ */
+export async function onDeletion(page: Page, answer: (route: Route) => Promise<void>) {
+  let due = true;
+  await page.route("**/api/me", (route) => {
+    if (!due || route.request().method() !== "DELETE") return route.fallback();
+    due = false;
+    return answer(route);
   });
 }
 

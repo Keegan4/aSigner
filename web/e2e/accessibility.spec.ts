@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import axe from "axe-core";
 
-import { comeBack, expect, forgive, handComesLate, saveClip, show, signIn, test } from "./test";
+import { comeBack, expect, forgive, handComesLate, onDeletion, saveClip, show, signIn, test } from "./test";
 
 /** Every page, and what shows that it has finished loading. */
 const PAGES: [path: string, ready: (page: Page) => Promise<unknown>][] = [
@@ -140,7 +140,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.goto("/account");
       await page.getByRole("button", { name: "Delete my account…" }).click();
       await expectAccessible(page, "deleting the account");
-      await page.route("**/api/me", (route) => route.fulfill({ status: 401 }), { times: 1 });
+      await onDeletion(page, (route) => route.fulfill({ status: 401 }));
       await page.getByLabel(/^Type/).fill("delete");
       await page.getByRole("button", { name: "Delete my account for good" }).click();
       await expect(page.getByText("so this did nothing")).toBeVisible();
