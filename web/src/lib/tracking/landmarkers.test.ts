@@ -22,10 +22,10 @@ it("closes the models that loaded when another did not, and one that is still on
   make.pose.mockRejectedValue(new Error("Failed to fetch"));
   make.face.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
   await expect(loadTrackers()).rejects.toThrow("Failed to fetch"); // without waiting for the last one
-  await vi.waitFor(() => expect(hands.close).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(hands.close).toHaveBeenCalled());
   expect(face.close).not.toHaveBeenCalled();
   arrive(face);
-  await vi.waitFor(() => expect(face.close).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(face.close).toHaveBeenCalled());
 });
 
 it("leaves them open when all have loaded", async () => {

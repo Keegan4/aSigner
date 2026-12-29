@@ -3,7 +3,8 @@
 Tried on 29 December 2026 with all of this branch (`feat/clip-management`) as it was at the end of that
 day, then PR 33 (demonstrations, drawn from recorded takes) and PR 27 (hand tracking in workers), with
 the changes below. All tests of the server and the web app, type-check and lint passed. Delete this
-file once all are in.
+file once all are in. The conflict in `landmarkers.ts` came later: for that one type-check, lint and the unit
+tests of the tracker were run.
 
 **Order: 37, this branch, 33, 27.** This branch holds all of 37. The other orders end in the same
 code, but 27 conflicts with `main` as it is, and merging it before 37 means resolving
@@ -27,7 +28,7 @@ Both in `web/src/components/demo/Mannequin.tsx`. Without them the browser tests 
 
 Then run `python -m app.seed` (the Docker image does it at every start).
 
-## PR 27: three conflicts, one list
+## PR 27: four conflicts, one list
 
 - `server/app/services/segmentation.py`: keep our lines, with its `STRIDE_SECONDS = 0.1` and the
   comment above it. **Not** its `WINDOW_SECONDS = 2.0` and `MIN_WINDOW_SECONDS = 1.0`: the window
@@ -38,6 +39,8 @@ Then run `python -m app.seed` (the Docker image does it at every start).
   `@/components/camera/Camera`; add `import type { TrackingStats } from
   "@/components/camera/CameraTracker"`. Keep our `<CameraStage>` and add `onStats={onStats}` to the
   `<CameraTracker>` in it. The linter refuses the other import.
+- `web/src/lib/tracking/landmarkers.ts`: take its side. Keep our `allOrNone`, above its `create`, and use it
+  there for `Promise.all`, so that models are closed when another does not load.
 - `web/src/lib/trackingAhead.ts`: the workers load `vision_wasm_module_internal.js` and `.wasm`.
   Put those names in the list, or 3 MB are fetched for nothing. In `trackingAhead.test.ts` the first
   test then has to load as a worker does:
