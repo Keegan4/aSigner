@@ -136,6 +136,7 @@ Never verified:
 - A new socket takes its user from `Depends(socket_user)`, returns when that is None, and awaits `still_signed_in` before it stores something.
 - A socket's loop goes back to the event loop for every message (`await asyncio.sleep(0)`): uvicorn hands over what has already come without doing so, and a flood of messages then stops everyone else.
 - A route takes at most 16 KB (`MAX_BODY` in `main.py`), because a body is read before anyone asks who sent it. One that needs more says so with `max_body_size` (`TAKE_ROUTE_MAX_BODY` for takes).
+- A text with a NUL or an id beyond its column needs no check in a route: what the database refuses is answered with 422 (`refused_by_the_database` in `main.py`). A socket has to look itself, as `find_sign` does. Frames with a value above 1,000 are refused where they are decoded (`MAX_VALUE` in `features.py`), because the model answers NaN for very large ones.
 - Model predictions in a socket go through `run_inference` (`services/inference.py`), not the shared threadpool.
 - Anything the model or training needs goes in `server/app/recognition/` and must not import FastAPI, settings or the database at module level.
 - A new screen: a page in `web/src/app/` and a component in its feature folder under `web/src/components/`. Server imports are absolute (`from app.services.practice import ...`); web imports use the `@/` alias.

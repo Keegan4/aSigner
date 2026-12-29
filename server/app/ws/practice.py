@@ -11,6 +11,7 @@ from app.core.db import get_session_factory
 from app.models import Sign
 from app.recognition.features import decode
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
+from app.services import translations
 from app.services.inference import run_inference
 from app.services.model_info import describe
 from app.services.practice import MAX_FRAMES, MIN_FRAMES, in_utc, last_window, score_clip, store_attempt
@@ -25,6 +26,8 @@ clock = time.monotonic
 
 
 def find_sign(sessions: sessionmaker[Session], sign_id: int) -> Sign | None:
+    if not 0 < sign_id <= translations.MAX_ID:  # Postgres would refuse the question
+        return None
     with sessions() as db:
         return db.get(Sign, sign_id)
 

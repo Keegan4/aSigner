@@ -1,8 +1,11 @@
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Response
+from fastapi import Depends, FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DataError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -13,6 +16,8 @@ from app.core.origin import OwnPagesOnly
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services import sessions
 from app.services.sentence import close_client
+
+logger = logging.getLogger(__name__)
 
 settings = get_settings()
 settings.check_session_secret()
@@ -42,6 +47,20 @@ app.add_middleware(OwnPagesOnly)  # the last one added is the first one asked
 
 app.include_router(routes.router)
 app.include_router(ws.router)
+
+
+@app.exception_handler(DataError)  # from Postgres, for a NUL in a text or a number beyond its column
+@app.exception_handler(OverflowError)  # from SQLite, for a number beyond any column
+def refused_by_the_database(request: Request, exc: Exception):
+    """A value that no column can hold is the sender's mistake, wherever it was sent. In the log in case it was ours."""
+    logger.warning("%s %r: refused by the database (%s)", request.method, request.url.path, type(exc).__name__)
+    return JSONResponse({"detail": "That holds a value that cannot be looked up or stored."}, status_code=422)
+
+
+@app.exception_handler(RequestValidationError)
+def not_as_expected(_: Request, exc: RequestValidationError):
+    """FastAPI's own answer, but without a copy of what was sent: that may not be text, and could not be answered with."""
+    return JSONResponse({"detail": [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]}, status_code=422)
 
 
 @app.get("/api/health")

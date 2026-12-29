@@ -46,13 +46,22 @@ _WRIST, _MIDDLE_KNUCKLE = 0, 9
 _EPS = 1e-6
 
 
+# Nothing the tracker says comes near it: the largest value in 565 recorded clips is 4. Finite is not
+# enough, because from 1e31 on the model's own sums overflow, and it answers with no number at all.
+MAX_VALUE = 1000.0
+
+
+def _plausible(frames: np.ndarray) -> bool:
+    return bool(np.abs(frames).max() <= MAX_VALUE)  # false for NaN as well
+
+
 def decode(payload: bytes) -> np.ndarray:
     """Turn one WebSocket message into a raw frame, rejecting malformed input."""
     if len(payload) != FRAME_SIZE * 4:
         raise ValueError(f"expected {FRAME_SIZE * 4} bytes, got {len(payload)}")
     frame = np.frombuffer(payload, dtype="<f4")
-    if not np.isfinite(frame).all():
-        raise ValueError("frame contains non-finite values")
+    if not _plausible(frame):
+        raise ValueError("frame contains values that no landmark has")
     return frame
 
 
@@ -71,8 +80,8 @@ def decode_take(body: bytes) -> np.ndarray:
             f"Expected {TAKE_MIN_FRAMES}-{TAKE_MAX_FRAMES} frames of {FRAME_BYTES} bytes each."
         )
     frames = np.frombuffer(body, dtype="<f4").reshape(count, FRAME_SIZE)
-    if not np.isfinite(frames).all():
-        raise ValueError("Take contains non-finite values.")
+    if not _plausible(frames):
+        raise ValueError("Take contains values that no landmark has.")
     return frames
 
 
