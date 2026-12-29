@@ -118,8 +118,10 @@ test("a camera that keeps stopping is given up, until it is asked for", async ({
   await page.addInitScript(() => {
     let ended = 0;
     setInterval(() => {
-      if (window.e2eStarts === ended) return;
-      ended = window.e2eStarts ?? 0;
+      if (!window.e2eStarts || window.e2eStarts === ended) return;
+      // Not before its first picture, which may take a while on a busy machine: such a camera has not stopped.
+      if (document.body.innerText.includes("The server gets only the points tracked in it.")) return;
+      ended = window.e2eStarts;
       setTimeout(() => (window.e2eEnded = true), 300);
     }, 50);
   });
