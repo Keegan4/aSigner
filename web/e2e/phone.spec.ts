@@ -45,7 +45,8 @@ test("the screen stays on while a video is translated, and no longer", async ({ 
   await expect.poll(held).toBe(0);
 });
 
-test("the screen stays on during a run, and no longer", async ({ page }) => {
+/** How many holds on the screen there are. */
+async function watchScreen(page: Page) {
   await page.addInitScript(() => {
     const held = { count: 0 };
     Object.assign(window, { held });
@@ -54,13 +55,27 @@ test("the screen stays on during a run, and no longer", async ({ page }) => {
       return { release: async () => void (held.count -= 1) } as unknown as WakeLockSentinel;
     };
   });
-  const held = () => page.evaluate(() => (window as unknown as { held: { count: number } }).held.count);
-  await page.goto("/train");
-  await page.getByRole("switch", { name: /^Keep going/ }).press("Space");
-  expect(await held()).toBe(0);
-  await button(page, "Record").click();
+  return () => page.evaluate(() => (window as unknown as { held: { count: number } }).held.count);
+}
+
+for (const path of ["/train", "/lessons/alphabet/practice"])
+  test(`${path}: the screen stays on during a run, and no longer`, async ({ page }) => {
+    const held = await watchScreen(page);
+    await page.goto(path);
+    await page.getByRole("switch", { name: /^Keep going/ }).press("Space");
+    await expect(button(page, "Record")).toBeEnabled();
+    expect(await held()).toBe(0);
+    await button(page, "Record").click();
+    await expect.poll(held).toBe(1);
+    await page.keyboard.press("Escape");
+    await expect.poll(held).toBe(0);
+  });
+
+test("the screen stays on while signs are translated, and no longer", async ({ page }) => {
+  const held = await watchScreen(page);
+  await page.goto("/translate");
   await expect.poll(held).toBe(1);
-  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Past translations" }).click();
   await expect.poll(held).toBe(0);
 });
 

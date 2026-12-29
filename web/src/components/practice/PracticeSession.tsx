@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/Switch";
 import { useCameraRuns } from "@/hooks/useCameraRuns";
 import { SHORTCUT_SETTING, useCharacterKeys } from "@/hooks/useCharacterKeys";
 import { usePageUser } from "@/hooks/useSession";
+import { useScreenOn } from "@/hooks/useScreenOn";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import type { ModelInfo, Sign } from "@/lib/api";
@@ -147,6 +148,7 @@ export function PracticeSession({
   // "Keep going" is the remembered switch; a run is one stretch of it, from Record until something stops it.
   const [keepGoing, setKeepGoing] = useStoredFlag("keep-going", false);
   const [running, setRunning] = useState(false);
+  useScreenOn(running);
   const runningRef = useRef(false);
   const [stopped, setStopped] = useState<string | null>(null);
   const setRun = useCallback((on: boolean) => {

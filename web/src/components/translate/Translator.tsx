@@ -26,6 +26,7 @@ import { Shell } from "@/components/ui/Shell";
 import { Announced, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 import { usePageUser } from "@/hooks/useSession";
+import { useScreenOn } from "@/hooks/useScreenOn";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { type ModelInfo, type Translation, WS_URL } from "@/lib/api";
 import { tooSlowToRead, watchRate } from "@/lib/frameRate";
@@ -62,6 +63,7 @@ export function Translator() {
   const awayRef = useRef(false);
   const onAway = useCallback((away: boolean) => void (awayRef.current = away), []);
   const [link, setLink] = useState<Link_>("connecting");
+  useScreenOn(link === "open"); // nobody touches the phone while signing
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [glosses, setGlosses] = useState<string[]>([]);
   const [sentences, setSentences] = useState<Translation[]>([]);
