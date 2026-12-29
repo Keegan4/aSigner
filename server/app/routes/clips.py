@@ -10,7 +10,6 @@ from pathlib import Path
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -18,7 +17,7 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.models import Sign, User
 from app.recognition.features import IDLE_LABEL, decode_take
-from app.routes.deps import TAKE_ROUTE_MAX_BODY, TakeId, current_user, read_take
+from app.routes.deps import TAKE_ROUTE_MAX_BODY, TakeId, current_user, on_clip_thread, read_take, uses_clips
 from app.services.clips import (
     count_clips,
     count_clips_of,
@@ -57,7 +56,7 @@ async def save_clip(
     With a `take` id this user has sent before, the first clip is the answer and
     nothing is stored. Pages from before there were ids send none."""
     body = await read_take(request)
-    return await run_in_threadpool(_store_clip, db, clips_dir, user.id, label, fps, body, take)
+    return await on_clip_thread(_store_clip, db, clips_dir, user.id, label, fps, body, take)
 
 
 def _store_clip(
@@ -93,12 +92,14 @@ def _store_clip(
 
 
 @router.get("/counts")
+@uses_clips
 def clip_counts(user: User = Depends(current_user), clips_dir: Path = Depends(get_clips_dir)):
     """How many clips this user has recorded for each sign."""
     return count_clips(clips_dir, signer_id(user.id))
 
 
 @router.get("")
+@uses_clips
 def own_clips(
     label: str,
     limit: int = Query(default=MAX_PAGE, ge=1, le=MAX_PAGE),
@@ -120,6 +121,7 @@ def own_clips(
 
 
 @router.get("/{label}/{clip_id}")
+@uses_clips
 def clip_frames(
     label: str,
     clip_id: str,
@@ -137,6 +139,7 @@ def clip_frames(
 
 
 @router.delete("", status_code=204)
+@uses_clips
 def discard_clips(
     take: TakeId | None = None,
     label: str | None = None,
@@ -157,6 +160,7 @@ def discard_clips(
 
 
 @router.delete("/{label}/{clip_id}", status_code=204)
+@uses_clips
 def delete_clip(
     label: str,
     clip_id: str,

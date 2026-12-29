@@ -1,13 +1,12 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.db import get_db, get_session_factory
 from app.models import User, now
-from app.routes.deps import current_user, read_take, session_user_id
+from app.routes.deps import current_user, read_take, session_user_id, uses_clips
 from app.services.account import count_rows, export
 from app.services.clips import count_clips, delete_clips_for, get_clips_dir, signer_id
 from app.services.sessions import signed_in_user
@@ -21,6 +20,7 @@ def read_me(user: User = Depends(current_user)):
 
 
 @router.get("/stored")
+@uses_clips
 def stored(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
@@ -34,6 +34,7 @@ def stored(
 
 
 @router.get("/export")
+@uses_clips
 def download(
     user: User = Depends(current_user),
     sessions: sessionmaker[Session] = Depends(get_session_factory),
@@ -64,10 +65,11 @@ async def download_for(
     # Not a take, but read like one: never more of it than is allowed there.
     if await read_take(request) != f"user={user.id}".encode():
         raise HTTPException(409, "Somebody else has signed in")
-    return await run_in_threadpool(download, user, sessions, clips_dir)
+    return await download(user, sessions, clips_dir)
 
 
 @router.delete("", status_code=204)
+@uses_clips
 def delete_me(
     request: Request,
     user_id: int = Depends(session_user_id),

@@ -122,6 +122,7 @@ those of the queries alone, unless the request is named.
 | Database connections | Up to W x (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`), 15 each by default. Postgres allows 100, so change one of them from 6 processes on. No run was seen to use more than 7 in all. |
 | Sign model and app | About 135 MB more memory for each; with the pages in memory shared out, 95 MB fresh and 128 MB at most in the runs below |
 | `INFERENCE_THREADS` | Each has its own, two by default |
+| Threads for the clips folder | Each has its own eight (`CLIP_THREADS` in `server/app/routes/deps.py`) |
 | `MAX_SOCKETS_PER_USER`, sentences | Counted by each, so one user may get up to W times as many (seen: 12-20 sockets with two processes, 27-33 with four) |
 | Clips of a sign, `MAX_CLIPS_PER_SIGN` | Files are counted, so once for all. Takes sent at the same moment may each find room for the last one: 16 at once went up to 4 over the 200. |
 | A replaced model file | Each loads it once, at the next request or connection it gets that needs it |

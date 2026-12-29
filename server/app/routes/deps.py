@@ -1,4 +1,8 @@
-from typing import Annotated
+import asyncio
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from functools import wraps
+from typing import Annotated, TypeVar
 
 from fastapi import Depends, Header, HTTPException, Query, Request
 from sqlalchemy.orm import Session
@@ -71,3 +75,34 @@ async def read_take(request: Request) -> bytes:
         if len(body) > TAKE_MAX_BYTES:
             raise HTTPException(413, "Take is too long.")
     return bytes(body)
+
+
+T = TypeVar("T")
+
+# Whatever touches the clips folder runs on these. It may be on another machine, and when that stops
+# answering, so does every thread that has asked it something. In the threads that all requests
+# share, 40 such uploads stopped the whole server.
+CLIP_THREADS = 8
+# How long a request waits for one of them. The browser gives most requests 15 seconds.
+CLIP_WAIT_SECONDS = 10.0
+_clip_threads = ThreadPoolExecutor(CLIP_THREADS, thread_name_prefix="clips")
+
+
+async def on_clip_thread(fn: Callable[..., T], *args, **kwargs) -> T:
+    """Call `fn` on a clip thread, or answer 503 when none has become free in time."""
+    work = _clip_threads.submit(fn, *args, **kwargs)
+    answer = asyncio.wrap_future(work)
+    await asyncio.wait([answer], timeout=CLIP_WAIT_SECONDS)
+    if work.cancel():  # only if it has not begun
+        raise HTTPException(503, "The folder with the clips does not answer.")
+    return await answer
+
+
+def uses_clips(route: Callable[..., T]) -> Callable[..., T]:
+    """For a plain `def` route that touches the clips folder: runs it on a clip thread."""
+
+    @wraps(route)
+    async def on_its_own_thread(*args, **kwargs):
+        return await on_clip_thread(route, *args, **kwargs)
+
+    return on_its_own_thread
