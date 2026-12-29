@@ -1,9 +1,22 @@
 /** Days in the reader's language and time zone. The month is a word, since 1/2 is another day to other readers. */
 const DAY = { day: "numeric", month: "short", year: "numeric" } as const;
 
+/**
+ * As `toLocaleString`, which makes a formatter anew each time when it is told what to show: forty times as slow, and
+ * a list has a thousand dates. Kept by the zone's offset too, for whoever travels while the page is open.
+ */
+function kept(options: Intl.DateTimeFormatOptions) {
+  const formatters = new Map<string, Intl.DateTimeFormat>();
+  return (at: Date, locale?: string) => {
+    const key = `${locale} ${at.getTimezoneOffset()}`;
+    let formatter = formatters.get(key);
+    if (!formatter) formatters.set(key, (formatter = new Intl.DateTimeFormat(locale, options)));
+    return formatter.format(at);
+  };
+}
+
 /** "31 Dec 2026" */
-export const dayText = (at: Date, locale?: string) => at.toLocaleDateString(locale, DAY);
+export const dayText = kept(DAY);
 
 /** The same with the time, to the second: that is what tells clips of one sign apart. */
-export const timeText = (at: Date, locale?: string) =>
-  at.toLocaleString(locale, { ...DAY, hour: "numeric", minute: "2-digit", second: "2-digit" });
+export const timeText = kept({ ...DAY, hour: "numeric", minute: "2-digit", second: "2-digit" });
