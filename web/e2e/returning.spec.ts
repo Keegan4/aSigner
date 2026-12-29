@@ -175,6 +175,29 @@ async function backToReview(page: Page) {
   await expect(page).toHaveURL(/\/review$/);
 }
 
+test("a review ended before it is known what was practised elsewhere still says how it went", async ({ page, api }) => {
+  await api.reset({ due: ["A", "B"] });
+  await realPractice(page);
+  await page.goto("/review");
+  await page.getByRole("button", { name: "Skip" }).click();
+  await practiseElsewhere(page, "A");
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => (arrive = resolve));
+  let asked = 0;
+  await page.route("**/api/progress", async (route) => {
+    asked++;
+    await held;
+    await route.continue();
+  });
+  await backToReview(page);
+  await expect.poll(() => asked).toBe(2); // by the progress page on the way as well
+  await page.getByRole("button", { name: "Skip" }).click();
+  await expect(main(page).getByRole("button", { name: "Go over these 2 again" })).toBeVisible();
+  arrive();
+  await expect(main(page).getByRole("button", { name: "Go over it again" })).toBeVisible(); // B alone
+  await expect(main(page)).toContainText("0 of 2 signs were recognised.");
+});
+
 test("a review come back to does not ask for signs practised elsewhere since", async ({ page, api }) => {
   await api.reset({ due: ["A", "B", "C", "E"] });
   await realPractice(page);

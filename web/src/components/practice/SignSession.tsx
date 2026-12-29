@@ -71,10 +71,20 @@ export function SignSession({
 }) {
   /** Where an attempt has been begun since the page was last shown. */
   const begun = useRef<number>(undefined);
-  useEffect(() => () => void (begun.current = undefined), []);
+  /** The `loadKey` of a session that was under way when the page was last shown, also once it has ended. */
+  const goingOn = useRef<{ key?: string }>(null);
+  useEffect(
+    () => () => {
+      begun.current = undefined;
+      goingOn.current = null;
+    },
+    [],
+  );
   const { state, setData, retry } = useLoad<Session | null>(
     async (shown = null) => {
-      if (shown && underWay(shown)) {
+      if (shown && underWay(shown)) goingOn.current = { key: loadKey };
+      // It may have ended before this was known. How it went is then not to give way to other signs.
+      if (shown && goingOn.current && goingOn.current.key === loadKey) {
         const progress = await recheck?.();
         const left = progress ? withoutReviewed(shown, progress, begun.current) : shown;
         if (left.queue.length > 0) return left; // else there may be others by now
