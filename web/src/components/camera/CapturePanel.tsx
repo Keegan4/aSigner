@@ -90,10 +90,11 @@ export function CaptureControls({
   onStop?: () => void;
   onNext: () => void;
   onUndo: () => void;
+  /** Otherwise Record does nothing, but is not `disabled`, which would take the focus from it. */
   canRecord: boolean;
   /** There is a take to delete. */
   canUndo: boolean;
-  /** A take is being saved: Record and Delete do nothing, but are not `disabled`, which would take the focus from them. */
+  /** A take is being saved: Delete does nothing, and is not `disabled` either. */
   saving?: boolean;
   /** The last take is being deleted. */
   undoing?: boolean;
@@ -110,9 +111,8 @@ export function CaptureControls({
           variant={onStop ? "secondary" : "primary"}
           size="lg"
           className="flex-wrap"
-          onClick={onStop ?? (saving ? undefined : onRecord)}
-          disabled={!onStop && !saving && !canRecord}
-          {...(!onStop && saving && { "aria-disabled": true })}
+          onClick={onStop ?? (canRecord ? onRecord : undefined)}
+          {...(!onStop && !canRecord && { "aria-disabled": true })}
           icon={onStop ? <IconClose size={20} /> : <IconRecord size={20} />}
         >
           {onStop ? "Stop" : "Record"}

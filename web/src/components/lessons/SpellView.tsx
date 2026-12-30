@@ -10,7 +10,7 @@ import { Chip } from "@/components/ui/Chip";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, Input } from "@/components/ui/Field";
 import { IconCheck, IconHand } from "@/components/ui/Icons";
-import { LessonFallback, Shell } from "@/components/ui/Shell";
+import { Shell, lessonFallback } from "@/components/ui/Shell";
 import { SignInPrompt } from "@/components/ui/States";
 import { useLesson } from "@/hooks/useLesson";
 import { cn } from "@/lib/cn";
@@ -52,7 +52,7 @@ export function SpellView() {
     );
   }
 
-  if (state.status !== "ready") return <LessonFallback state={state} />;
+  if (state.status !== "ready") return lessonFallback(state);
   const letters = scoredLetters(state.lesson);
   return (
     <Shell

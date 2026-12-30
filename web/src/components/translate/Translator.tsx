@@ -269,10 +269,10 @@ export function Translator() {
                   }}
                 />
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-line pt-4">
-                  <Button variant="primary" onClick={() => send("flush")} disabled={glosses.length === 0}>
+                  <Button variant="primary" onClick={() => glosses.length > 0 && send("flush")} aria-disabled={glosses.length === 0}>
                     End sentence
                   </Button>
-                  <Button onClick={() => send("clear")} disabled={glosses.length === 0}>
+                  <Button onClick={() => glosses.length > 0 && send("clear")} aria-disabled={glosses.length === 0}>
                     Clear
                   </Button>
                   <Switch

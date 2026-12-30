@@ -9,10 +9,11 @@ import { Callout } from "@/components/ui/Callout";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, Select } from "@/components/ui/Field";
 import { IconArrowRight } from "@/components/ui/Icons";
-import { LessonFallback, Shell } from "@/components/ui/Shell";
+import { Shell, lessonFallback } from "@/components/ui/Shell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SignInPrompt } from "@/components/ui/States";
 import { useLessonAhead } from "@/hooks/useLesson";
+import { useStepFocus } from "@/hooks/useStepFocus";
 import { canScore } from "@/lib/guided";
 import type { LessonAhead } from "@/lib/lessonsAhead";
 import { MOCK_PRACTICE } from "@/lib/practice";
@@ -22,7 +23,8 @@ export function PracticeView({ ahead }: { ahead: Promise<LessonAhead | null> }) 
   const { slug } = useParams<{ slug: string }>();
   const wanted = Number(useSearchParams().get("sign"));
   const state = useLessonAhead(slug, ahead, { stay: true }); // with the last result
-  if (state.status !== "ready" && state.status !== "ahead") return <LessonFallback state={state} />;
+  useStepFocus(wanted); // the button to the next sign goes with this one
+  if (state.status !== "ready" && state.status !== "ahead") return lessonFallback(state);
 
   const { lesson } = state;
   const back = `/lessons/${encodeURIComponent(lesson.slug)}`;
@@ -79,10 +81,7 @@ export function PracticeView({ ahead }: { ahead: Promise<LessonAhead | null> }) 
               next && (
                 <Button
                   variant="primary"
-                  onClick={(e) => {
-                    e.currentTarget.closest("main")?.focus(); // the button goes with this sign
-                    pick(next.id);
-                  }}
+                  onClick={() => pick(next.id)}
                   iconAfter={<IconArrowRight size={18} />}
                 >
                   Practise {next.gloss}

@@ -342,7 +342,13 @@ function Account({
     return (
       <>
         <span className={cn("text-sm text-muted", stacked && "mr-auto")}>Not connected</span>
-        <Button size="sm" onClick={retry}>
+        <Button
+          size="sm"
+          onClick={() => {
+            visibleMain()?.focus({ preventScroll: true }); // this button is about to go
+            retry();
+          }}
+        >
           Try again<span className="sr-only"> to connect to the server</span>
         </Button>
       </>

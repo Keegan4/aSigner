@@ -8,7 +8,7 @@ import { ButtonLink, TextLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Card, cardLinkCover } from "@/components/ui/Card";
 import { IconArrowRight, IconHand, IconQuiz } from "@/components/ui/Icons";
-import { Demo, LessonFallback, Mastery, Shell } from "@/components/ui/Shell";
+import { Demo, Mastery, Shell, lessonFallback } from "@/components/ui/Shell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SignInPrompt } from "@/components/ui/States";
 import { useLessonAhead } from "@/hooks/useLesson";
@@ -32,7 +32,7 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
   useEffect(() => {
     if (go) router.replace(`/lessons/${encodeURIComponent(slug)}/learn`);
   }, [go, router, slug]);
-  if (state.status !== "ready" && state.status !== "ahead") return <LessonFallback state={state} />;
+  if (state.status !== "ready" && state.status !== "ahead") return lessonFallback(state);
 
   const { lesson } = state;
   const progress = state.status === "ready" ? state.progress : null;

@@ -40,6 +40,9 @@ function hasWebGL(): boolean {
   return webgl;
 }
 
+/** For a button that goes when it is pressed. */
+const leaveButton = () => visibleMain()?.focus({ preventScroll: true });
+
 /** The drawing has the size the picture began with, and would be stretched once a phone is turned. */
 function keepSize(drawing?: HTMLCanvasElement | null, video?: HTMLVideoElement | null) {
   if (!drawing || !video?.videoWidth) return;
@@ -104,7 +107,7 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
     else startAgain();
   });
   const ask = () => {
-    visibleMain()?.focus({ preventScroll: true }); // the button is about to go
+    leaveButton();
     soon.current = 0;
     startAgain();
   };
@@ -240,7 +243,13 @@ function LoadedTracker({ onFail, ...props }: ComponentProps<Tracker> & { onFail:
       </div>
     );
   }
-  if (state.status === "error") return <NoPicture message={state.message} onRetry={retry} />;
+  if (state.status === "error") {
+    const again = () => {
+      leaveButton();
+      retry();
+    };
+    return <NoPicture message={state.message} onRetry={again} />;
+  }
   return <Starting />;
 }
 

@@ -10,7 +10,7 @@ import { IconArrowRight, IconFilm, IconHand, IconInfo } from "@/components/ui/Ic
 import { Kbd } from "@/components/ui/Kbd";
 import { Meter } from "@/components/ui/Meter";
 import { SessionSummary } from "@/components/ui/SessionSummary";
-import { Demo, LessonFallback, Shell } from "@/components/ui/Shell";
+import { Demo, Shell, lessonFallback } from "@/components/ui/Shell";
 import { SignInPrompt } from "@/components/ui/States";
 import type { Lesson, Sign } from "@/lib/api";
 import { useLesson } from "@/hooks/useLesson";
@@ -92,7 +92,7 @@ export function QuizView() {
   );
 
   if (state.status !== "ready" || !made) {
-    return <LessonFallback state={state.status === "ready" ? { status: "loading" } : state} />;
+    return lessonFallback(state.status === "ready" ? { status: "loading" } : state);
   }
 
   const { lesson } = state;

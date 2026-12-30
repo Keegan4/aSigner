@@ -7,8 +7,10 @@ test("new signs are shown while the last sentence is being written", async ({ pa
   await expect(soFar.getByText("A", { exact: true })).toBeVisible();
 
   await api.sentences("hold");
-  await page.getByRole("button", { name: "End sentence" }).click();
+  await page.getByRole("button", { name: "End sentence" }).press("Enter");
   await expect(sentences.getByText("Writing…")).toBeVisible();
+  await expect(page.getByRole("button", { name: "End sentence" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "End sentence" })).toBeFocused(); // for the next sentence
   await show(page, "B");
   await expect(soFar.getByText("B", { exact: true })).toBeVisible();
   await expect(sentences.getByText("Writing…")).toBeVisible();

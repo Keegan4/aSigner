@@ -94,7 +94,8 @@ export function Shell({
   );
 }
 
-export function LessonFallback({ state }: { state: Exclude<LessonState, { status: "ready" }> }) {
+/** Not a component: its <main> is then the one of the lesson that takes its place, and keeps the focus. */
+export function lessonFallback(state: Exclude<LessonState, { status: "ready" }>) {
   return (
     <Shell back="/" backLabel="Lessons" title="Lesson">
       {state.status === "loading" ? (

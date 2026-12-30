@@ -104,6 +104,8 @@ for (const path of ["/record", "/train"])
     await button(page, "Record").click();
     await expect(alert(page)).toContainText("The camera stopped during that take. Record it again.");
     expect(sent).toBe(0);
+    await expect(button(page, "Record")).toBeEnabled();
+    await expect(button(page, "Record")).toBeFocused();
     await button(page, "Record").click(); // the run is over, and the camera is back
     await expect(target(page)).toContainText("1 of 25");
   });
@@ -116,6 +118,8 @@ test("an attempt during which the camera ended is not scored", async ({ page }) 
   await cameraEndsMidway(page);
   await record(page).click();
   await expect(alert(page)).toContainText("The camera stopped during that attempt. Try it again.");
+  await expect(record(page)).toBeEnabled();
+  await expect(record(page)).toBeFocused();
   expect((await (await page.request.get("/api/me/stored")).json()).attempts).toBe(0);
   await record(page).click();
   await expect(result(page)).toContainText("Recognised");

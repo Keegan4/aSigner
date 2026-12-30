@@ -40,12 +40,14 @@ test("every page says when the server fails, and tries again in place", async ({
       await page.goto(path);
       await expect(alert(page)).toContainText(/problem|could not be loaded|answered 500/);
       const stayed = await noReload(page);
-      await retry(page).click();
+      await page.getByRole("button", { name: "Try again to connect to the server" }).press("Enter");
+      await expect(main(page)).toBeFocused();
       await expect(alert(page)).toBeVisible(); // still down
       await page.unroute("**/api/**");
       await retry(page).click();
       await expect(content(page)).toBeVisible();
       await expect(alert(page)).toHaveCount(0);
+      await expect(main(page)).toBeFocused(); // where the button was, for whoever has only a keyboard
       // The header had failed as well, and is back with the page.
       await expect(page.getByRole("banner").getByText("Local developer").first()).toBeVisible();
       await stayed();
@@ -159,6 +161,8 @@ test("a practice attempt cut off by the network can be made again", async ({ pag
   await context.setOffline(true);
   await expect(alert(page)).toContainText("The connection dropped during that attempt.");
   await context.setOffline(false);
+  await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Record" })).toBeFocused();
   await page.getByRole("button", { name: "Record" }).click();
   await expect(page.getByText("90% match for A")).toBeVisible();
   forgive(consoleErrors, /WebSocket connection|ERR_INTERNET_DISCONNECTED/);
@@ -231,6 +235,7 @@ test("the camera view asks again for code that did not load", async ({ page, con
   await page.unroute(chunks);
   await retry(page).or(page.getByRole("main").getByRole("button", { name: "Try again" })).first().click();
   await expect(page.getByTestId("fake-camera")).toBeVisible();
+  await expect(main(page)).toBeFocused();
   await stayed();
   forgive(consoleErrors, /ERR_FAILED/);
 });

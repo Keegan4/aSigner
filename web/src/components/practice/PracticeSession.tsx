@@ -465,9 +465,9 @@ export function PracticeSession({
                   size="lg"
                   icon={running ? <IconClose size={20} /> : <IconRecord size={20} />}
                   onClick={recordOrStop}
-                  // During an attempt it only says so, because `disabled` would take the focus from whoever pressed it.
-                  disabled={!running && !busy && !canRecord}
-                  {...(!running && busy && { "aria-disabled": true })}
+                  // It only says so, because `disabled` would take the focus from whoever pressed it, also when the
+                  // connection or the camera is lost.
+                  {...(!running && !canRecord && { "aria-disabled": true })}
                   className="flex-wrap sm:min-w-44"
                 >
                   {running ? "Stop" : phase.name === "result" ? "Try again" : "Record"}

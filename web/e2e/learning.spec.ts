@@ -204,6 +204,10 @@ test("a sign that cannot be scored says so before the camera is asked for, and l
   await page.getByRole("button", { name: "Practise E" }).click();
   await expect(page.locator("main:visible")).toBeFocused();
   await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
+  await page.getByRole("button", { name: "Record" }).click();
+  await page.getByRole("button", { name: "Next: F" }).press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Practise: F" })).toBeVisible();
+  await expect(page.locator("main:visible")).toBeFocused();
   await picker.selectOption({ label: "C" });
   await expect(page.getByRole("heading", { level: 1, name: "Practise: C" })).toBeVisible(); // or N goes on from E
   await page.keyboard.press("n"); // past D
