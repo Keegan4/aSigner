@@ -87,19 +87,16 @@ def _store_clip(
         raise HTTPException(429, "There are too many clips of this sign already.")
     clip_id = f"{signer}_{take or uuid.uuid4().hex}"
     path = clips_dir / label / f"{clip_id}.npz"
-    lost = None
     try:
         write_clip(path, frames, label, signer, fps)
-    except FileNotFoundError as e:
-        lost = e  # deleting an account takes half-written ones too
+    except FileNotFoundError as e:  # only deleting the account takes one that is half written
+        raise HTTPException(401, "Not signed in") from e
     # Deleting an account removes its clips last. If it was gone before this one was
     # written, that may have been too early to find it, so it is removed here.
     db.commit()
     if db.scalar(select(User.id).where(User.id == user_id)) is None:
         path.unlink(missing_ok=True)
         raise HTTPException(401, "Not signed in")
-    if lost:
-        raise lost
     if discarded.was_discarded(signer, take):  # while it was being written
         path.unlink(missing_ok=True)
         raise HTTPException(410, "This take was discarded.")

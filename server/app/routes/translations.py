@@ -3,6 +3,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import Row, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.db import get_db, get_session_factory
@@ -69,7 +70,10 @@ async def create_translation(
     """
     if not await run_in_threadpool(_all_known, sessions, body.glosses):
         raise HTTPException(422, "Every gloss must be a known sign.")
-    return await save_translation(sessions, user.id, body.glosses)
+    try:
+        return await save_translation(sessions, user.id, body.glosses)
+    except IntegrityError as e:  # the account was deleted meanwhile
+        raise HTTPException(401, "Not signed in") from e
 
 
 def _all_known(sessions: sessionmaker[Session], glosses: list[str]) -> bool:

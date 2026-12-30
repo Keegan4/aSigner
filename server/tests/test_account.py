@@ -4,14 +4,15 @@ import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import event, insert, select, text
+from sqlalchemy import delete, event, insert, select, text
 
 from app.main import app
 from app.models import Attempt, Progress, Sign, TrainingSample, Translation, User
 from app.recognition.features import TAKE_MAX_BYTES
 from app.routes import clips as clips_route
+from app.routes import translations as translations_route
 from app.services import account
-from app.services.clips import get_clips_dir
+from app.services.clips import delete_clips_for, get_clips_dir, signer_id
 from tests.test_clips import clip_bytes, post
 
 START = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -209,7 +210,7 @@ def test_a_page_of_somebody_else_changes_nothing(signed_in, user, other, clips_d
     assert signed_in.get("/api/clips/counts").json() == {"A": 1}
 
 
-@pytest.mark.parametrize("deleted", ["before it is written", "while it is written", "after it is written"])
+@pytest.mark.parametrize("deleted", ["before it is written", "while it is written", "but for the account itself", "after it is written"])
 def test_a_clip_saved_while_the_account_goes_is_not_left_behind(
     signed_in, user, clips_dir, monkeypatch, deleted
 ):
@@ -223,16 +224,34 @@ def test_a_clip_saved_while_the_account_goes_is_not_left_behind(
             write_clip(*args)
 
     def move(*args):
-        assert signed_in.delete("/api/me").status_code == 204
+        if deleted == "while it is written":
+            assert signed_in.delete("/api/me").status_code == 204
+        else:
+            delete_clips_for(signer_id(user.id), clips_dir)
         replace(*args)
 
-    if deleted == "while it is written":
+    if deleted in ("while it is written", "but for the account itself"):
         replace = os.replace
         monkeypatch.setattr(os, "replace", move)
     else:
         monkeypatch.setattr(clips_route, "write_clip", write)
     assert post(signed_in, clip_bytes()).status_code == 401
     assert list(clips_dir.glob("*/*")) == []
+
+
+def test_a_sentence_saved_while_the_account_goes_is_refused(signed_in, db_factory, monkeypatch):
+    save = translations_route.save_translation
+
+    async def after_all_is_gone(sessions, user_id, glosses):
+        with sessions() as db:
+            db.execute(delete(User).where(User.id == user_id))
+            db.commit()
+        return await save(sessions, user_id, glosses)
+
+    monkeypatch.setattr(translations_route, "save_translation", after_all_is_gone)
+    assert signed_in.post("/api/translations", json={"glosses": ["A"]}).status_code == 401
+    with db_factory() as db:
+        assert db.scalars(select(Translation)).all() == []
 
 
 def test_other_sites_cannot_delete_the_account(client, user):
