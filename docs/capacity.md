@@ -184,3 +184,17 @@ wrong, also when one take was sent three times at once. After a new model file, 
 - What is lost with a worker that is killed, or runs out of memory, is what it was doing: an attempt not scored yet and the
   sentences still being written (2 of 734 in another seven minutes with 8 kills). With `SIGTERM` and `SIGHUP` none was.
 - Memory levelled off at 120-128 MB a process, and no process kept more files or connections open than it began with.
+
+## Over a long time
+
+Measured on 30 December 2026: one process on Postgres for 18 minutes with 42,000 operations, 60 at once: sockets opened,
+used, cut off and refused, sign-ins, takes, exports and pages, with a sentence model that timed out or failed.
+
+- Memory rose from 172 to 188 MB and stayed there for the last ten minutes. Python's objects (163,000), threads (about 40),
+  open files (about 30) and database connections (6) did not grow. What grows for the first 15 minutes is the list of takes
+  thrown away (`services/discarded.py`), which keeps each for so long.
+- Next's server stayed between 314 and 322 MB over 15,000 visits, also to made-up addresses and with downloads cut off.
+- A connection that says nothing, or stops halfway through a request, is kept for as long as the other side keeps it: of
+  300 such, 200 were still open after 95 s. uvicorn has no limit for that. A sign-in or a page passes through Next, but the
+  sockets come straight from the browser, so a phone that vanishes at that very moment leaves an open file behind until the
+  next restart. A proxy in front of the server with a time limit for reading a request ends them.
