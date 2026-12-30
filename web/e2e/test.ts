@@ -40,6 +40,8 @@ export const test = base.extend<Fixtures, { api: ApiServer }>({
       return route(url, handler, options);
     };
     await provide(page);
+    // A request that a route still has under way fails as the page closes, and Playwright counts that against the next test.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   },
   consoleErrors: [
     async ({ page, api, saveData }, provide) => {
