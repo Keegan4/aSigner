@@ -121,16 +121,16 @@ test("progress shows the attempts of the last two weeks and the signs recognised
 // The stand-in model has learnt letters alone, and this lesson has none.
 test("a quiz that the model cannot score says why it cannot be started", async ({ page }) => {
   await page.goto("/lessons/basic-words/quiz");
-  const card = (name: string) => page.locator("main:visible div").filter({ has: page.getByRole("heading", { level: 2, name }) }).last();
-  await expect(card("Make the sign").getByRole("button", { name: "Start" })).toBeDisabled();
-  await expect(card("Make the sign")).toContainText("The installed sign model has not learnt any sign in this lesson.");
+  const card = page.locator("main:visible div").filter({ has: page.getByRole("heading", { level: 2, name: "Make the sign" }) }).last();
+  await expect(card.getByRole("button", { name: "Start" })).toBeDisabled();
+  await expect(card).toContainText("The installed sign model has not learnt any sign in this lesson.");
   await page.goto("/lessons/alphabet/quiz");
-  await expect(card("Make the sign").getByRole("button", { name: "Start" })).toBeEnabled();
-  await expect(card("Make the sign")).not.toContainText("The installed sign model");
+  await expect(card.getByRole("button", { name: "Start" })).toBeEnabled();
+  await expect(card).not.toContainText("The installed sign model");
   // Nothing is said of the quiz that needs demonstrations where there are none.
   await demonstrate(page, "alphabet", []);
   await page.reload();
-  await expect(card("Make the sign").getByRole("button", { name: "Start" })).toBeEnabled();
+  await expect(card.getByRole("button", { name: "Start" })).toBeEnabled();
   await expect(page.getByRole("heading", { name: "Name the sign" })).toHaveCount(0);
 });
 

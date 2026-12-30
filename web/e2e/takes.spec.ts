@@ -188,8 +188,8 @@ test("counts that take longer to come than a take does are not asked for again a
   await expect.poll(() => asked).toBe(1);
   await keepGoing(page).press("Space");
   await button(page, "Record").click();
-  const passes = async (seconds: number) => {
-    for (let i = 0; i < seconds * 5; i++) await page.clock.runFor(200);
+  const fifteenSeconds = async () => {
+    for (let i = 0; i < 75; i++) await page.clock.runFor(200);
   };
   for (const n of [1, 2, 3, 4]) {
     await expect(async () => {
@@ -206,11 +206,11 @@ test("counts that take longer to come than a take does are not asked for again a
   // Once no more takes come, the page asks what there is now, and uses it.
   await page.keyboard.press("Escape");
   await page.request.delete("/api/clips?label=D");
-  await passes(15);
+  await fifteenSeconds();
   await expect.poll(() => asked).toBe(3);
   answer();
   await expect(target(page)).toContainText("0 of 25 for this sign");
-  await passes(15);
+  await fifteenSeconds();
   expect(asked).toBe(3);
 });
 

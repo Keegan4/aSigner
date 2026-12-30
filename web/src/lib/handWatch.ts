@@ -41,7 +41,7 @@ export function watchHand(onChange: (inView: boolean) => void) {
 
 /** A body is lost for a moment too, and whoever sits down or leans over is soon back. */
 export const BODY_GONE_AFTER_MS = 3000;
-export const BODY_BACK_AFTER_MS = 1000;
+const BODY_BACK_AFTER_MS = 1000;
 
 /**
  * The same for a body that is missing while a hand is there, as when somebody is too near. Pictures without either

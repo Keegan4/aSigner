@@ -122,19 +122,12 @@ test("a sentence that comes meanwhile does not take the place of the one being c
 
 test("a correction that is not kept says why, and keeps what was typed", async ({ page, api, consoleErrors }) => {
   await api.reset({ translations: 1 });
-  // As an older server answers: its translations have no corrections, and there is no such request.
-  await page.route("**/api/translations?*", async (route) => {
-    const response = await route.fetch();
-    const rows: object[] = await response.json();
-    await route.fulfill({ response, json: rows.map((row) => ({ ...row, corrected: undefined })) });
-  });
   await page.goto("/translations");
   await page.getByRole("button", { name: "Correct: Sentence 1." }).click();
   const words = page.getByLabel("What was meant");
   await words.fill("Something else.");
   const save = page.getByRole("button", { name: "Save" });
   for (const [status, said] of [
-    [405, "is older than this page and cannot keep corrections yet"],
     [500, "The correction could not be saved. Try again."],
     [404, "This sentence has been deleted."],
   ] as const) {
@@ -147,7 +140,7 @@ test("a correction that is not kept says why, and keeps what was typed", async (
   await save.click();
   await expect(dialog(page).getByRole("alert")).toContainText("Somebody else has signed in");
   await expect(save).toHaveCount(0);
-  forgive(consoleErrors, /405|500|404|409/);
+  forgive(consoleErrors, /500|404|409/);
 });
 
 test("a correction is read aloud, but not once the page is left", async ({ page }) => {

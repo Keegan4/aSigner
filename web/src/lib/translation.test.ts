@@ -3,9 +3,8 @@ import { expect, test } from "vitest";
 import { fillingSize, shownText, writtenAround } from "@/lib/translation";
 
 test("a correction is shown in place of the sentence", () => {
-  expect(shownText({ glosses: ["A"], sentence: "A", corrected: "B" })).toBe("B");
-  expect(shownText({ glosses: ["A"], sentence: "A", corrected: null })).toBe("A");
-  expect(shownText({ glosses: ["A"], sentence: "A" })).toBe("A"); // an older server
+  expect(shownText({ sentence: "A", corrected: "B" })).toBe("B");
+  expect(shownText({ sentence: "A", corrected: null })).toBe("A");
 });
 
 test("the signs themselves are told from a sentence written around them", () => {

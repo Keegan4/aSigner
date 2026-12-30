@@ -68,7 +68,7 @@ export function SessionSummary({
               <ul className="flex flex-wrap gap-2">
                 {group.signs.map((sign, i) => (
                   <li key={i}>
-                    <ChipLink href={practiceHref(sign)} className="font-mono">
+                    <ChipLink href={practiceHref(sign)}>
                       {sign.gloss}
                     </ChipLink>
                   </li>

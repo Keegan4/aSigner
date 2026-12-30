@@ -48,8 +48,8 @@ export type Translation = {
   glosses: string[];
   /** What aSigner wrote for them: the signs themselves, or a sentence the language model put around them. */
   sentence: string;
-  /** What the user says was meant instead. Older servers do not send it. */
-  corrected?: string | null;
+  /** What the user says was meant instead. */
+  corrected: string | null;
   created_at: string;
 };
 export type Progress = {

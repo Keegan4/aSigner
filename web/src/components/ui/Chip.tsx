@@ -36,20 +36,18 @@ export function Chip({
   );
 }
 
-/** A chip that navigates. */
+/** A sign that leads somewhere. */
 export function ChipLink({
   href,
   icon,
-  className,
   children,
 }: {
   href: string;
   icon?: ReactNode;
-  className?: string;
   children: ReactNode;
 }) {
   return (
-    <Link href={href} className={cn(BASE, IDLE, className)}>
+    <Link href={href} className={cn(BASE, IDLE, "font-mono")}>
       {icon}
       {children}
     </Link>

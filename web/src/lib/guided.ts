@@ -2,7 +2,7 @@ import type { Lesson, LessonSummary, Progress, Sign } from "@/lib/api";
 import type { ReviewSign } from "@/lib/review";
 
 /** Signs in one guided session. */
-export const SESSION_SIGNS = 5;
+const SESSION_SIGNS = 5;
 /** At most this many are repeats while there are new signs left, so that a lesson always moves on. */
 const REPEATS = 2;
 

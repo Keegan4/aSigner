@@ -108,7 +108,7 @@ export function ProgressView() {
           <ul className="flex flex-wrap gap-2">
             {due.map((s) => (
               <li key={s.sign_id}>
-                <ChipLink href={practise(s)} icon={<IconClock size={16} />} className="font-mono">
+                <ChipLink href={practise(s)} icon={<IconClock size={16} />}>
                   {s.gloss}
                 </ChipLink>
               </li>

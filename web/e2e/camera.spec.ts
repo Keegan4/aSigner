@@ -12,8 +12,8 @@ const camera = (page: Page) => main(page).getByTestId("fake-camera");
 const said = (page: Page, words: string) => main(page).getByRole("alert").filter({ hasText: words });
 const again = (page: Page) => main(page).getByRole("button", { name: "Try again" });
 const starts = (page: Page) => page.evaluate(() => window.e2eStarts);
-/** What the next start of the camera comes to; it runs when that is undefined. */
-const nextStart = (page: Page, trouble?: string) => page.evaluate((trouble) => void (window.e2eTrouble = trouble), trouble);
+/** The next start of the camera works. */
+const nextStart = (page: Page) => page.evaluate(() => void (window.e2eTrouble = undefined));
 /** Something else takes the camera that is running. */
 const take = (page: Page, trouble?: string) =>
   page.evaluate((trouble) => {

@@ -21,7 +21,6 @@ const asked = new Map<number, symbol>();
 const REFUSED: Record<number, string> = {
   401: "You are signed out. Sign in again to correct this sentence.",
   404: "This sentence has been deleted.",
-  405: "The aSigner server is older than this page and cannot keep corrections yet.",
 };
 
 /** Asks for what was meant. The signs read and the sentence written for them stay beside it. */

@@ -1,15 +1,13 @@
 import type { Translation } from "@/lib/api";
 
-type Words = Pick<Translation, "glosses" | "sentence" | "corrected">;
-
 /** The words to show, say and copy. */
-export const shownText = ({ sentence, corrected }: Words) => corrected ?? sentence;
+export const shownText = ({ sentence, corrected }: Pick<Translation, "sentence" | "corrected">) => corrected ?? sentence;
 
 /**
  * Whether the language model put words of its own around the signs. Otherwise the sentence is
  * the signs themselves, with a run of letters as one word (`plain` in server/app/services/sentence.py).
  */
-export const writtenAround = ({ glosses, sentence }: Words) => sentence.replaceAll(" ", "") !== glosses.join("").replaceAll(" ", "");
+export const writtenAround = ({ glosses, sentence }: Pick<Translation, "glosses" | "sentence">) => sentence.replaceAll(" ", "") !== glosses.join("").replaceAll(" ", "");
 
 /**
  * A font size that lets a text fill most of a screen with either side up, given that a letter is
