@@ -106,7 +106,7 @@ export function lessonFallback(state: Exclude<LessonState, { status: "ready" }>)
           title="This lesson does not exist."
           actions={
             <ButtonLink href="/" variant="primary">
-              See all lessons
+              Browse lessons
             </ButtonLink>
           }
         />

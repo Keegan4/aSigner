@@ -248,7 +248,7 @@ function ClipList({
           const gap = unseen.find((c) => c.id === clip.id);
           return (
             <li key={clip.id} data-clip-id={clip.id} tabIndex={-1} className="flex flex-col gap-3 py-2">
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 max-sm:[&>div:not([role=group])]:-ml-3">
                 <p className="text-sm">
                   <time dateTime={clip.saved_at}>{when}</time>
                   <span className="text-muted"> · {lengthText(clip)}</span>
@@ -291,7 +291,7 @@ function ClipList({
       )}
       {next && !only && (
         <Button size="sm" className="self-center" loading={loadingMore} onClick={() => more(next)}>
-          Show more
+          Load more
         </Button>
       )}
     </div>

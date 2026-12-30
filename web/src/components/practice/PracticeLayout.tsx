@@ -61,7 +61,8 @@ export function PracticeLayout({
         aria-label="How to make it"
         className={cn(
           CARD,
-          "flex flex-col gap-4 rounded-card md:grid md:grid-cols-2 md:items-start md:gap-x-6 lg:flex lg:items-stretch lg:rounded-t-none lg:border-t-0 lg:pt-0 lg:[clip-path:inset(0_-1rem_-1rem_-1rem)]",
+          "flex flex-col gap-4 rounded-card lg:rounded-t-none lg:border-t-0 lg:pt-0 lg:[clip-path:inset(0_-1rem_-1rem_-1rem)]",
+          sign.demo_path && "md:grid md:grid-cols-2 md:items-start md:gap-x-6 lg:flex lg:items-stretch",
         )}
       >
         {/* Beside the details on tablets, above them elsewhere. */}
@@ -77,7 +78,7 @@ export function PracticeLayout({
         {sign.can_score && (
           <p className="text-sm text-muted">Left-handed or right-handed: the sign model reads both.</p>
         )}
-        {action && <div className="hidden lg:flex">{action}</div>}
+        {action && <div className="-ml-3 hidden lg:flex">{action}</div>}
         <p className="border-t border-line pt-4 text-sm text-muted">
           Camera not tracking? <TextLink href="/check">Check it here</TextLink>
         </p>

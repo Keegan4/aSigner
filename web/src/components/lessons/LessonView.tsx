@@ -7,7 +7,7 @@ import { type ComponentProps, useEffect } from "react";
 import { ButtonLink, TextLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Card, cardLinkCover } from "@/components/ui/Card";
-import { IconArrowRight, IconHand, IconQuiz } from "@/components/ui/Icons";
+import { IconArrowRight } from "@/components/ui/Icons";
 import { Demo, Mastery, Shell, lessonFallback } from "@/components/ui/Shell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SignInPrompt } from "@/components/ui/States";
@@ -88,13 +88,11 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
             href={`${base}/practice`}
             // Signed out, that is the button to sign in: nothing is scored without.
             variant={!progress || todo.length > 0 ? "secondary" : "primary"}
-            icon={<IconHand size={18} className="@max-[48rem]:hidden" />}
             label="Practise this lesson"
             about="Any sign you pick"
           />
           <Way
             href={`${base}/quiz`}
-            icon={<IconQuiz size={18} className="@max-[48rem]:hidden" />}
             label="Take a quiz"
             about="A few signs at random"
           />
@@ -180,7 +178,7 @@ function Way({
   label,
   about,
   ...link
-}: { href: string; label: string; about: string } & Pick<ComponentProps<typeof ButtonLink>, "variant" | "icon" | "iconAfter">) {
+}: { href: string; label: string; about: string } & Pick<ComponentProps<typeof ButtonLink>, "variant" | "iconAfter">) {
   return (
     <ButtonLink {...link}>
       <span className="flex min-w-0 flex-col leading-tight">

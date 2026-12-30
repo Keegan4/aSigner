@@ -426,7 +426,7 @@ export function PracticeSession({
     <div className="flex flex-col gap-4 short:grid short:grid-cols-[calc((100svh-7.5rem)*4/3)_minmax(0,1fr)] short:items-start">
       {MOCK_PRACTICE && (
         <Callout tone="warning" title="Demo mode" className="short:col-span-2">
-          Demo mode: results are made up and nothing is saved.
+          Results are made up and nothing is saved.
         </Callout>
       )}
       {/* The margins keep the sign's name above it and Record below it on screen as well. On a phone also what is said
@@ -490,7 +490,7 @@ export function PracticeSession({
                     if (!e.target.checked && running) stop();
                   }}
                   label="Keep going"
-                  description="After each result, the next attempt starts by itself"
+                  description="The next attempt starts by itself"
                 />
                 <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted pointer-coarse:hidden">
                   {/* Space is on the button. */}
@@ -669,7 +669,7 @@ function ResultBanner({
         </div>
       </div>
       {signBank && !result.passed && (
-        <p data-sign-bank className="text-sm sm:pl-10 short:pl-0">
+        <p data-sign-bank className="pl-10 text-sm max-[22rem]:pl-0 short:pl-0">
           <SignBankLink href={signBank} gloss={gloss} className="max-lg:after:-bottom-2" />
         </p>
       )}

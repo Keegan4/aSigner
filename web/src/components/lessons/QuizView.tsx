@@ -213,12 +213,12 @@ export function QuizView() {
           <Card className="flex items-center justify-between gap-2 lg:flex-col lg:items-start lg:justify-start">
             <div className="flex min-w-0 items-baseline gap-3 lg:flex-col lg:items-start lg:gap-2">
               <p className="text-sm font-medium text-muted">Sign</p>
-              <p className="font-mono text-3xl font-semibold tracking-tight break-all lg:text-6xl">
+              <p className="font-mono text-3xl font-semibold tracking-tight break-all lg:text-5xl">
                 {question.sign.gloss}
               </p>
             </div>
             {!answered && (
-              <Button variant="ghost" size="sm" onClick={advance} className="shrink-0 lg:mt-2">
+              <Button variant="ghost" size="sm" onClick={advance} className="shrink-0 lg:mt-2 lg:-ml-3">
                 Skip
               </Button>
             )}

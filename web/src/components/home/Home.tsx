@@ -281,7 +281,8 @@ function LessonCard({ lesson, progress }: { lesson: LessonSummary; progress: Pro
       </div>
       <p className="text-sm text-muted">
         {lesson.summary}
-        {unscored > 0 && ` ${unscored} of its signs cannot be scored yet.`}
+        {unscored > 0 &&
+          (unscored === lesson.sign_count ? " Its signs cannot be scored yet." : ` ${unscored} of its signs cannot be scored yet.`)}
       </p>
       {/* One line with progress or without, which comes later. */}
       <div className="mt-auto flex min-h-5 flex-wrap items-center gap-x-2 text-xs text-muted">

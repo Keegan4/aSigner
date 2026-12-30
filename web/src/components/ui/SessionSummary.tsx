@@ -78,7 +78,7 @@ export function SessionSummary({
           ))}
         </div>
       )}
-      <div className="flex flex-wrap justify-center gap-2">{actions}</div>
+      <div className="flex flex-wrap justify-center gap-2 max-sm:w-full max-sm:flex-col">{actions}</div>
     </Card>
   );
 }

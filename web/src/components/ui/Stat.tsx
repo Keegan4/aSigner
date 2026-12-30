@@ -60,7 +60,7 @@ export function Stat({
       </dt>
       <dd
         className={cn(
-          "font-semibold tabular-nums",
+          "mt-auto font-semibold tabular-nums", // on one line with its neighbours, whose labels may be longer
           size === "md" ? "text-xl sm:text-2xl" : "text-sm sm:text-base",
           TONE[tone],
         )}

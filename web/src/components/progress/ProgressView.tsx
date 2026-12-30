@@ -56,26 +56,28 @@ export function ProgressView() {
 
   return (
     <Shell back="/" backLabel="Lessons" title="Your progress">
-      <StatGrid columns="3-tight">
-        <Stat label="Signs practised" value={`${progress.signs.length} of ${total}`} />
-        <Stat label="Due for review" value={String(due.length)} tone={due.length ? "warning" : "neutral"} />
-        <Stat label="Mastered" value={String(mastered)} tone={mastered ? "success" : "neutral"} />
-      </StatGrid>
-      {due.length === 0 && progress.signs.length > 0 && (
-        <p className="font-medium">Nothing is due now. {comeBack(progress)}</p>
-      )}
-      {unscored > 0 && (
-        <p className="text-sm text-muted">
-          The installed sign model cannot score {unscored} of the signs you have practised.{" "}
-          {unscored === 1 ? "Its review waits" : "Their reviews wait"} until it can.
-        </p>
-      )}
-      {beyond > 0 && (
-        <p className="text-sm text-muted">
-          {beyond} more {beyond === 1 ? "sign" : "signs"} in the lessons cannot be scored yet, and{" "}
-          {beyond === 1 ? "is" : "are"} not counted here.
-        </p>
-      )}
+      <div className="flex flex-col gap-3">
+        <StatGrid columns="3-tight">
+          <Stat label="Signs practised" value={`${progress.signs.length} of ${total}`} />
+          <Stat label="Due for review" value={String(due.length)} tone={due.length ? "warning" : "neutral"} />
+          <Stat label="Mastered" value={String(mastered)} tone={mastered ? "success" : "neutral"} />
+        </StatGrid>
+        {due.length === 0 && progress.signs.length > 0 && (
+          <p className="font-medium">Nothing is due now. {comeBack(progress)}</p>
+        )}
+        {unscored > 0 && (
+          <p className="text-sm text-muted">
+            The installed sign model cannot score {unscored} of the signs you have practised.{" "}
+            {unscored === 1 ? "Its review waits" : "Their reviews wait"} until it can.
+          </p>
+        )}
+        {beyond > 0 && (
+          <p className="text-sm text-muted">
+            {beyond} more {beyond === 1 ? "sign" : "signs"} in the lessons cannot be scored yet, and{" "}
+            {beyond === 1 ? "is" : "are"} not counted here.
+          </p>
+        )}
+      </div>
       {progress.signs.length === 0 && (
         <EmptyState
           icon={<IconChart size={24} />}
@@ -124,7 +126,7 @@ export function ProgressView() {
 
       {progress.signs.length > 0 && (
         // As in server/app/services/practice.py.
-        <p className="text-sm text-muted">
+        <p className="-mb-3 text-sm text-muted sm:-mb-5">
           A sign gets a dot each time it is recognised, and then comes back later than before. With {max} dots it is
           mastered. A miss takes all its dots away, and it is due again at once.
         </p>

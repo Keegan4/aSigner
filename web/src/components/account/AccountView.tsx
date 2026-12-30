@@ -115,7 +115,7 @@ function Deleted() {
         title="You are signed out, and nothing is stored for you any more."
         actions={
           <ButtonLink href="/" variant="primary">
-            Go to the lessons
+            Browse lessons
           </ButtonLink>
         }
       >

@@ -159,7 +159,7 @@ test("clips that were opened are still there on coming back", async ({ page, api
   await page.goto("/record/clips");
   await button(page, "Show clips of A").click();
   const rows = main(page).locator("[data-clip-id]");
-  await button(page, "Show more").click();
+  await button(page, "Load more").click();
   await expect(rows).toHaveCount(40);
   const lists = /\/api\/clips(\?|\/counts)/;
   await comeBackTo(page, lists);

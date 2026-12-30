@@ -64,7 +64,7 @@ test("clips with no hand for most of the time are marked, and can be shown alone
   await only.press("Space");
   await expect(only).toBeChecked();
   await expect(clips(page)).toHaveCount(2);
-  await expect(button(page, "Show more")).toHaveCount(0);
+  await expect(button(page, "Load more")).toHaveCount(0);
   await button(page, /^Delete clip of A/).first().click();
   await button(page, /^Yes, delete clip of A/).click();
   await expect(clips(page)).toHaveCount(1);
@@ -90,12 +90,12 @@ test("all clips of a sign are deleted at once, after asking", async ({ page, api
   await page.getByRole("link", { name: "Your recorded clips" }).click();
   await button(page, "Show clips of A").click();
   await expect(clips(page)).toHaveCount(20);
-  await button(page, "Show more").click();
+  await button(page, "Load more").click();
   await expect(clips(page)).toHaveCount(40);
   await expect(clips(page).nth(20)).toBeFocused();
-  await button(page, "Show more").click();
+  await button(page, "Load more").click();
   await expect(clips(page)).toHaveCount(45);
-  await expect(button(page, "Show more")).toHaveCount(0);
+  await expect(button(page, "Load more")).toHaveCount(0);
 
   await button(page, "Delete all clips of A").click();
   await expect(page.getByText("Delete all 45 for good?")).toBeVisible();
@@ -172,7 +172,7 @@ test("reading goes on from the first clip that was not there, also when one is d
     await held;
     await route.continue();
   });
-  await button(page, "Show more").click();
+  await button(page, "Load more").click();
   const said = page.getByRole("status").filter({ hasText: "deleted" });
   const notices: (string | null)[] = [];
   for (const left of [19, 18]) {
