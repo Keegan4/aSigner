@@ -22,7 +22,7 @@ import { useSession } from "@/hooks/useSession";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { useTrackingAhead } from "@/hooks/useTrackingAhead";
 import { getJson, type LessonSummary, type Progress } from "@/lib/api";
-import { canScore, nextLesson, practised, SESSION_SIGNS } from "@/lib/guided";
+import { canScore, nextLesson, practised, reviewFirst } from "@/lib/guided";
 import { loadRecent } from "@/lib/recent";
 import { comeBack } from "@/lib/review";
 import { SIGNED_IN_BEFORE } from "@/lib/storedFlag";
@@ -52,8 +52,7 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
   const idle = Boolean(lessons && progress && !next && due === 0);
   const { state: recent } = useLoad(async () => (idle ? loadRecent() : null), { key: String(idle) });
   const waiting = idle && (recent.status === "loading" || (recent.status === "ready" && !recent.data));
-  // More than a session holds: new signs on top of that only pile up, since a lesson repeats two of them at a time.
-  const newFirst = next !== null && due <= SESSION_SIGNS;
+  const newFirst = next !== null && !reviewFirst(progress!);
   // Both buttons open the camera, but not for an attempt that can be scored where the model knows none
   // of the lesson's signs or there is no model. There is progress only for who is signed in.
   const scored = new Set(lessons?.filter((l) => l.can_score_count).map((l) => l.slug));

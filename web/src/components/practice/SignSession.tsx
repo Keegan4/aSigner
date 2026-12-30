@@ -30,6 +30,7 @@ export function SignSession({
   signIn,
   empty,
   more,
+  leave,
   after,
   unit = "sign",
   header,
@@ -56,6 +57,8 @@ export function SignSession({
   empty: ReactNode;
   /** Shown first at the end, to go on with other signs. */
   more?: (go: (queue: ReviewSign[]) => void, skipped: ReviewSign[]) => ReactNode;
+  /** Shown at the end in place of the link back; `main` when it is the main thing to do there. */
+  leave?: (main: boolean) => ReactNode;
   /** Shown below the summary at the end. */
   after?: ReactNode;
   /** What one thing in the queue is called. */
@@ -157,9 +160,11 @@ export function SignSession({
                   Go over {again.length === 1 ? "it" : `these ${again.length}`} again
                 </Button>
               )}
-              <ButtonLink href={back} variant={more || again.length > 0 ? "secondary" : "primary"}>
-                {backLabel}
-              </ButtonLink>
+              {leave?.(again.length === 0) ?? (
+                <ButtonLink href={back} variant={more || again.length > 0 ? "secondary" : "primary"}>
+                  {backLabel}
+                </ButtonLink>
+              )}
             </>
           }
         />

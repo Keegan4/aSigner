@@ -6,6 +6,9 @@ export const SESSION_SIGNS = 5;
 /** At most this many are repeats while there are new signs left, so that a lesson always moves on. */
 const REPEATS = 2;
 
+/** More is due than a session holds: new signs on top of that only pile up, since a lesson repeats two of them at a time. */
+export const reviewFirst = (progress: Progress) => progress.signs.filter((s) => s.due).length > SESSION_SIGNS;
+
 /** False only for a sign the model is known not to have learnt. */
 export const canScore = (sign: Pick<Sign, "can_score">) => sign.can_score !== false;
 

@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { type RefObject, useRef, useState } from "react";
 
+import { NextLesson } from "@/components/lessons/NextLesson";
 import { SignSession } from "@/components/practice/SignSession";
 import { ComeBack } from "@/components/review/ComeBack";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -86,7 +87,12 @@ function Next({
   }
   const queue = state.status === "ready" ? (state.data ?? []) : null;
   if (queue?.length === 0) {
-    return <p className="basis-full font-medium">You have tried every sign in this lesson that can be scored.</p>;
+    return (
+      <>
+        <p className="basis-full font-medium">You have tried every sign in this lesson that can be scored.</p>
+        <NextLesson />
+      </>
+    );
   }
   return (
     <Button

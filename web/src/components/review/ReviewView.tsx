@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { NextLesson } from "@/components/lessons/NextLesson";
 import { SignSession } from "@/components/practice/SignSession";
 import { ComeBack } from "@/components/review/ComeBack";
 import { ButtonLink } from "@/components/ui/Button";
@@ -37,6 +38,16 @@ export function ReviewView() {
       header={({ queue }) =>
         queue.length >= LONG && <p className="text-sm text-muted">Stop at any time. Each result is saved.</p>
       }
+      leave={(main) => (
+        <NextLesson
+          main={main}
+          otherwise={(main) => (
+            <ButtonLink href="/progress" variant={main ? "primary" : "secondary"}>
+              Your progress
+            </ButtonLink>
+          )}
+        />
+      )}
       after={<ComeBack />}
       empty={
         <EmptyState

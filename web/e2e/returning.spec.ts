@@ -399,3 +399,44 @@ test(`an attempt cut short by leaving the page ${when} is not scored`, async ({ 
   await record(page).click();
   await expect(result(page)).toContainText("Recognised");
 });
+
+const mainButton = (page: Page) => page.locator("main a.bg-accent, main button.bg-accent").filter({ visible: true });
+
+test("the end of a review leads straight on to new signs, once nothing is left to go over", async ({ page, api }) => {
+  await api.reset({ due: ["A", "B"] });
+  await realPractice(page);
+  await page.goto("/review");
+  await record(page).click();
+  await page.getByRole("button", { name: "Next: B" }).click();
+  await record(page).click(); // still signing A
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(main(page).getByRole("link", { name: "Continue Fingerspelling A-Z" })).toBeVisible();
+  await expect(mainButton(page)).toHaveText(["Go over it again"]);
+  await mainButton(page).click();
+  await show(page, "B");
+  await record(page).click();
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(mainButton(page)).toHaveText(["Continue Fingerspelling A-Z"]);
+  await mainButton(page).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Learn: C" })).toBeVisible();
+
+  // Every sign tried: there is nothing to go on to.
+  await api.reset({ due: ["A"], tried: [..."BCEFGHIJ"] });
+  await page.goto("/review");
+  await record(page).click();
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(mainButton(page)).toHaveText(["Your progress"]);
+  await expect(main(page).getByRole("link", { name: /^(Continue|Start)/ })).toHaveCount(0);
+});
+
+test("the end of a lesson leads on to the next one", async ({ page, api }) => {
+  await api.reset({ tried: [..."BCEFGHIJ"], learnt: ["GOOD"] });
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/learn");
+  await record(page).click();
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(main(page)).toContainText("You have tried every sign in this lesson that can be scored.");
+  await expect(mainButton(page)).toHaveText(["Start Basic words"]);
+  await mainButton(page).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Learn: GOOD" })).toBeVisible();
+});
