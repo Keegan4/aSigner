@@ -42,13 +42,16 @@ figures above are for a good day. `main` kept up at 48 in two runs of three, and
 
 ## Sizing
 
-- Up to about 100 people signing at once: one process and 2 cores.
-- More: `WEB_CONCURRENCY=2` with 3 cores holds about 160. A third process added little on 3 cores;
-  expect to need about 1.5 cores for each. More than 3 cores were not tested.
+- Up to about 60 people signing at once: one process and 2 cores. On a slower day of the same kind of machine it kept
+  up at 64, mostly at 80 and not at 96; on a good one it held 112.
+- More: `WEB_CONCURRENCY=2` with 3 cores held 160 on the good day. **That was not measured again.** If two lose as much
+  as one did, they hold about 90 to 115, and with 128 they had too much to do on another day ("Two processes near their
+  limit", below). So count on no more than 90 until it is measured on the machine in use.
+- A third process added little on 3 cores; expect to need about 1.5 cores for each. More than 3 cores were not tested.
 - Leave headroom. New sockets are shared out between processes by the operating system, not evenly,
   and the fullest one falls behind first.
 - Guessing twice as often (`STRIDE_SECONDS = 0.1`) costs about 45% more CPU at the same load. One
-  process still kept up at N = 96, at 1.9 cores.
+  process still kept up at N = 96, at 1.9 cores, on the good day.
 
 ## Restarting
 
