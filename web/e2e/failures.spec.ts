@@ -447,7 +447,7 @@ test.describe("translating a video", () => {
     await choose(page);
     await start(page).click();
     await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "100%");
-    await page.getByRole("link", { name: "Translate live from the camera" }).click();
+    await page.getByRole("main").getByRole("link", { name: "Translate" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Translate", exact: true })).toBeVisible();
     await page.goBack();
     back = true;
@@ -649,7 +649,7 @@ test.describe("translating a video", () => {
     const picture = main(page).locator("canvas");
     await expect(picture).toHaveAttribute("width", "64");
     expect((await picture.boundingBox())!.height).toBeLessThanOrEqual(300);
-    await page.getByRole("switch", { name: "Mirror the video" }).press("Space");
+    await page.getByRole("switch", { name: /^Mirror the video/ }).press("Space");
     await expect.poll(() => page.evaluate(() => "mirrored" in window && window.mirrored)).toBe(true);
   });
 });

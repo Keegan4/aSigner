@@ -189,10 +189,8 @@ export function Translator() {
           label="Show debug panels"
           description="Model predictions and landmarks"
         />
-        <p className="inline-flex flex-wrap items-center gap-x-2 text-sm text-muted">
-          <StatusDot tone={linkState.tone} />
-          Server: <span className="font-medium text-foreground">{linkState.text}</span>
-        </p>
+        {/* On the camera for all to see, where it is hidden from screen readers. */}
+        <p className="sr-only">Server: {linkState.text}</p>
       </div>
       <div
         className={`grid grid-cols-1 gap-6 @min-[61rem]:items-start ${
@@ -302,7 +300,8 @@ export function Translator() {
           )}
 
           <p className="text-sm text-muted">
-            Your video stays in this browser. Only the text of each sentence is kept.{" "}
+            Your video stays in this browser. Only the text of each sentence is kept.
+            <br />
             <TextLink href="/translations">Past translations</TextLink>
             {" · "}
             <TextLink href="/translate/video">Translate a video instead</TextLink>

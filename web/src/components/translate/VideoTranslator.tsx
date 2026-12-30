@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 
-import { Button, TextLink } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { Chip } from "@/components/ui/Chip";
@@ -397,9 +397,9 @@ export function VideoTranslator() {
   return (
     <Shell
       back="/translate"
-      backLabel="Live translation"
+      backLabel="Translate"
       title="Translate a video"
-      width="wide"
+      width="default"
       description={
         <>
           Choose a recording of someone signing to see what the sign model reads in it. The video stays in your
@@ -410,7 +410,7 @@ export function VideoTranslator() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[22rem_minmax(0,1fr)] lg:items-start">
         <Card as="section" aria-label="Video and options" className="flex flex-col gap-5 text-sm">
           <Step number={1} title="Choose a video">
-            <Field label="Video file" hint={name ? `Loaded: ${name}` : "Any video your browser can play."}>
+            <Field label="Video file" hint="Any video your browser can play.">
               <FileInput accept="video/*" disabled={running} onChange={(e) => choose(e.target.files?.[0])} />
             </Field>
           </Step>
@@ -424,9 +424,10 @@ export function VideoTranslator() {
                 ))}
               </Select>
             </Field>
-            <div className="flex flex-col">
+            <div className="flex flex-col gap-2">
               <Switch
                 label="Mirror the video"
+                description="If a selfie camera saved it mirrored"
                 checked={mirror}
                 disabled={running}
                 onChange={(e) => {
@@ -435,16 +436,13 @@ export function VideoTranslator() {
                 }}
               />
               <Switch
-                label="Save sentences to my history"
+                label="Save to past translations"
+                description="Otherwise no sentence is kept"
                 checked={save}
                 disabled={running}
                 onChange={(e) => setSave(e.target.checked)}
               />
             </div>
-            <p className="text-xs text-muted">
-              Mirror the video if it was recorded with a selfie camera that saves a mirrored picture; the live
-              translator tracks the camera unmirrored. Sentences are only kept when you ask.
-            </p>
           </Step>
           <Step number={3} title="Translate">
             <div className="flex flex-wrap items-center gap-2">
@@ -600,9 +598,6 @@ export function VideoTranslator() {
             </section>
           )}
 
-          <p className="text-sm">
-            <TextLink href="/translate">Translate live from the camera</TextLink>
-          </p>
         </div>
       </div>
     </Shell>

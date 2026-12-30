@@ -60,7 +60,7 @@ test("live translations are never stored for whoever signs in since", async ({ p
 test("a video's sentences are never stored for whoever signs in since", async ({ page }) => {
   await page.goto("/translate/video");
   await page.getByLabel("Video file").setInputFiles(path.join(__dirname, "clip.webm"));
-  await page.getByRole("switch", { name: "Save sentences to my history" }).press("Space");
+  await page.getByRole("switch", { name: /^Save to past translations/ }).press("Space");
   await signIn(page, "somebody else");
   await page.getByRole("button", { name: "Translate", exact: true }).click();
   await expect(told(page).or(page.getByRole("button", { name: "Translate again" }))).toBeVisible();

@@ -14,7 +14,7 @@ import { Failed, InSight, LoadingBlock, ServerUnreachable, SignInPrompt } from "
 import { useFocusAfter } from "@/hooks/useFocusAfter";
 import { useOwnList } from "@/hooks/useOwnList";
 import { getJson, type Translation } from "@/lib/api";
-import { timeText } from "@/lib/dates";
+import { minuteText } from "@/lib/dates";
 import { actingAs, withMe } from "@/lib/request";
 import { hush, speak, watchVoices } from "@/lib/speech";
 import { shownText } from "@/lib/translation";
@@ -255,7 +255,7 @@ const Row = memo(function Row({
         </div>
         <time dateTime={row.created_at} className="inline-flex items-center gap-1.5 text-muted">
           <IconClock size={16} />
-          {timeText(new Date(row.created_at))}
+          {minuteText(new Date(row.created_at))}
         </time>
         {/* On a phone the words alone, so that all five fit in one line on most, also while one says "Copied". Closer
             together below 375 px: some devices draw this text 5% wider than others, a whole pixel to each letter. */}
