@@ -188,10 +188,10 @@ def test_the_owner_sees_who_sent_how_much_and_what_to_ask_for(client, db_factory
     assert f"{unknown[-1]}&takes" in said()  # two people are needed
     assert f"Ask somebody who is not {me}:\n  https://train.example.org/train?signs=WAVE&takes=10\n  (about a minute" in said()
 
-    for label in (*unknown, "WAVE", "_idle"):
-        for headers in (ME, OTHER):
-            for seed in range(10):
-                post(client, take(seed=seed), label=label, headers=headers)
+    with db_factory() as db:
+        db.add_all(TrainingSample(label=label, frames=take(), frame_count=30, fps=30, contributor=who)
+                   for label in (*unknown, "WAVE", "_idle") for who in (me, other) for _ in range(10))
+        db.commit()
     assert said().endswith("Next: train the model (deploy/training-vm/README.md, 6).")
 
 

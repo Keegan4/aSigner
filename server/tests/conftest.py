@@ -3,13 +3,13 @@ import os
 import pytest
 from fastapi import Depends, Request
 from fastapi.testclient import TestClient
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core import trouble
 from app.core.db import Base, get_db, get_session_factory, make_engine
 from app.main import app
-from app.models import User
+from app.models import Lesson, LessonSign, Sign, User
 from app.seed import load_seed
 from app.services import discarded
 from app.services.sessions import sign_in
@@ -35,8 +35,20 @@ def db_factory(tmp_path_factory):
     engine.dispose()
 
 
+@pytest.fixture(scope="session")
+def seeded(tmp_path_factory):
+    """A database file with the lessons in it. Looking each sign up in lessons.yaml again took half of every test."""
+    path = tmp_path_factory.mktemp("seeded") / "seeded.db"
+    engine = make_engine(f"sqlite:///{path}")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        load_seed(session)
+    engine.dispose()
+    return path
+
+
 @pytest.fixture
-def client(db_factory):
+def client(db_factory, seeded):
     # Test-only route that signs in, standing in for the Google round trip. For a user who
     # does not exist it plants what is left of the cookie of a deleted account.
     if not any(getattr(r, "path", "") == "/test/login/{user_id}" for r in app.routes):
@@ -52,7 +64,14 @@ def client(db_factory):
     app.dependency_overrides[get_session_factory] = lambda: db_factory
     discarded._at.clear()  # another test's user has the same id
     with db_factory() as session:
-        load_seed(session)
+        if session.bind.dialect.name == "sqlite":
+            session.execute(text("ATTACH :path AS seeded"), {"path": str(seeded)})
+            for table in (Sign.__table__, Lesson.__table__, LessonSign.__table__):
+                session.execute(text(f"INSERT INTO {table} SELECT * FROM seeded.{table}"))
+            session.commit()
+            session.execute(text("DETACH seeded"))
+        else:
+            load_seed(session)
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()

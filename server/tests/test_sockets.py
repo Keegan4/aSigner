@@ -24,12 +24,49 @@ HANDLERS = {
 }
 SOCKETS = list(HANDLERS)
 
+clock = test_translate.clock
+
 
 @pytest.fixture(autouse=True)
 def two_each(monkeypatch):
     monkeypatch.setattr(get_settings(), "max_sockets_per_user", 2)
     yield
     assert not session._open  # every socket gave its place back
+
+
+def begin(ws, db_factory, path):
+    if "practice" in path:
+        ws.send_json({"type": "start", "sign_id": sign_id(db_factory, "A")})
+    assert ws.receive_json()["type"] == "ready"
+
+
+def finish(ws, path):
+    """An attempt or a sentence, as far as the page has a part in it. Needs `clock`, which spares /ws/translate the time."""
+    if "practice" in path:
+        for _ in range(10):
+            ws.send_bytes(recorded_frame(0))
+        ws.send_json({"type": "score"})
+    elif "video" in path:
+        for i in range(1, 2 * test_translate.FPS):
+            ws.send_bytes(test_translate.video_frame("A", i / test_translate.FPS))
+        ws.send_json({"type": "end"})
+    else:
+        for _ in range(2 * test_translate.FPS):
+            ws.send_bytes(test_translate.frame("A").tobytes())
+        ws.send_json({"type": "flush"})
+
+
+def ends_as_signed_out(ws):
+    with pytest.raises(WebSocketDisconnect) as closed:
+        while (message := ws.receive_json())["type"] not in ("result", "sentence", "done"):
+            pass
+        pytest.fail(f"answered with {message}")
+    assert closed.value.code == 4401
+
+
+def recogniser_for(path):
+    fake = test_practice.FakeRecogniser() if "practice" in path else test_translate.FakeRecogniser()
+    app.dependency_overrides[get_recogniser] = lambda: fake
 
 
 def refused(client, path) -> int:
@@ -171,41 +208,22 @@ def test_a_session_without_an_account_is_not_signed_in(client, path):
 
 @pytest.mark.parametrize("path", ["/ws/practice", "/ws/translate", "/ws/translate-video?save=true"])
 def test_a_socket_whose_account_is_deleted_meanwhile_ends_as_signed_out(
-    signed_in, user, db_factory, connections_held, path
+    signed_in, user, db_factory, connections_held, clock, path
 ):
-    fake = test_practice.FakeRecogniser() if "practice" in path else test_translate.FakeRecogniser()
-    app.dependency_overrides[get_recogniser] = lambda: fake
+    recogniser_for(path)
     with signed_in.websocket_connect(path, headers=ORIGIN) as ws:
-        if "practice" in path:
-            ws.send_json({"type": "start", "sign_id": sign_id(db_factory, "A")})
-        assert ws.receive_json()["type"] == "ready"
+        begin(ws, db_factory, path)
         with db_factory() as db:  # in another tab, by which time someone else has joined
             db.delete(db.get(User, user.id))
             db.commit()
             db.add(User(google_sub="sub-2", email="later@example.com"))
             db.commit()
-        if "practice" in path:
-            for _ in range(10):
-                ws.send_bytes(recorded_frame(0))
-            ws.send_json({"type": "score"})
-        elif "video" in path:
-            for i in range(1, 2 * test_translate.FPS):
-                ws.send_bytes(test_translate.video_frame("A", i / test_translate.FPS))
-            ws.send_json({"type": "end"})
-        else:
-            began = time.monotonic()
-            while time.monotonic() - began < 1.7:
-                ws.send_bytes(test_translate.frame("A").tobytes())
-                time.sleep(0.01)
-            ws.send_json({"type": "flush"})
+        finish(ws, path)
+        if path == "/ws/translate":
             for _ in range(10):  # the camera goes on, and the failed write is noticed with its next message
                 time.sleep(0.1)
                 ws.send_bytes(test_translate.frame("A").tobytes())
-        with pytest.raises(WebSocketDisconnect) as closed:
-            while (message := ws.receive_json())["type"] not in ("result", "sentence", "done"):
-                pass
-            pytest.fail(f"answered with {message}")
-        assert closed.value.code == 4401
+        ends_as_signed_out(ws)
     assert connections_held() == 0
     with db_factory() as db:  # nothing went to the newcomer
         assert db.scalars(select(Attempt)).all() == db.scalars(select(Translation)).all() == []

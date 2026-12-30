@@ -3,7 +3,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
@@ -13,20 +12,19 @@ from pathlib import Path
 import pytest
 from itsdangerous import TimestampSigner
 from sqlalchemy import delete, event, func, select, text
-from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import get_settings
 from app.core.db import Base
-from app.main import app
 from app.models import Attempt, Translation, User, UserSession, now
-from app.recognition.recogniser import get_recogniser
 from app.routes import auth
 from app.routes.auth import upsert_user
 from app.services import sessions
-from tests import test_practice, test_translate
-from tests.test_practice import ORIGIN, recorded_frame, sign_id
+from tests import test_translate
+from tests.test_practice import ORIGIN
+from tests.test_sockets import begin, ends_as_signed_out, finish, recogniser_for
 
 NAME = "asigner_session"
+clock = test_translate.clock
 
 
 def status(client, cookie: str, method="GET", path="/api/me") -> int:
@@ -117,35 +115,15 @@ def test_the_download_says_since_when_one_is_signed_in(client, browser, user, ot
 
 @pytest.mark.parametrize("path", ["/ws/practice", "/ws/translate", "/ws/translate-video", "/ws/translate-video?save=true"])
 @pytest.mark.parametrize("how", ["/api/auth/logout", "/api/auth/logout-everywhere"])
-def test_an_open_socket_of_an_ended_session_ends_as_signed_out(client, browser, user, db_factory, path, how):
-    fake = test_practice.FakeRecogniser() if "practice" in path else test_translate.FakeRecogniser()
-    app.dependency_overrides[get_recogniser] = lambda: fake
+def test_an_open_socket_of_an_ended_session_ends_as_signed_out(client, browser, user, db_factory, clock, path, how):
+    recogniser_for(path)
     cookie = browser(user)
     browser(user)  # another one, which the first ends or not
     with client.websocket_connect(path, headers={**ORIGIN, "Cookie": f"{NAME}={cookie}"}) as ws:
-        if "practice" in path:
-            ws.send_json({"type": "start", "sign_id": sign_id(db_factory, "A")})
-        assert ws.receive_json()["type"] == "ready"
+        begin(ws, db_factory, path)
         assert status(client, cookie, "POST", how) == 204  # in another tab
-        if "practice" in path:
-            for _ in range(10):
-                ws.send_bytes(recorded_frame(0))
-            ws.send_json({"type": "score"})
-        elif "video" in path:
-            for i in range(1, 2 * test_translate.FPS):
-                ws.send_bytes(test_translate.video_frame("A", i / test_translate.FPS))
-            ws.send_json({"type": "end"})
-        else:
-            began = time.monotonic()
-            while time.monotonic() - began < 1.7:
-                ws.send_bytes(test_translate.frame("A").tobytes())
-                time.sleep(0.01)
-            ws.send_json({"type": "flush"})
-        with pytest.raises(WebSocketDisconnect) as closed:
-            while (message := ws.receive_json())["type"] not in ("result", "sentence", "done"):
-                pass
-            pytest.fail(f"answered with {message}")
-        assert closed.value.code == 4401
+        finish(ws, path)
+        ends_as_signed_out(ws)
     with db_factory() as db:
         assert db.scalars(select(Attempt)).all() == db.scalars(select(Translation)).all() == []
 
