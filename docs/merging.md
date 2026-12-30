@@ -8,7 +8,7 @@ to be changed by hand, so there is nothing to work out. Delete this file and tha
 | 1 | **38** (holds all of 37) | The app as described in `HANDOFF.md` | `server`, `web`, `docs`, `deploy`, a little of `ml` | None | |
 | 2 | **33** `mannequin-demos` | Drawn demonstrations | `web`: `demo/`, `Shell.tsx`, `public/demos`; `lessons.yaml`; `ml/export_demos.py` | None | [`33.patch`](merging/33.patch) |
 | 3 | **27** `feat/parallel-tracking` | Hand tracking beside the page, twice the guesses | `web`: `CameraTracker.tsx`, `lib/tracking`, `Translator.tsx`, `DebugPanels.tsx`; `segmentation.py` | 4 files | [`27.patch`](merging/27.patch) |
-| any | **31** `ml/masked-landmark-pretraining` | Pretraining without labels | `ml/pretrain.py`, `train.py`, new files | 1 file | [`31.patch`](merging/31.patch) |
+| 4, or sooner | **31** `ml/masked-landmark-pretraining` | Pretraining without labels | `ml/pretrain.py`, `train.py`, new files | 1 file | [`31.patch`](merging/31.patch) |
 | after 31 | **30** `ml/hand-graph-conv` | A graph convolution, off by default | `ml/pretrain.py`, `train.py`, `ablate.py`, `docs/figures` | 3 files | [`30.patch`](merging/30.patch) |
 | never | **28** `ml/asl-signs-pretraining` | Pretraining on asl-signs | the same files of `ml` | 4 files | Close it, see below |
 
@@ -52,8 +52,8 @@ Without Docker, run `python -m app.seed` afterwards.
     without one. Now the first frame waits for it, and a body that can no longer be tracked counts as not seen.
 
 **31, 30.** Besides the conflicts, the patches add `--init` and `--graph-conv` to what an interrupted `pretrain.py` compares
-before it goes on. Without that, it would go on with a run that began in another way, and say nothing. They also give
-`pretrain_masked.py` the letters. To take 30 without 31, or before it, the patch will not fit.
+before it goes on. Without that, it would go on with a run that began in another way, and say nothing. The one for 31 also gives
+`pretrain_masked.py` the letters. The one for 30 needs 31 in `main`.
 
 **28.** `main` has had a later version of it since November: the same data, whole signers held out, and its `x` put right.
 Only `--freeze-backbone` in `train.py` is not there. If it is wanted, take that alone, in a new pull request.
@@ -78,7 +78,8 @@ After 27, on a computer and a phone with a real camera, which nothing here could
 
 | Measured on 30 December, medians with the range | Without 27 | With 27 |
 |---|---|---|
-| People at which one server process kept up, of 5 runs: 64 / 80 / 96 / 112 | 5 / 5 / 5 / 3 | 4 / 2 / 0 / 0 |
+| Runs of 5 in which one server process kept up (frames waited 20 ms or less) with 64 / 80 / 96 / 112 people | 5 / 5 / 5 / 3 | 4 / 2 / 0 / 0 |
+| How long frames waited with 96 people | 10 (6-12) ms | 880 (25-1,347) ms |
 | Processor of the server at 64 and 80 people | 0.98 (0.91-1.16), 1.25 (1.11-1.41) cores | 1.45 (1.40-1.72), 2.00 (1.74-2.17) cores |
 | The page's main thread, slowed 4 times, busy (6 runs) | 100% | 21 (20-22)% |
 | Its work for each tracked frame | 538 (492-584) ms | 122 (103-143) ms |
@@ -87,9 +88,14 @@ After 27, on a computer and a phone with a real camera, which nothing here could
 | Letters read of 270 in a row, 1 / 0.7 / 0.5 s each | 263 / 230 / 164 | 267 / 260 / 229 |
 | Recorded clips in which another sign was read, of 550 | 7 | 19 |
 
-The page's figures are from headless Chromium without a graphics chip, whose slowing does not reach the workers. So they
-say that the page stays free, not how fast tracking is on a phone. Fewer people fit on a server because of the guesses, not the workers. So do the last
-two rows. To have the workers without the guesses: `git apply --exclude=server/app/services/segmentation.py --exclude=HANDOFF.md docs/merging/27.patch`.
+So about 65 people for each process instead of 100. The page's figures are from headless Chromium without a graphics chip,
+and the slowing does not reach the workers: they say that the page stays free, not how fast tracking is on a phone.
+
+The rows about people and letters come from guessing twice as often, not from the workers. To have the workers without it:
+
+```bash
+git apply --exclude=server/app/services/segmentation.py --exclude=HANDOFF.md docs/merging/27.patch
+```
 
 What is worse with it: a tracker that breaks is started again after 4 s and not at once, and before the first
 frame only "This is taking long" says so, after a minute.
