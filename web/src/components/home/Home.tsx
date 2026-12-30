@@ -164,7 +164,7 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
 
       <Callout tone="warning" title="A student project">
         aSigner is not a substitute for learning from Deaf instructors, and its lesson content has not yet been
-        reviewed by an SgSL signer.
+        reviewed by a signer of Singapore Sign Language (SgSL).
       </Callout>
 
       <section aria-labelledby="lessons" className="flex flex-col gap-4">

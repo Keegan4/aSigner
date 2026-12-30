@@ -52,6 +52,26 @@ test("a sign is found by its name, whichever lesson it is in, and leads to its p
   expect(asked - 3).toBeLessThanOrEqual(1); // the lesson for each visit to the practice, and the names once
 });
 
+test("Enter leads from the name to the first sign found, which may be out of sight on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto("/");
+  await field(page).fill("wh");
+  await expect(found(page)).toHaveCount(2);
+  const first = page.getByRole("link", { name: "WHAT" });
+  await expect(first).not.toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(first).toBeFocused();
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await expect(page).toHaveURL("/"); // the name may have been meant to go on
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Practise: WHAT" })).toBeVisible();
+});
+
+test("home says what SgSL is short for", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("main")).toContainText("Singapore Sign Language (SgSL)");
+});
+
 test("signed out, signs are found as well, without any progress", async ({ page, consoleErrors }) => {
   await page.context().clearCookies();
   await page.goto("/");

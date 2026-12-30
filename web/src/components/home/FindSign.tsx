@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Card, cardLinkCover } from "@/components/ui/Card";
@@ -18,8 +18,9 @@ import { practiceHref } from "@/lib/links";
 export function FindSign({ progress }: { progress: Progress | null }) {
   const [used, setUsed] = useState(false);
   const [typed, setTyped] = useState("");
+  const box = useRef<HTMLDivElement>(null);
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={box} className="flex flex-col gap-4">
       <Field label="Find a sign" className="sm:max-w-sm">
         <SearchInput
           value={typed}
@@ -27,6 +28,12 @@ export function FindSign({ progress }: { progress: Progress | null }) {
           onChange={(e) => {
             setUsed(true);
             setTyped(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            // On a phone what was found is below the screen or under the keyboard, which goes with the focus.
+            e.preventDefault(); // or the link it goes to would take this key too
+            box.current?.querySelector("a")?.focus();
           }}
           maxLength={40}
           autoComplete="off"
