@@ -51,16 +51,19 @@ function askNowAndThen<T>(path: string): Promise<T | null> {
   return answer;
 }
 
+/** Whether the browser has a session, though it may be over: enough to choose what to keep room for, and nothing more. */
+export const sessionAhead = async () => (await cookies()).has("asigner_session"); // server/app/main.py
+
 export type LessonAhead = {
   lesson: Lesson;
-  /** The browser has a session, though it may be over: enough to choose what to keep room for, and nothing more. */
+  /** As `sessionAhead`. */
   session: boolean;
 };
 
 /** For a lesson's page, which is put together for each visit. */
 export async function lessonAhead(params: Promise<{ slug: string }>): Promise<LessonAhead | null> {
   const { slug } = await params;
-  const session = (await cookies()).has("asigner_session"); // server/app/main.py
+  const session = await sessionAhead();
   // Next goes through the page once before it answers a visit, and would break off what is asked for then.
   await connection();
   // Anyone can make up an address, so only a lesson that is in the list is asked for.

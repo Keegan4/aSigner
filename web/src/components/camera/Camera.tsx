@@ -1,6 +1,6 @@
 "use client";
 
-import { type ComponentProps, type ReactNode, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type ComponentProps, createContext, type ReactNode, useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { useCameraEnd } from "@/hooks/useCameraEnd";
@@ -47,6 +47,9 @@ function keepSize(drawing?: HTMLCanvasElement | null, video?: HTMLVideoElement |
   if (drawing.height !== video.videoHeight) drawing.height = video.videoHeight;
 }
 
+/** True while it is not known yet whether the camera is to be started: its place is there, and nothing is asked for. */
+export const CameraWaits = createContext(false);
+
 function loadTracker(): Promise<Tracker> {
   if (!hasWebGL()) return Promise.reject(new RequestError(NO_WEBGL));
   void trackingAsked();
@@ -74,6 +77,7 @@ function loadTracker(): Promise<Tracker> {
  * Frames are passed on as they would be in a 4:3 picture, which is what the model knows, whatever the camera gives.
  */
 export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: ComponentProps<Tracker> & { onEnd?: () => void }) {
+  const held = useContext(CameraWaits);
   const [runs, running, ended] = useCameraRuns();
   const [start, setStart] = useState(0);
   /** The same, but at once: the camera before may give one more picture until it is off the page. */
@@ -162,6 +166,8 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
       <div className="relative">
         {trouble ? (
           <NoPicture message={trouble.text} onRetry={ask} />
+        ) : held ? (
+          <Starting />
         ) : (
           <LoadedTracker key={start} {...props} onFrame={seen} onVideoFrame={videoFrame} onFail={failed} />
         )}
@@ -235,16 +241,18 @@ function LoadedTracker({ onFail, ...props }: ComponentProps<Tracker> & { onFail:
     );
   }
   if (state.status === "error") return <NoPicture message={state.message} onRetry={retry} />;
-  return (
-    // The same box and words as CameraTracker's own loading state, so nothing moves when it takes over.
-    <Stage>
-      <span aria-hidden className="spinner size-6 text-on-stage-muted" />
-      <p role="status" className="max-w-sm">
-        Starting camera and loading models…
-      </p>
-    </Stage>
-  );
+  return <Starting />;
 }
+
+/** The same box and words as CameraTracker's own loading state, so nothing moves when it takes over. */
+const Starting = () => (
+  <Stage>
+    <span aria-hidden className="spinner size-6 text-on-stage-muted" />
+    <p role="status" className="max-w-sm">
+      Starting camera and loading models…
+    </p>
+  </Stage>
+);
 
 function NoPicture({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (

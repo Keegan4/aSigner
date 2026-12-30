@@ -172,3 +172,52 @@ test("a page does not wait long for an API server that is slow or gone", async (
   await expect(page.getByRole("link", { name: "Take a quiz" })).toBeVisible();
   forgive(consoleErrors, /500 \(Internal Server Error\)/);
 });
+
+test("the translator can be read before the page's code is there, and starts nothing until it is known who is signed in", async ({
+  page,
+  context,
+  baseURL,
+  consoleErrors,
+}) => {
+  const sockets: string[] = [];
+  page.on("websocket", (socket) => sockets.push(socket.url()));
+  const main = page.getByRole("main");
+  const start = await withoutCode(page);
+  let answer!: () => void;
+  const asked = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/me", async (route) => {
+    await asked;
+    await route.fallback();
+  });
+  await page.goto("/translate", { waitUntil: "commit" });
+  await expect(main.getByRole("heading", { name: "Signs so far" })).toBeVisible();
+  const asking = page.waitForRequest("**/api/me");
+  start();
+  await asking;
+  await page.waitForTimeout(500);
+  await expect(main.getByTestId("fake-camera")).toHaveCount(0);
+  expect(sockets).toEqual([]);
+  answer();
+  await expect(main.getByTestId("fake-camera")).toBeVisible();
+  await expect.poll(() => sockets.length).toBe(1);
+
+  // A session that is over looks the same until the server has said so.
+  await context.clearCookies();
+  await context.addCookies([{ name: "asigner_session", value: "over", url: baseURL! }]);
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      if (document.querySelector("[data-testid=fake-camera]")) document.documentElement.dataset.camera = "started";
+    }).observe(document, { childList: true, subtree: true });
+  });
+  sockets.length = 0;
+  await page.goto("/translate");
+  await expect(main).toContainText("Sign in with Google to translate.");
+  await expect(main.getByRole("heading", { name: "Signs so far" })).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveAttribute("data-camera");
+  expect(sockets).toEqual([]);
+
+  // Without one there is nothing to show but the way to sign in.
+  await context.clearCookies();
+  expect(await (await page.request.get("/translate")).text()).not.toContain("Signs so far");
+  forgive(consoleErrors, /401 \(Unauthorized\)|ERR_ABORTED/);
+});

@@ -114,6 +114,7 @@ test("nothing jumps when what a page loads arrives", async ({ page }) => {
     ["/lessons/alphabet/quiz", "Quiz: Fingerspelling A-Z"],
     ["/account", "Your account"],
     ["/progress", "Your progress"],
+    ["/translate", "Translate"],
   ]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
