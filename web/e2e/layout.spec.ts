@@ -142,6 +142,15 @@ for (const [who, seed, last] of [
   });
 }
 
+test("a bar that stands at none shows nothing", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  const bar = page.getByRole("progressbar", { name: "Fingerspelling A-Z: signs practised" });
+  await expect(bar).toBeVisible();
+  const inside = () => bar.evaluate((b) => b.firstElementChild!.getBoundingClientRect().right - b.getBoundingClientRect().left);
+  await expect.poll(inside).toBeLessThan(-1);
+});
+
 /** Text that is off the screen or sticks out of the box it is in, what makes the page scroll sideways, and what overlaps in the header. */
 function cutOff(): string[] {
   const wide = document.documentElement.clientWidth;
