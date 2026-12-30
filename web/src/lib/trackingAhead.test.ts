@@ -8,6 +8,8 @@ import { mayFetchAhead, TRACKING_FILES } from "./trackingAhead";
 
 const models = vi.hoisted(() => [] as string[]);
 const runtime = vi.hoisted(() => new Set<string>());
+// As built where the models could be fetched, or the test would not notice a tracker that still loads Google's.
+vi.hoisted(() => vi.stubEnv("NEXT_PUBLIC_OWN_MODELS", "1"));
 
 /** MediaPipe's own choice of runtime files, but models that are only noted. */
 vi.mock("@mediapipe/tasks-vision", async (original) => {
