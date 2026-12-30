@@ -251,12 +251,13 @@ Tests:
 
 ### Other browsers, run by hand
 
-On 28 Dec 2026, not in CI: Firefox 162.0 (conda-forge, with geckodriver 0.37.1) and WebKitGTK 2.52.6 (Ubuntu's `webkit2gtk-driver` and its MiniBrowser).
+`npx playwright test -c e2e/engines` in `web/` goes through the most important pages in Firefox and in WebKitGTK (Safari's engine), and says of each part whether it passed, failed or could not be tried. It takes a little over three minutes, needs what `npm run e2e` needs, whose build, server and made-up tracker it uses, and is not in CI. Run it after changes to the camera, video, practice or the layout.
 
-- Every page at desktop and phone width, dark and with 200% text, and each way to practise, translate, record, train, download and delete, on the build of the browser tests with practice asking the real server; MediaPipe with a made-up camera on the normal build.
-- To repeat it: both under Xvfb, driven with selenium. Build with `E2E=1` for the made-up tracker (in a copy, with `MOCK_PRACTICE` false in `e2e/practiceMode.ts`), run `e2e/server.py`, and set `window.e2eSign`. Firefox takes the preferences `media.navigator.streams.fake` and `media.navigator.permission.disabled`; MiniBrowser takes `--automation --enable-media-stream=true --enable-mock-capture-devices=true --autoplay-policy=allow-without-sound`.
-- WebKitGTK has no WebGL on an `OffscreenCanvas`, which MediaPipe takes there, so the tracker starts in it only with `window.OffscreenCanvas` removed (Safari has had it since 17).
-- What it does not prove about Safari or an iPhone: the camera and its permission, the speed of tracking on their graphics, video decoding (it uses GStreamer), speech (it has none), touch, the on-screen keyboard, the home screen, low power mode, and that Safari on a Mac gives a clicked button no focus.
+- For Firefox: `firefox` and `geckodriver` on the `PATH` (conda-forge has both). For WebKitGTK, on Linux only: `apt install webkit2gtk-driver`. For both: `xvfb-run`, or else a display.
+- `e2e/engines/tour.ts` is the tour, `driver.ts` the few WebDriver calls it needs. WebDriver runs no script before the page's own, so `e2eRealPractice` is set on the home page and holds until the next page load.
+- Last looked through at length, with screenshots of every page, on 30 Dec 2026 (Firefox 162.0.2, WebKitGTK 2.52.6): what the tour does, and dark mode, quiz, spelling, `/train`, two tabs, offline (Firefox alone), and MediaPipe on the normal build with a photograph for a camera, 4:3 and upright. Drawn by software, it tracked 2 to 3 frames a second there, too few for an attempt.
+- WebKitGTK's own lacks: no WebGL on an `OffscreenCanvas`, which MediaPipe takes there, so the tracker starts in it only with `window.OffscreenCanvas` removed (Safari has had it since 17); no speech; and it guesses the length of a video that does not state one (0.4 s for one of 2 s), so `/translate/video` reads that much of it. It forgets what a test puts on `navigator.mediaDevices` unless the test keeps that object.
+- What it does not prove about Safari or an iPhone: the camera and its permission, the speed of tracking on their graphics, video decoding (it uses GStreamer), speech, touch, the on-screen keyboard, the home screen, low power mode, and that Safari on a Mac gives a clicked button no focus.
 
 ## Open tasks
 
