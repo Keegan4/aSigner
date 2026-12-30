@@ -10,17 +10,18 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { IconCircleCheck } from "@/components/ui/Icons";
 import { usePageUser } from "@/hooks/useSession";
 import { getJson, type Progress } from "@/lib/api";
-import { comeBack, dueLessons, loadLessons, progressOf, reviewQueue } from "@/lib/review";
+import { loadIndex } from "@/lib/findSigns";
+import { comeBack, progressOf, reviewQueue } from "@/lib/review";
 
 /** From this many signs on it is said that one may stop partway. */
 const LONG = 10;
 
 /** `onNext` is told when signs come back that are not due yet. */
 async function load(onNext: (when: string | null) => void) {
-  const progress = await getJson<Progress>("/api/progress");
+  const [progress, index] = await Promise.all([getJson<Progress>("/api/progress"), loadIndex()]);
   if (!progress) return null;
   onNext(comeBack(progress));
-  return reviewQueue(progress, await loadLessons(dueLessons(progress)));
+  return reviewQueue(progress, index);
 }
 
 /** One session over every sign that is due, whichever lesson it is in. */

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Lesson, Progress } from "./api";
-import { comeBack, dueLessons, outcomeOf, reviewDay, reviewQueue, withoutReviewed } from "./review";
+import { comeBack, outcomeOf, reviewDay, reviewQueue, withoutReviewed } from "./review";
 
 const row = (sign_id: number, category: string, due: boolean, next_review_at: string | null) => ({
   sign_id,
@@ -30,10 +30,6 @@ const progress: Progress = {
 };
 
 describe("review", () => {
-  it("asks only for lessons with something due", () => {
-    expect(dueLessons(progress)).toEqual(["alphabet", "greetings"]);
-  });
-
   it("puts due signs of all lessons in one queue, longest overdue first", () => {
     const queue = reviewQueue(progress, [lesson("alphabet", 1, 2, 4), lesson("greetings", 3)]);
     expect(queue.map((s) => [s.id, s.lesson, s.lessonTitle])).toEqual([

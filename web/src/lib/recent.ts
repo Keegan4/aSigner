@@ -1,4 +1,5 @@
-import { getJson, type Lesson, type Sign } from "@/lib/api";
+import { getJson, type Sign } from "@/lib/api";
+import type { SignIndex } from "@/lib/findSigns";
 import { canScore } from "@/lib/guided";
 import type { Weak } from "@/lib/reading";
 import { type ReviewSign, signsById } from "@/lib/review";
@@ -40,7 +41,7 @@ export const whyNone = ({ compared, min_attempts, days }: RecentPractice) =>
     : `Signs are compared once they have ${min_attempts} attempts in these ${days.length} days.`;
 
 /** The signs recognised least often that can be scored, in the server's order. */
-export function hardestQueue(recent: RecentPractice, lessons: Lesson[]): ReviewSign[] {
+export function hardestQueue(recent: RecentPractice, lessons: SignIndex): ReviewSign[] {
   const signs = signsById(lessons);
   return recent.lowest.flatMap((s) => signs.get(s.sign_id) ?? []).filter(canScore);
 }

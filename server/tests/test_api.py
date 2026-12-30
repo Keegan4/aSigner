@@ -114,7 +114,9 @@ def test_every_sign_is_listed_once_to_find_it_by_name(client, db_factory, querie
     assert len(queries) == 1
     assert [(l["slug"], len(l["signs"])) for l in without] == [("alphabet", 26), ("basic-words", 24)]
     assert without[0]["title"] == "Fingerspelling A-Z"
-    assert without[0]["signs"][0] == {"id": again.id, "gloss": "A", "can_score": None}
+    # As in its lesson, so that a review need not ask for the lessons of what is due.
+    assert without[0]["signs"] == client.get("/api/lessons/alphabet").json()["signs"]
+    assert without[1]["signs"] == client.get("/api/lessons/basic-words").json()["signs"]
 
     app.dependency_overrides[get_recogniser] = lambda: Model()
     signs = [s for l in client.get("/api/signs").json() for s in l["signs"]]

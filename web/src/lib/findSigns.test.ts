@@ -5,7 +5,7 @@ import { findSigns } from "./findSigns";
 const lesson = (slug: string, ...glosses: string[]) => ({
   slug,
   title: slug,
-  signs: glosses.map((gloss, id) => ({ id, gloss, can_score: true })),
+  signs: glosses.map((gloss, id) => ({ id, gloss, description: null, demo_path: null, sign_bank_url: null, can_score: true })),
 });
 const index = [
   lesson("letters", "A", "E", "T", "Y"),
@@ -31,6 +31,6 @@ it.each([
 
 it("says which lesson a sign is in", () => {
   expect(findSigns(index, "yes")).toEqual([
-    { id: 4, gloss: "YES", can_score: true, lesson: "words", lessonTitle: "words" },
+    { id: 4, gloss: "YES", description: null, demo_path: null, sign_bank_url: null, can_score: true, lesson: "words", lessonTitle: "words" },
   ]);
 });

@@ -1,35 +1,15 @@
-import type { Lesson, Progress, Sign } from "@/lib/api";
+import type { Progress, Sign } from "@/lib/api";
 import { dayText } from "@/lib/dates";
+import type { SignIndex } from "@/lib/findSigns";
 import { canScore } from "@/lib/guided";
-import { actingAs, getJson, isOtherUser, RequestError } from "@/lib/request";
+import { actingAs, getJson, isOtherUser } from "@/lib/request";
 
 export type ReviewSign = Sign & { lesson: string; lessonTitle: string };
 
 /** How a sign went: recognised in any attempt, only missed, or never scored. */
 export type Outcome = "recognised" | "missed" | "skipped";
 
-/** The lessons that hold a due sign, each once. */
-export function dueLessons(progress: Progress): string[] {
-  return [...new Set(progress.signs.filter((s) => s.due).map((s) => s.category))];
-}
-
-/**
- * These lessons, without any that is gone, which would never come back however often it was asked for.
- * One that could not be had for another reason fails them all, so that no sign is left out unsaid.
- */
-export async function loadLessons(slugs: string[]): Promise<Lesson[]> {
-  const loaded = await Promise.all(
-    slugs.map((slug) =>
-      getJson<Lesson>(`/api/lessons/${encodeURIComponent(slug)}`).catch((error) => {
-        if (error instanceof RequestError && error.status === 404) return null;
-        throw error;
-      }),
-    ),
-  );
-  return loaded.filter((lesson) => lesson !== null);
-}
-
-export const signsById = (lessons: Lesson[]): ReadonlyMap<number, ReviewSign> =>
+export const signsById = (lessons: SignIndex): ReadonlyMap<number, ReviewSign> =>
   new Map(
     lessons.flatMap((l) => l.signs.map((s) => [s.id, { ...s, lesson: l.slug, lessonTitle: l.title }] as const)),
   );
@@ -38,7 +18,7 @@ export const signsById = (lessons: Lesson[]): ReadonlyMap<number, ReviewSign> =>
  * The signs to review, longest overdue first. Decided once, before the first
  * attempt: a missed sign stays due, so asking again after each one would never end.
  */
-export function reviewQueue(progress: Progress, lessons: Lesson[]): ReviewSign[] {
+export function reviewQueue(progress: Progress, lessons: SignIndex): ReviewSign[] {
   const signs = signsById(lessons);
   const since = (at: string | null) => (at ? Date.parse(at) : 0);
   return progress.signs

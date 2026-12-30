@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Lesson } from "./api";
-import { inTurn, lessonsOf, pairHref, pairOf } from "./pair";
+import { inTurn, pairHref, pairOf } from "./pair";
 
 describe("the address of two signs in turn", () => {
   it("names both, the first one first", () => {
@@ -29,7 +29,6 @@ describe("inTurn", () => {
       [3, "words"],
       [1, "alphabet"],
     ]);
-    expect(lessonsOf([3, 1], lessons as never)).toEqual(["alphabet", "words"]);
   });
 
   it("is nothing without both", () => {

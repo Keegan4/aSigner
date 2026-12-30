@@ -7,15 +7,13 @@ import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconInfo } from "@/components/ui/Icons";
 import { getJson, type Progress } from "@/lib/api";
-import type { SignIndex } from "@/lib/findSigns";
-import { inTurn, lessonsOf, pairOf } from "@/lib/pair";
-import { loadLessons } from "@/lib/review";
+import { loadIndex } from "@/lib/findSigns";
+import { inTurn, pairOf } from "@/lib/pair";
 
 async function load(signs: string) {
-  const [progress, index] = await Promise.all([getJson<Progress>("/api/progress"), getJson<SignIndex>("/api/signs")]);
+  const [progress, index] = await Promise.all([getJson<Progress>("/api/progress"), loadIndex()]);
   if (!progress) return null; // signed out
-  const pair = pairOf(signs);
-  return inTurn(pair, await loadLessons(lessonsOf(pair, index ?? [])));
+  return inTurn(pairOf(signs), index);
 }
 
 /** Two signs that were taken for each other, one after the other and then both again. */

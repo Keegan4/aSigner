@@ -1,7 +1,9 @@
-import type { Sign } from "@/lib/api";
+import { getJson, type Lesson } from "@/lib/api";
 
 /** What /api/signs answers (server/app/routes/signs.py): every sign once, by lesson. */
-export type SignIndex = { slug: string; title: string; signs: Pick<Sign, "id" | "gloss" | "can_score">[] }[];
+export type SignIndex = Pick<Lesson, "slug" | "title" | "signs">[];
+/** Asked for beside whatever picks some of them out, so that no page has to wait for that to know which lessons to load. */
+export const loadIndex = async () => (await getJson<SignIndex>("/api/signs")) ?? [];
 export type FoundSign = SignIndex[number]["signs"][number] & { lesson: string; lessonTitle: string };
 
 /** Glosses are written with hyphens or spaces between words, and nobody should have to know which, or if any. */

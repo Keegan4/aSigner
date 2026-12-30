@@ -6,19 +6,17 @@ import { SignSession } from "@/components/practice/SignSession";
 import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconChart } from "@/components/ui/Icons";
+import { loadIndex } from "@/lib/findSigns";
 import { hardestQueue, loadRecent, whyNone } from "@/lib/recent";
-import { loadLessons } from "@/lib/review";
 
 /** `onNone` is told why there is nothing to go through. */
 async function load(onNone: (why: string) => void) {
-  const recent = await loadRecent();
+  const [recent, index] = await Promise.all([loadRecent(), loadIndex()]);
   if (!recent) return null;
-  const slugs = [...new Set(recent.lowest.map((s) => s.category))];
-  const lessons = await loadLessons(slugs);
   onNone(
     recent.lowest.length > 0 ? "The installed sign model cannot score the signs recognised least often." : whyNone(recent),
   );
-  return hardestQueue(recent, lessons);
+  return hardestQueue(recent, index);
 }
 
 /** One session over the signs recognised least often lately, due or not. */
