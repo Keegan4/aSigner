@@ -23,8 +23,10 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   // Started one after another, so the build is there for the rest.
+  // Next hangs up on an idle connection after 5 s, and `page.request` sent on one at that very moment fails, where a
+  // browser would ask again. 60 s is as long as a test may take.
   webServer: Array.from({ length: WORKERS }, (_, worker) => ({
-    command: `${worker === 0 ? "npm run build && " : ""}npm start -- -p ${new URL(webUrl(worker)).port}`,
+    command: `${worker === 0 ? "npm run build && " : ""}npm start -- -p ${new URL(webUrl(worker)).port} --keepAliveTimeout 60000`,
     url: webUrl(worker),
     timeout: 180_000,
     env: {
