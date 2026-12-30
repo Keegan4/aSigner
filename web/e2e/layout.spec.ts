@@ -246,7 +246,8 @@ test("past translations take little room on a phone, with every button large eno
     await expect(asked).toBeVisible();
     if (width > 320) expect(await height()).toBe(before); // on the smallest it takes a second line
     const [yes, no] = await Promise.all(["Yes, delete translation: Sentence 2.", "Cancel"].map((name) => asked.getByRole("button", { name }).boundingBox()));
-    expect(no!.x - yes!.x - yes!.width).toBeGreaterThanOrEqual(8);
+    // Beside each other or one below the other, never touching.
+    expect(Math.max(no!.x - yes!.x - yes!.width, no!.y - yes!.y - yes!.height), `${width} wide`).toBeGreaterThanOrEqual(8);
   }
 });
 
