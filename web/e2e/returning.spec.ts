@@ -9,7 +9,7 @@ const attempts = async (page: Page) => (await (await page.request.get("/api/me/s
 
 test("an app left open says what has fallen due since", async ({ page, api, consoleErrors }) => {
   for (const [path, before, after] of [
-    ["/", "Continue Fingerspelling A-Z", "2 signs due for review"],
+    ["/", "Continue Fingerspelling A-Z", "Review 2 signs"],
     ["/progress", "Nothing is due now.", "2 signs are due."],
     ["/review", "Nothing is due for review.", "Sign 1 of 2"],
   ]) {
@@ -497,7 +497,7 @@ test.describe("in Singapore", () => {
 test("signs that a new model cannot score are not due, and their reviews wait", async ({ page, api }) => {
   await api.reset({ due: ["D", "GOOD"], tried: ["A"], learnt: ["D", "GOOD"] });
   await page.goto("/");
-  await expect(main(page).getByRole("link", { name: "2 signs due for review" })).toBeVisible();
+  await expect(main(page).getByRole("link", { name: "Review 2 signs" })).toBeVisible();
   await api.reset({ due: ["D", "GOOD"], tried: ["A"] });
   const next = /1 sign comes back on \w+ \w+\./;
   await page.goto("/");
@@ -514,7 +514,7 @@ test("signs that a new model cannot score are not due, and their reviews wait", 
 
   await api.reset({ due: ["D", "A"] });
   await page.goto("/");
-  await expect(main(page).getByRole("link", { name: "1 sign due for review" })).toBeVisible();
+  await expect(main(page).getByRole("link", { name: "Review 1 sign" })).toBeVisible();
   await page.goto("/review");
   await expect(main(page)).toContainText("Sign 1 of 1");
 });

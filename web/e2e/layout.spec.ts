@@ -91,6 +91,20 @@ for (const [name, viewport] of [
   });
 }
 
+test("on a small phone what is due, and what the dots are, is said in full on one line", async ({ page, api }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await api.reset({ due: [..."ABCEFGHIJKL"], learnt: ["K", "L", "M"] });
+  await page.goto("/");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link", { name: "Review 11 signs", exact: true })).toBeVisible();
+  const [on, due] = await Promise.all([/^Continue/, /^Review/].map((name) => main.getByRole("link", { name }).boundingBox()));
+  expect(due!.y).toBe(on!.y);
+  await page.goto("/lessons/alphabet");
+  const dots = main.getByRole("img", { name: "Mastery 1 of 5" }).first();
+  await whole(dots.getByText("Mastery"));
+  expect((await dots.boundingBox())!.height).toBeLessThan(20);
+});
+
 test("a session ends with its score and what to do next in view", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 664 });
   await realPractice(page);
@@ -174,7 +188,7 @@ for (const [who, seed, last] of [
   ["with progress", { tried: ["A", "B"] }, "Continue Fingerspelling A-Z"],
   ["with nothing left to do", { tried: [..."ABCEFGHIJ"], attempts: [0, 1, 2, 3, 4].map((i) => ["B", 1, i > 1]) }, "Practise what you missed most"],
   ["with nothing at all to do", { tried: [..."ABCEFGHIJ"] }, "see your progress"],
-  ["with signs due", { due: ["A", "B", "C"], tried: ["D"] }, "3 signs due for review"],
+  ["with signs due", { due: ["A", "B", "C"], tried: ["D"] }, "Review 3 signs"],
 ] as const) {
   test(`the home page does not jump for somebody ${who}`, async ({ page, api }) => {
     await api.reset({ ...seed } as Seed);
@@ -324,7 +338,7 @@ for (const [where, viewport, fontSize] of [
       expect.soft(await page.evaluate(cutOff), where).toEqual([]);
     };
     for (const [path, shown] of [
-      ["/", "1 sign due for review"],
+      ["/", "Review 1 sign"],
       ["/lessons/alphabet", "Take a quiz"],
       ["/lessons/alphabet/learn", "Sign 1 of 5"],
       ["/lessons/alphabet/spell", "Start spelling"],

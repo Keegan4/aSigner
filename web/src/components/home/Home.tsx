@@ -81,7 +81,7 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
       hero
       width="default"
       title="Learn Singapore Sign Language"
-      description="Sign to your camera and get feedback as you go."
+      description="Sign to your camera and get a score as you go."
       actions={
         <>
           {signedOut ? (
@@ -95,7 +95,7 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
             </>
           ) : first && (!progress || waiting) ? (
             <ButtonLink
-              href={`/lessons/${encodeURIComponent(first.slug)}`}
+              href={`/lessons/${encodeURIComponent(first.slug)}?start`} // the lesson goes on from there once signed in
               variant="primary"
               size="lg"
               className="max-sm:px-4"
@@ -140,12 +140,10 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
               href="/review"
               variant={newFirst ? "secondary" : "primary"}
               size="lg"
-              className="max-sm:px-4"
+              className="max-sm:px-3"
               icon={<IconClock size={20} className="max-sm:hidden" />}
             >
-              <span>
-                {due} {due === 1 ? "sign" : "signs"} due <span className={detail}>for review</span>
-              </span>
+              Review {due} {due === 1 ? "sign" : "signs"}
             </ButtonLink>
           )}
           {later && way && (

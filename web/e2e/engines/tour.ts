@@ -52,7 +52,7 @@ test.beforeEach(({}, { project }) => {
 const show = (web: Browser, sign: string | null) => web.js("window.e2eSign = arguments[0]", sign);
 
 test("a review from the home page, with a hit and a miss", async ({ web }) => {
-  await web.press("2 signs due");
+  await web.press("Review 2 signs");
   await web.press("Record");
   await web.see(/90% match for A/);
   await web.press("Next");

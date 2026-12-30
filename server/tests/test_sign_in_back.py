@@ -65,7 +65,7 @@ def sign_in(request, client, google, monkeypatch):
 
 @pytest.mark.parametrize("page", [
     "/review", "/progress", "/translate", "/lessons/basic-words", "/lessons/alphabet/practice?sign=12",
-    "/progress/practice/3-14", "/train?signs=HELP,YES&takes=5",
+    "/progress/practice/3-14", "/train?signs=HELP,YES&takes=5", "/lessons/alphabet?start",
 ])
 def test_it_leads_back_to_the_page_it_was_begun_on(sign_in, page):
     assert sign_in(HOME + page) == HOME + page

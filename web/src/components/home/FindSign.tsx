@@ -80,7 +80,7 @@ function Found({ typed, progress }: { typed: string; progress: Progress | null }
                   >
                     {sign.gloss}
                   </Link>
-                  {progress && known && <Mastery level={known.mastery} max={progress.max_mastery} />}
+                  {progress && known && <Mastery named level={known.mastery} max={progress.max_mastery} />}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
                   <span className="mr-auto">{sign.lessonTitle}</span>

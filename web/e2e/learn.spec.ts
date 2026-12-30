@@ -90,7 +90,7 @@ test("once more is due than a session holds, the review comes before new signs",
   await expect(first).toHaveText(["Continue Fingerspelling A-Z"]);
   await api.reset({ due: [..."ABCEFG"] });
   await page.goto("/");
-  await expect(first).toHaveText(["6 signs due for review"]);
+  await expect(first).toHaveText(["Review 6 signs"]);
   await expect(page.getByRole("link", { name: "Continue Fingerspelling A-Z" })).toBeVisible();
 });
 
@@ -135,5 +135,23 @@ test("signed out, a lesson can be read and learning asks to sign in", async ({ p
   await expect(page.locator("main a.bg-accent").filter({ visible: true })).toHaveText(["Sign in with Google"]);
   await page.goto("/lessons/alphabet/learn");
   await expect(page.getByRole("main")).toContainText("learn step by step and keep your progress");
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
+});
+
+test("signing in from the lesson that Start led to goes on to its first sign, and only once", async ({ page, context, consoleErrors }) => {
+  await context.clearCookies();
+  await page.goto("/");
+  await page.getByRole("link", { name: "Start with Fingerspelling A-Z" }).click();
+  const link = page.getByRole("main").getByRole("link", { name: "Sign in with Google" });
+  await expect(link).toBeVisible();
+  // The local sign-in goes by the same rule about where it leads back to (server/tests/test_sign_in_back.py).
+  await link.evaluate((a: HTMLAnchorElement) => (a.href = "/api/auth/dev-login"));
+  await link.click();
+  await expect(page).toHaveURL(/\/lessons\/alphabet\/learn$/);
+  await expect(page.getByText("Sign 1 of 5")).toBeVisible();
+  await page.getByRole("link", { name: "Back to lesson" }).click();
+  await expect(page.getByRole("link", { name: /^Start/ })).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/lessons\/alphabet$/);
   forgive(consoleErrors, /401 \(Unauthorized\)/);
 });

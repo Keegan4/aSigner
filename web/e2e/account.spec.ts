@@ -115,7 +115,7 @@ test("deleting the account signs out, says so and leaves nothing", async ({ page
   let asked = 0;
   page.on("request", (r) => void (r.method() === "DELETE" && asked++));
   await page.goto("/");
-  await expect(page.getByRole("main").getByRole("link", { name: /signs? due/ })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: /^Review \d/ })).toBeVisible();
   await page.goto("/account");
   await ask(page);
   await forGood(page).dblclick();
@@ -142,7 +142,7 @@ test("deleting the account signs out, says so and leaves nothing", async ({ page
 test("a home page left open in another tab does not say that the progress of a deleted account is kept", async ({ page, context, consoleErrors }) => {
   const other = await context.newPage();
   await other.goto("/");
-  await expect(main(other).getByRole("link", { name: /signs? due/ })).toBeVisible();
+  await expect(main(other).getByRole("link", { name: /^Review \d/ })).toBeVisible();
   await page.goto("/account");
   await ask(page);
   await forGood(page).click();

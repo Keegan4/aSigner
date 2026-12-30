@@ -11,7 +11,7 @@ test("a sign is found by its name, whichever lesson it is in, and leads to its p
   let asked = 0;
   page.on("request", (r) => void (/\/api\/(signs|lessons\/)/.test(r.url()) && asked++));
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "1 sign due for review" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Review 1 sign" })).toBeVisible();
   expect(asked).toBe(0);
 
   await field(page).pressSequentially("wat");

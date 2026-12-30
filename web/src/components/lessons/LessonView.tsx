@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import type { ComponentProps } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { type ComponentProps, useEffect } from "react";
 
 import { ButtonLink, TextLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
@@ -24,6 +24,14 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
   const state = useLessonAhead(slug, ahead);
   // There is progress only for who is signed in, and without a sign the model knows no attempt is ever scored.
   useTrackingAhead(state.status === "ready" && state.progress !== null && state.lesson.signs.some((s) => s.can_score));
+  // Home's "Start with …" leads here, where a newcomer can look first. Signing in comes back to the same address, and
+  // then nobody is to press "Start" again.
+  const start = useSearchParams().has("start");
+  const router = useRouter();
+  const go = start && state.status === "ready" && state.progress && nextSigns(state.lesson, state.progress).length > 0;
+  useEffect(() => {
+    if (go) router.replace(`/lessons/${encodeURIComponent(slug)}/learn`);
+  }, [go, router, slug]);
   if (state.status !== "ready" && state.status !== "ahead") return <LessonFallback state={state} />;
 
   const { lesson } = state;
@@ -107,7 +115,7 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
       >
         {lesson.signs.map((sign) => {
           const mastery = progress && (canScore(sign) || bySign.has(sign.id)) && (
-            <Mastery level={bySign.get(sign.id)?.mastery ?? 0} max={progress.max_mastery} />
+            <Mastery named level={bySign.get(sign.id)?.mastery ?? 0} max={progress.max_mastery} />
           );
           const practise = `${base}/practice?sign=${sign.id}`;
           if (!shown) {
@@ -135,7 +143,7 @@ export function LessonView({ ahead }: { ahead: Promise<LessonAhead | null> }) {
           }
           return (
             <Card as="li" key={sign.id} className="flex flex-col gap-4">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <h2 className="font-mono text-2xl font-semibold tracking-tight break-all">{sign.gloss}</h2>
                 {mastery}
               </div>

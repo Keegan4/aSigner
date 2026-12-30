@@ -116,13 +116,15 @@ export function LessonFallback({ state }: { state: Exclude<LessonState, { status
   );
 }
 
-export function Mastery({ level, max }: { level: number; max: number }) {
+/** `named` says what the dots are, where no heading does. */
+export function Mastery({ level, max, named = false }: { level: number; max: number; named?: boolean }) {
   return (
     <span
       role="img"
       aria-label={`Mastery ${level} of ${max}`}
-      className="inline-flex shrink-0 items-center gap-1 align-middle"
+      className="inline-flex shrink-0 items-center gap-1 align-middle max-[22rem]:gap-0.5"
     >
+      {named && <span className="mr-0.5 text-xs text-muted">Mastery</span>}
       {Array.from({ length: max }, (_, i) => (
         <span
           key={i}
