@@ -11,12 +11,12 @@ from sqlalchemy import event, select
 
 from app.core.config import Settings, get_settings
 from app.main import app
-from app.models import TrainingSample
+from app.models import TrainingSample, TrainingSign
 from app.recognition.features import FRAME_SIZE
 from app.recognition.recogniser import get_recogniser
 from app.routes import training as training_route
 from app.services import discarded
-from app.services.training import TrainingError, contributor_id, save_sample
+from app.services.training import TrainingError, add_sign, contributor_id, discard_take, save_sample
 from app.takes import report
 
 ME = {"X-Contributor": "a" * 32}
@@ -92,6 +92,16 @@ def test_duplicate_signs_are_refused(client):
     assert client.post("/api/training/signs", json={"label": "a"}).status_code == 409  # a lesson sign
     assert client.post("/api/training/signs", json={"label": "Hello"}).status_code == 201
     assert client.post("/api/training/signs", json={"label": "HELLO"}).status_code == 409
+
+
+def test_a_sign_that_two_add_at_once_is_there_already_for_the_second(client, db_factory):
+    def first(*_):
+        with db_factory() as db:
+            add_sign(db, "hello", "")
+
+    event.listen(TrainingSign, "before_insert", first, once=True)
+    assert client.post("/api/training/signs", json={"label": "Hello"}).status_code == 409
+    assert [s["label"] for s in client.get("/api/training/signs").json()].count("HELLO") == 1
 
 
 def test_saved_take_is_raw_landmarks_and_label(client, db_factory):
@@ -253,6 +263,19 @@ def test_a_take_that_was_discarded_is_not_stored_when_it_comes_late(client, db_f
         with pytest.raises(TrainingError, match="discarded"):
             save_sample(db, "A", 30, take(), "tme", TAKE)
     assert counts(client) == {"A": (1, 0)}
+
+
+def test_a_take_sent_twice_at_once_and_discarded_is_gone(client, db_factory):
+    def other(change, *args):
+        with db_factory() as db:
+            change(db, *args)
+
+    event.listen(TrainingSample, "before_insert", lambda *_: other(save_sample, "A", 30, take(), "tme", TAKE), once=True)
+    with db_factory() as db:
+        event.listen(db, "after_rollback", lambda _: other(discard_take, "tme", TAKE), once=True)
+        with pytest.raises(TrainingError, match="discarded"):
+            save_sample(db, "A", 30, take(), "tme", TAKE)
+    assert counts(client) == {}
 
 
 def test_what_was_discarded_is_forgotten_after_a_while(monkeypatch):

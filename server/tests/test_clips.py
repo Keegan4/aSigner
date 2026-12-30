@@ -12,7 +12,7 @@ from app.core.config import get_settings
 from app.main import app
 from app.models import User
 from app.recognition.features import FRAME_SIZE, LEFT_HAND, POSE, RIGHT_HAND, normalise
-from app.services.clips import count_clips, get_clips_dir, list_clips, list_unseen, write_clip
+from app.services.clips import count_clips, find_clips, get_clips_dir, list_clips, list_unseen, write_clip
 
 
 @pytest.fixture
@@ -186,6 +186,21 @@ def test_a_clip_that_was_discarded_is_not_stored_when_it_comes_late(signed_in, c
 
     monkeypatch.setattr("app.routes.clips.write_clip", write)
     assert send(signed_in, take=other).status_code == 410
+    assert list(clips_dir.glob("*/*")) == []
+
+
+def test_a_clip_that_is_sent_again_and_discarded_at_that_moment_is_gone(signed_in, clips_dir, monkeypatch):
+    send(signed_in)
+
+    def find(*args):
+        patch.undo()  # discarding asks as well
+        found = find_clips(*args)
+        assert found and signed_in.delete("/api/clips", params={"take": TAKE}).status_code == 204
+        return found
+
+    with monkeypatch.context() as patch:
+        patch.setattr("app.routes.clips.find_clips", find)
+        assert send(signed_in).status_code == 410
     assert list(clips_dir.glob("*/*")) == []
 
 

@@ -132,13 +132,17 @@ def add_sign(db: Session, raw_label: str, description: str) -> TrainingSign:
     description = description.strip()
     if len(description) > MAX_DESCRIPTION:
         raise TrainingError(400, f"Keep the description under {MAX_DESCRIPTION} characters.")
+    taken = TrainingError(409, f"{label} is already in the list.")
     if is_collectable(db, label):
-        raise TrainingError(409, f"{label} is already in the list.")
+        raise taken
     if db.scalar(select(func.count()).select_from(TrainingSign)) >= MAX_CUSTOM_SIGNS:
         raise TrainingError(409, "The sign list is full. Ask the owner to tidy it up.")
     sign = TrainingSign(label=label, description=description)
     db.add(sign)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:  # somebody else was adding it at the same moment
+        raise taken from exc
     return sign
 
 
@@ -189,6 +193,8 @@ def save_sample(
         # The same take arrived twice at once, and the other one was first.
         if take and (sent := _find_take(db, contributor, take)):
             return sent
+        if discarded.was_discarded(contributor, take):  # and that one is gone again already
+            raise TrainingError(410, "This take was discarded.") from None
         raise
     if discarded.was_discarded(contributor, take):
         discard_take(db, contributor, take)

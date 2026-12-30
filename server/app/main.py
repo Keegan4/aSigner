@@ -55,6 +55,7 @@ app.include_router(ws.router)
 
 @app.exception_handler(DataError)  # from Postgres, for a NUL in a text or a number beyond its column
 @app.exception_handler(OverflowError)  # from SQLite, for a number beyond any column
+@app.exception_handler(UnicodeEncodeError)  # for half of a character, which JSON can spell
 def refused_by_the_database(request: Request, exc: Exception):
     """A value that no column can hold is the sender's mistake, wherever it was sent. In the log in case it was ours."""
     logger.warning("%s %r: refused by the database (%s)", request.method, request.url.path, type(exc).__name__)

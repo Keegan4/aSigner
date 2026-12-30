@@ -1,5 +1,6 @@
 """What the account page (/account) asks of the server: counts, the download and deleting the account."""
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -208,7 +209,7 @@ def test_a_page_of_somebody_else_changes_nothing(signed_in, user, other, clips_d
     assert signed_in.get("/api/clips/counts").json() == {"A": 1}
 
 
-@pytest.mark.parametrize("deleted", ["before it is written", "after it is written"])
+@pytest.mark.parametrize("deleted", ["before it is written", "while it is written", "after it is written"])
 def test_a_clip_saved_while_the_account_goes_is_not_left_behind(
     signed_in, user, clips_dir, monkeypatch, deleted
 ):
@@ -221,7 +222,15 @@ def test_a_clip_saved_while_the_account_goes_is_not_left_behind(
         if deleted == "before it is written":
             write_clip(*args)
 
-    monkeypatch.setattr(clips_route, "write_clip", write)
+    def move(*args):
+        assert signed_in.delete("/api/me").status_code == 204
+        replace(*args)
+
+    if deleted == "while it is written":
+        replace = os.replace
+        monkeypatch.setattr(os, "replace", move)
+    else:
+        monkeypatch.setattr(clips_route, "write_clip", write)
     assert post(signed_in, clip_bytes()).status_code == 401
     assert list(clips_dir.glob("*/*")) == []
 
