@@ -26,7 +26,7 @@ for (const path of ["/translate", "/check"])
   test(`${path}: what an upright picture shows is sent as the model knows it, also once the phone is turned`, async ({ page }) => {
     let latest: ReturnType<typeof read> = [];
     page.on("websocket", (ws) => ws.on("framesent", ({ payload }) => {
-      if (typeof payload !== "string" && payload.length === FRAME_SIZE * 4) latest = read(payload);
+      if (typeof payload !== "string") latest = read(payload).slice(-1); // of the few in a message
     }));
     await upright(page);
     await page.goto(path);
