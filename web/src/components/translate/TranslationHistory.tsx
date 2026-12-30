@@ -257,8 +257,9 @@ const Row = memo(function Row({
           <IconClock size={16} />
           {timeText(new Date(row.created_at))}
         </time>
-        {/* On a phone the words alone, so that all five fit in one line on most, also while one says "Copied". */}
-        <div className="-mr-4 -ml-1.5 max-sm:w-[calc(100%+1.375rem)] max-sm:[&>:not([role=group])]:gap-x-0 max-sm:[&>:not([role=group])>button]:px-1.5 max-sm:[&>div>button]:min-h-11 max-sm:[&>div>button>svg]:hidden [&>[role=group]]:mr-4 [&>[role=group]]:ml-1.5 max-sm:[&>[role=group]]:py-0">
+        {/* On a phone the words alone, so that all five fit in one line on most, also while one says "Copied". Closer
+            together below 375 px: some devices draw this text 5% wider than others, a whole pixel to each letter. */}
+        <div className="max-[23.4rem]:-ml-1 max-[23.4rem]:w-[calc(100%+1.25rem)] max-[23.4rem]:[&>:not([role=group])>button]:min-w-11 max-[23.4rem]:[&>:not([role=group])>button]:px-1 -mr-4 -ml-1.5 max-sm:w-[calc(100%+1.375rem)] max-sm:[&>:not([role=group])]:gap-x-0 max-sm:[&>:not([role=group])>button]:px-1.5 max-sm:[&>div>button]:min-h-11 max-sm:[&>div>button>svg]:hidden [&>[role=group]]:mr-4 [&>[role=group]]:ml-1.5 max-sm:[&>[role=group]]:py-0">
           <Deletable name={`translation: ${text}`} focusId={row.id} onDelete={() => onDelete(row)}>
             <SentenceActions translation={row} user={user} onCorrected={onCorrected} />
             <Button
