@@ -98,6 +98,7 @@ export function PracticeView({ ahead }: { ahead: Promise<LessonAhead | null> }) 
           <PracticeSession
             sign={sign}
             offerPair
+            signBank={sign.sign_bank_url}
             next={
               next && next !== sign
                 ? { label: `Next: ${next.gloss}`, go: () => pick(next.id) }

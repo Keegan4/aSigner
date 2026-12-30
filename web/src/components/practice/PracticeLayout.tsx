@@ -26,7 +26,7 @@ export function PracticeLayout({
   children: ReactNode;
 }) {
   return (
-    <div className="grid gap-4 sm:gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-y-0">
+    <div className="group/layout grid gap-4 sm:gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-y-0">
       {/* The clips cut each half's shadow off where the two meet. */}
       <section
         aria-label="Target sign"
@@ -46,17 +46,11 @@ export function PracticeLayout({
           {sign.gloss}
         </p>
         {action && <div className="shrink-0 lg:hidden">{action}</div>}
-        {/* Up here, so that a phone has it before the camera and not below it. */}
+        {/* Up here, so that a phone has it before the camera and not below it. After a miss it is with the result
+            instead (PracticeSession.tsx). Its place here stays, so that nothing moves. */}
         {sign.sign_bank_url && (
-          <div className="text-sm max-lg:basis-full short:basis-auto">
-            <TextLink
-              href={sign.sign_bank_url}
-              external
-              // Room for a finger, which must not push the sign's name off a small screen.
-              className="relative max-lg:after:absolute max-lg:after:inset-x-0 max-lg:after:-top-1 max-lg:after:-bottom-5"
-            >
-              See it in the SgSL Sign Bank
-            </TextLink>
+          <div className="text-sm max-lg:basis-full group-has-[[data-sign-bank]]/layout:invisible short:basis-auto">
+            <SignBankLink href={sign.sign_bank_url} className="max-lg:after:-bottom-5" />
           </div>
         )}
       </section>
@@ -89,5 +83,19 @@ export function PracticeLayout({
         </p>
       </section>
     </div>
+  );
+}
+
+/** The page of the Sign Bank that shows a sign. `gloss` names it where "it" could be another. */
+export function SignBankLink({ href, gloss = "it", className }: { href: string; gloss?: string; className?: string }) {
+  return (
+    <TextLink
+      href={href}
+      external
+      // Room for a finger, which must not push the sign's name off a small screen.
+      className={cn("relative max-lg:after:absolute max-lg:after:inset-x-0 max-lg:after:-top-1", className)}
+    >
+      See {gloss} in the SgSL Sign Bank
+    </TextLink>
   );
 }

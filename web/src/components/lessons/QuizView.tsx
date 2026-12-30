@@ -222,6 +222,7 @@ export function QuizView() {
           {canSign ? (
             <PracticeSession
               sign={question.sign}
+              signBank={question.sign.sign_bank_url}
               onSent={() => setQuiz((q) => q && { ...q, sent: q.at })}
               onResult={(r) => answer(r.passed)}
               extra={quiz.lost === quiz.at}

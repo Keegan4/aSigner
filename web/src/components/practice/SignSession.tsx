@@ -222,6 +222,7 @@ export function SignSession({
       >
         <PracticeSession
           sign={sign}
+          signBank={sign.sign_bank_url}
           turn={at}
           moveOn={moveOn}
           extra={extra || elsewhere?.has(sign.id)}

@@ -46,6 +46,51 @@ for (const [name, viewport] of [
   });
 }
 
+for (const [name, viewport] of [
+  ["a phone", { width: 375, height: 667 }],
+  ["a small phone", { width: 320, height: 568 }],
+  ["a phone with the browser's bars", { width: 375, height: 553 }],
+  ["a phone on its side", { width: 667, height: 375 }],
+  ["a small phone on its side", { width: 568, height: 320 }],
+] as const) {
+  test.describe(`held in the hand, ${name}`, () => {
+    test.use({ viewport, isMobile: true, hasTouch: true });
+
+    test("shows what to do in full, and after a miss where the sign can be seen", async ({ page, api }) => {
+      await api.reset({ due: ["A", "B"] });
+      await realPractice(page);
+      const record = page.getByRole("button", { name: "Record" });
+      const bank = page.getByRole("main").getByRole("link", { name: /Sign Bank/ });
+      const told = page.getByText("Press Record and have the sign ready before the countdown ends.");
+      for (const path of ["/lessons/alphabet/practice", "/lessons/alphabet/learn", "/lessons/alphabet/quiz", "/lessons/alphabet/spell", "/review"]) {
+        await test.step(path, async () => {
+          await page.goto(path);
+          if (path.endsWith("quiz")) await page.getByRole("button", { name: "Start" }).click();
+          if (path.endsWith("spell")) {
+            await page.getByRole("main").getByRole("textbox").fill("AB");
+            await page.keyboard.press("Enter");
+          }
+          await expect(record).toBeEnabled();
+          await whole(told);
+          await whole(record);
+          await whole(page.getByTestId("fake-camera"));
+        });
+      }
+      await expect(bank).toHaveText([/^See it in the SgSL Sign Bank/]);
+      await show(page, "C");
+      await page.keyboard.press("Space"); // unlike a tap, this does not scroll to the button
+      await expect(result(page)).toContainText("Not recognised yet");
+      await whole(result(page));
+      await expect(bank).toHaveText([/^See A in the SgSL Sign Bank/]); // and no second one, wherever the page is scrolled to
+      await whole(bank);
+      // Too low for all of it: what came of the attempt goes first, as before.
+      if (name !== "a small phone on its side") await whole(page.getByRole("button", { name: "Try again" }));
+      await page.getByRole("button", { name: "Try again" }).click();
+      await expect(bank).toHaveText([/^See it in the SgSL Sign Bank/]);
+    });
+  });
+}
+
 test("a session ends with its score and what to do next in view", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 664 });
   await realPractice(page);

@@ -5,6 +5,7 @@ import { type Ref, useCallback, useEffect, useRef, useState } from "react";
 import { CameraNote, CameraStage, type StageOverlay } from "@/components/camera/CameraStage";
 import { CameraTracker } from "@/components/camera/Camera";
 import { FrameReplay } from "@/components/camera/FrameReplay";
+import { SignBankLink } from "@/components/practice/PracticeLayout";
 import { Button, ButtonLink, TextLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { IconAlert, IconArrowRight, IconCircleCheck, IconClose, IconRecord } from "@/components/ui/Icons";
@@ -98,6 +99,7 @@ export function PracticeSession({
   moveOn = false,
   extra,
   offerPair = false,
+  signBank,
 }: {
   sign: Pick<Sign, "id" | "gloss" | "demo_path" | "can_score">;
   /** Told of each attempt as its countdown begins. */
@@ -116,6 +118,8 @@ export function PracticeSession({
   extra?: boolean;
   /** Offers to practise the sign in turn with one it keeps being read as. Not in a session, which that would lead out of. */
   offerPair?: boolean;
+  /** Where the sign can be seen. A miss shows it, because the link above the camera is out of sight by then. */
+  signBank?: string | null;
 }) {
   const user = usePageUser();
   const link = useRef<PracticeLink | null>(null);
@@ -425,10 +429,11 @@ export function PracticeSession({
           Demo mode: results are made up and nothing is saved.
         </Callout>
       )}
-      {/* The margins keep the sign's name above it and Record below it on screen as well. */}
+      {/* The margins keep the sign's name above it and Record below it on screen as well. On a phone also what is said
+          below Record, as far as there is room: what is left of its height without the camera and the sign's name. */}
       <div
         ref={stage}
-        className="mx-auto w-full max-w-[max(20rem,calc((100svh-14rem)*4/3))] scroll-my-28 lg:scroll-mt-4 short:max-w-none short:scroll-mt-24 short:scroll-mb-4"
+        className="mx-auto w-full max-w-[max(20rem,calc((100svh-14rem)*4/3))] scroll-my-28 max-sm:scroll-mb-[clamp(7rem,100svh-75vw-5.5rem,11.5rem)] lg:scroll-mt-4 short:max-w-none short:scroll-mt-24 short:scroll-mb-4"
       >
         <CameraStage overlay={overlay}>
           <CameraTracker
@@ -469,7 +474,7 @@ export function PracticeSession({
                   <KeyHint onAccent={recordIsMain}>Space</KeyHint>
                 </Button>
                 {/* Out of the way on a phone once there is nothing to say, but there for screen readers to hear the next. */}
-                <div className={cn("flex min-h-10 flex-col justify-center gap-1", phase.name === "result" && !prompt && status === "open" && cameraRuns && "max-sm:sr-only")}>
+                <div className={cn("flex min-h-10 flex-col justify-center gap-1", phase.name === "result" && !prompt && status === "open" && cameraRuns && "max-sm:sr-only short:sr-only")}>
                   <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm font-medium text-foreground">
                     {status !== "open" && <span aria-hidden className="spinner size-4" />}
                     {status === "connecting" ? "Connecting…" : status === "reconnecting" ? "Connection lost. Reconnecting…" : prompt}
@@ -534,7 +539,7 @@ export function PracticeSession({
 
         <Announced>
           {phase.name === "result" && (
-            <ResultBanner ref={banner} result={phase.result} attempt={phase.attempt} gloss={sign.gloss}>
+            <ResultBanner ref={banner} result={phase.result} attempt={phase.attempt} gloss={sign.gloss} signBank={phase.then ? null : signBank}>
               {nextButton}
               {pair && (
                 <ButtonLink href={pairHref(sign.id, pair)}>
@@ -611,12 +616,14 @@ function ResultBanner({
   result,
   attempt,
   gloss,
+  signBank,
   children,
 }: {
   ref: Ref<HTMLDivElement>;
   result: PracticeResult;
   attempt?: Attempt;
   gloss: string;
+  signBank?: string | null;
   children?: React.ReactNode;
 }) {
   const percent = Math.round(result.score * 100);
@@ -626,7 +633,7 @@ function ResultBanner({
     <div
       ref={ref}
       className={cn(
-        "flex scroll-my-4 flex-col gap-3 rounded-card border p-4 sm:p-5",
+        "flex scroll-my-4 flex-col gap-3 rounded-card border p-4 sm:p-5 short:scroll-my-2 short:p-4",
         result.passed ? "border-success-line bg-success-soft" : "border-warning-line bg-warning-soft",
       )}
     >
@@ -661,7 +668,12 @@ function ResultBanner({
           {weak && <p className="text-sm text-foreground">{weak}</p>}
         </div>
       </div>
-      {children && <div className="flex flex-wrap gap-2 sm:pl-10">{children}</div>}
+      {signBank && !result.passed && (
+        <p data-sign-bank className="text-sm sm:pl-10 short:pl-0">
+          <SignBankLink href={signBank} gloss={gloss} className="max-lg:after:-bottom-2" />
+        </p>
+      )}
+      {children && <div className="flex flex-wrap gap-2 sm:pl-10 short:pl-0">{children}</div>}
     </div>
   );
 }
