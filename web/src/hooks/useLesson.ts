@@ -42,5 +42,6 @@ export function useLessonAhead(
 ): LessonState | ({ status: "ahead" } & LessonAhead) {
   const first = useAhead(ahead);
   const state = useLesson(slug, options);
-  return state.status === "loading" && first?.lesson.slug === slug ? { status: "ahead", ...first } : state;
+  // A page that is left is drawn once more, under the next address: `slug` is then undefined, as `first` may be null.
+  return state.status === "loading" && first && first.lesson.slug === slug ? { status: "ahead", ...first } : state;
 }

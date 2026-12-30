@@ -609,3 +609,22 @@ test("a long review that is stopped sums up what was done", async ({ page, api }
   await expect(main(page).getByRole("link", { name: /^Continue/ })).toHaveCount(0);
   expect(await attempts(page)).toBe(2);
 });
+
+test("a lesson left while it loads is there on coming back", async ({ page }) => {
+  const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+  await page.route("**/api/lessons/alphabet", async (route) => {
+    await answered;
+    await route.continue();
+  });
+  const open = main(page).locator('a[href="/lessons/alphabet"]').last();
+  await page.goto("/");
+  await open.click();
+  await expect(page).toHaveURL(/\/lessons\/alphabet$/);
+  await expect(main(page).locator(".animate-shimmer").first()).toBeVisible();
+  await page.getByRole("banner").getByRole("link", { name: "Progress" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Your progress" })).toBeVisible();
+  await page.waitForTimeout(500); // the page left is drawn once more, out of sight, under an address that names no lesson
+  answer();
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Fingerspelling A-Z" })).toBeVisible();
+});
