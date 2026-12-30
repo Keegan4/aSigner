@@ -124,7 +124,7 @@ The site only runs while the PC is on and awake, and the quick-tunnel link chang
 docker compose exec server python -m app.takes
 ```
 
-This prints how many takes of which sign each contributor has sent, by their random id, and two links that ask for what is missing: signs that the model knows from one person only, and signs it does not know. A link opens the training page with those signs alone, says how long it takes and says when everything is done.
+This prints how many takes of which sign each contributor has sent, by their random id, and links that ask for what is missing, each with whom to send it to: signs that the model knows from one person only, signs that one contributor has recorded and somebody else should too, and signs nobody has recorded. A link opens the training page with those signs alone, says how long it takes, goes from sign to sign by itself and says when everything is done.
 
 1. Copy the first link, and take signs out if it is too much: `…/train?signs=GOOD,BAD,NO-SIGN&takes=10`. `NO-SIGN` is "No sign"; a sign that is not in a lesson has to be added on the page first. Ten takes of nine signs are about ten minutes. Without `takes` it is 25 of each. With a quick tunnel, put its address in place of the one printed.
 2. Open the link on a phone yourself, record one take and press **Delete all my takes**.

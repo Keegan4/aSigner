@@ -110,6 +110,25 @@ for (const path of ["/record", "/train"])
     await expect(target(page)).toContainText("1 of 25");
   });
 
+test("a take is not begun without a camera that ended during its countdown", async ({ page }) => {
+  let sent = 0;
+  page.on("request", (r) => void (r.url().includes("/api/training/samples?") && sent++));
+  await page.goto("/train");
+  await expect(button(page, "Record")).toBeEnabled();
+  await button(page, "Record").click();
+  await expect(page.getByText("Get the sign ready… 2")).toBeVisible();
+  await page.evaluate(() => {
+    window.e2ePaused = true;
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    setTimeout(() => (window.e2ePaused = false), 2600); // it is back in the middle of what would have been the take
+  });
+  await expect(alert(page)).toContainText("The camera stopped. Press Record once it runs again.");
+  await expect(button(page, "Record")).toBeEnabled();
+  await button(page, "Record").click();
+  await expect(target(page)).toContainText("1 of 25");
+  expect(sent).toBe(1);
+});
+
 test("an attempt during which the camera ended is not scored", async ({ page }) => {
   await withPicture(page);
   await realPractice(page);

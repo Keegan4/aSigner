@@ -30,6 +30,7 @@ export function TakeRecorder({
   selected,
   onSelect,
   store,
+  asked = false,
   countText,
   details,
   about,
@@ -48,6 +49,8 @@ export function TakeRecorder({
   selected: string | null;
   onSelect: (label: string) => void;
   store: TakeStore;
+  /** For somebody who was sent here to record these signs: "Keep going" is on until they switch it off. */
+  asked?: boolean;
   /** For example "3 of 25 for this sign". */
   countText: (sign: TakeSign) => string;
   details?: (sign: TakeSign) => ReactNode;
@@ -74,7 +77,7 @@ export function TakeRecorder({
   const sign = sorted.find((s) => s.label === selected) ?? sorted[0];
   const idle = sign.label === IDLE_LABEL;
 
-  const [handsFree, setHandsFree] = useStoredFlag("keep-recording", false);
+  const [handsFree, setHandsFree] = useStoredFlag(asked ? "keep-recording-asked" : "keep-recording", asked);
   const takes = useTakes({ sign, signs, handsFree, onSelect, store, saysEnd: Boolean(ending) });
   const { phase, running, message } = takes;
   useScreenOn(running);
@@ -135,7 +138,7 @@ export function TakeRecorder({
       : cameraRuns
         ? ended
           ? "Every sign has its takes."
-          : `Press Record. ${how}`
+          : `${next}. Press Record. ${how}`
         : "You can record once the camera is running.",
     countdown: `Get the sign ready… ${phase.name === "countdown" ? phase.left : ""}`,
     recording: "Recording: keep signing.",
@@ -152,7 +155,7 @@ export function TakeRecorder({
           : phase.name === "pause"
             ? { kind: "result", passed: phase.saved, label: phase.label, detail: phase.detail }
             : running
-              ? { kind: "message", label: next, detail: "Get ready for a new sign." }
+              ? { kind: "message", label: next, detail: idle ? "Rest your hands or move them, but sign nothing." : "Get ready for a new sign." }
               : { kind: "none" };
   const noHand = !idle && cameraRuns && handInView === false && (phase.name === "idle" || phase.name === "countdown");
 
@@ -197,8 +200,9 @@ export function TakeRecorder({
         <div ref={stage} className="scroll-my-3">
           <CameraStage
             overlay={overlay}
+            // Always: on a phone the sign's name and count above the camera are out of sight once one has recorded.
             corner={
-              (running || phase.name !== "idle") && (
+              cameraRuns && (
                 <StagePill>
                   <span className="font-mono">{name}</span>
                   <span className="tabular-nums">
@@ -237,7 +241,7 @@ export function TakeRecorder({
                 </Button>
               }
             >
-              {takes.aside.length === 1 ? takes.aside[0].why : "No hand was seen for more than half of each."}
+              {takes.aside.length === 1 ? takes.aside[0].why : "Your hand or your shoulders were not seen for more than half of each."}
             </Callout>
           )}
         </Announced>

@@ -10,7 +10,6 @@ import {
   COUNTDOWN_SECONDS,
   DISCARDED,
   flaw,
-  gap,
   neediest,
   type NewTake,
   pack,
@@ -20,6 +19,7 @@ import {
   signName,
   someoneThere,
   TAKE_PAUSE_MS,
+  takeGap,
   type TakeSign,
   targetOf,
   TOO_MANY_TAKES,
@@ -48,17 +48,18 @@ export type TakeStore = {
 };
 
 type MessageTone = "danger" | "warning" | "success";
-/** A take that was not saved because so little of a hand was seen, which may still be all there is of the sign. */
+/** A take that was not saved because so little of a hand or the body was seen, which may still be all there is of the sign. */
 export type SetAside = { take: NewTake; why: string };
 
 const IDLE: TakePhase = { name: "idle" };
 
 const LEFT = "That take was cut short when you left the page. Record it again.";
 const CAMERA_ENDED = "The camera stopped during that take. Record it again.";
+const CAMERA_ENDED_BEFORE = "The camera stopped. Press Record once it runs again.";
 
 /**
  * Records takes of `sign`: one for each `record()`, or with `handsFree` one after
- * another, going on to the sign that needs takes most once this one has enough.
+ * another. Once this one has enough it goes on to the sign that needs takes most.
  */
 export function useTakes({
   sign,
@@ -99,6 +100,8 @@ export function useTakes({
   const buffer = useRef<Float32Array[] | null>(null);
   const [tracking] = useState(measureRate);
   const misses = useRef(0);
+  /** Somebody has been in view since Record was pressed. */
+  const met = useRef(false);
   /** Counts what was begun or left, so that a take saved slowly can tell whether its turn is over. */
   const turn = useRef(0);
   const latest = useRef({ label, target, signs, onSelect, store, saysEnd });
@@ -136,7 +139,7 @@ export function useTakes({
 
     /** Saves the take, then says what a run does next. */
     const finish = async (frames: Float32Array[], seconds: number) => {
-      const missing = gap(label, frames);
+      const missing = takeGap(label, frames);
       const about = missing && `${missing.what} ${missing.advice}`;
       const wrong = flaw(label, frames, tracking.rate()) ?? (missing?.worthSaving === false ? about : null);
       const short = frames.length < MIN_FRAMES;
@@ -158,16 +161,26 @@ export function useTakes({
         }
       }
       if (turn.current !== mine) return; // left for another sign while saving, and perhaps come back since
+      const { target } = latest.current;
+      const next = () => neediest(latest.current.signs.map((s) => (s.label === label ? { ...s, takes } : s)));
       if (!runningRef.current || (short && tooSlow(tracking.rate()))) {
         if (doubtful) return stop(null); // said where it can be kept
-        return wrong || !about ? stop(wrong) : stop(`The take was saved. ${about}`, "warning");
+        if (wrong || !about) stop(wrong);
+        else stop(`The take was saved. ${about}`, "warning");
+        // Only with the last one that it lacked: whoever comes back to it wants more.
+        const other = !wrong && takes === target && next();
+        if (other) latest.current.onSelect(other.label);
+        return;
       }
 
       misses.current = wrong ? misses.current + 1 : 0;
-      const { target } = latest.current;
+      const there = someoneThere(label, frames);
+      // Whoever has just pressed Record on a phone may still be stepping back from it.
+      const early = !there && !met.current && misses.current === 1;
+      met.current ||= there;
       const step = handsFreeStep({
         passed: !wrong,
-        sawHand: someoneThere(label, frames),
+        sawHand: there || early,
         misses: misses.current,
         retryMisses: true,
       });
@@ -182,8 +195,8 @@ export function useTakes({
         timer.current = setTimeout(start, TAKE_PAUSE_MS);
         return;
       }
-      const next = neediest(latest.current.signs.map((s) => (s.label === label ? { ...s, takes } : s)));
-      if (next) latest.current.onSelect(next.label);
+      const other = next();
+      if (other) latest.current.onSelect(other.label);
       else stop(latest.current.saysEnd ? null : `Every sign has its ${target} takes.`, "success");
     };
 
@@ -258,6 +271,7 @@ export function useTakes({
 
   function record() {
     misses.current = 0;
+    met.current = false;
     setAside([]);
     setRun(handsFree);
     begin();
@@ -269,6 +283,14 @@ export function useTakes({
     clearTimeout(timer.current);
     buffer.current = null;
     setPhase(IDLE);
+  }
+
+  /** To be called when the camera has ended. Until that is noticed its last picture goes on coming. */
+  function cameraEnded() {
+    if (buffer.current) return cut(CAMERA_ENDED);
+    if (phase.name !== "countdown" && !running) return;
+    stop(); // it may be back in the middle of the next take, which would then hold the end of the sign alone
+    setMessage({ tone: "danger", text: CAMERA_ENDED_BEFORE });
   }
 
   async function undo() {
@@ -346,8 +368,7 @@ export function useTakes({
     running,
     message,
     onFrame,
-    /** To be called when the camera has ended. Until that is noticed its last picture goes on coming. */
-    cameraEnded: () => cut(CAMERA_ENDED),
+    cameraEnded,
     record,
     stop,
     undo,

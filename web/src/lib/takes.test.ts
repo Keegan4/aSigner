@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { FACE, FRAME_SIZE, POSE } from "@/lib/tracking/features";
-import { byNeed, flaw, gap, IDLE_LABEL, minutesToGo, neediest, overall, pack, someoneThere, takesToGo, type TakeSign, TARGET_PER_SIGN, unseenIn } from "./takes";
+import { byNeed, flaw, gap, IDLE_LABEL, minutesToGo, neediest, overall, pack, someoneThere, takeGap, takesToGo, type TakeSign, TARGET_PER_SIGN, unseenIn } from "./takes";
 
 const sign = (label: string, takes: number, learnt: boolean | null = true, everyone?: number): TakeSign => ({
   label,
@@ -25,6 +25,11 @@ describe("byNeed", () => {
   it("goes by everyone's takes before one's own, and keeps the order otherwise", () => {
     const signs = [sign("A", 0, null, 40), sign("B", 5, null, 5), sign("C", 2, null, 5), sign("D", 2, null, 5)];
     expect(labels(byNeed(signs))).toEqual(["C", "D", "B", "A"]);
+  });
+
+  it("puts a sign that was asked for and is begun before those that are not", () => {
+    const asked = (label: string, takes: number, everyone: number) => ({ ...sign(label, takes, null, everyone), target: 10 });
+    expect(labels(byNeed([asked("GOOD", 10, 10), asked("HELP", 0, 0), asked("BAD", 4, 30)]))).toEqual(["BAD", "HELP", "GOOD"]);
   });
 });
 
@@ -74,6 +79,14 @@ describe("a take", () => {
 
   /** One frame for each character: x has a hand. */
   const seen = (pattern: string) => Array.from(pattern, (c) => frames(1, c === "x" ? 1 : 0)[0]);
+
+  it("of a word is not worth saving without the shoulders", () => {
+    const only = (withBody: number) => [...frames(withBody, withBody), ...frames(30 - withBody, 30 - withBody, false)];
+    expect(takeGap("HELP", only(14))).toMatchObject({ worthSaving: false, what: "Your shoulders were not seen." });
+    expect(takeGap("HELP", only(15))).toBeNull();
+    for (const label of ["A", IDLE_LABEL]) expect(takeGap(label, only(0))).toBeNull();
+    expect(takeGap("HELP", frames(30, 10, false))?.what).toBe("No hand was seen at the end."); // the hand comes first
+  });
 
   it("says when no hand was seen, and is worth saving with one in half of it", () => {
     expect(gap("HELP", seen("......xxxxxx"))).toMatchObject({ worthSaving: true, what: "No hand was seen at the start." });

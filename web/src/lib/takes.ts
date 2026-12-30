@@ -69,9 +69,13 @@ export const moves = (label: string) => label.length > 1 || label === "J" || lab
 export const targetOf = (sign: TakeSign) => sign.target ?? TARGET_PER_SIGN;
 export const isDone = (sign: TakeSign) => sign.takes >= targetOf(sign);
 
-/** Signs the model has not learnt first, then those with takes to go, then the fewest takes. */
+/**
+ * Signs the model has not learnt first, then those with takes to go, then the fewest takes. Of signs that somebody is
+ * asked for, one already begun comes first: all takes of one sign are worth more than some of each.
+ */
 export function byNeed<T extends TakeSign>(signs: T[]): T[] {
-  const order = (s: T) => [s.learnt === false ? 0 : 1, isDone(s) ? 1 : 0, s.everyone ?? s.takes, s.takes];
+  const begun = (s: T) => s.target !== undefined && s.takes > 0;
+  const order = (s: T) => [s.learnt === false ? 0 : 1, isDone(s) ? 1 : 0, begun(s) ? 0 : 1, s.everyone ?? s.takes, s.takes];
   return signs
     .map((sign) => ({ sign, key: order(sign) }))
     .sort((a, b) => a.key.map((v, i) => v - b.key[i]).find((d) => d !== 0) ?? 0)
@@ -111,7 +115,7 @@ export function flaw(label: string, frames: Float32Array[], rate: number | null)
   return null;
 }
 
-/** What to say about a take in which no hand was seen for a while, and whether it is worth saving all the same. */
+/** What to say about a take in which no hand, or no body, was seen for a while, and whether it is worth saving all the same. */
 export type Gap = { worthSaving: boolean; what: string; advice: string };
 
 /** Null when a hand was seen for nearly all of the take, or never. It says when, and never why. */
@@ -128,6 +132,18 @@ export function gap(label: string, frames: Float32Array[]): Gap | null {
         ? ["No hand was seen at the end.", "Keep your hand in view until the recording ends."]
         : ["No hand was seen for part of it.", "Keep your hand where the camera can see it."];
   return { worthSaving: count >= frames.length * MOSTLY_SEEN, what, advice };
+}
+
+/**
+ * The same for a take to record, where a word also needs the shoulders: nothing else says where the hands are. In all
+ * of the 565 recorded clips they were seen for nearly the whole time, and a model that was shown a word only without
+ * them did not learn it (HANDOFF.md, "Takes and recorded clips"). Letters it learns all the same.
+ */
+export function takeGap(label: string, frames: Float32Array[]): Gap | null {
+  const hand = gap(label, frames);
+  const isWord = label !== IDLE_LABEL && label.length > 1;
+  if (hand?.worthSaving === false || !isWord || frames.filter(hasBody).length >= frames.length * MOSTLY_SEEN) return hand;
+  return { worthSaving: false, what: "Your shoulders were not seen.", advice: "Move back until your shoulders are in the picture." };
 }
 
 /** What the camera did not see of an attempt that was missed, with what may help. Nothing when it saw it all. */

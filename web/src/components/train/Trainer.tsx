@@ -203,7 +203,13 @@ export function Trainer() {
       </Frame>
     );
   }
-  if (access === "needs-code") return <CodeForm asked={asked} onSubmit={load} />;
+  if (access === "needs-code") {
+    return (
+      <Frame>
+        <CodeForm asked={asked} onSubmit={load} />
+      </Frame>
+    );
+  }
 
   const bySign = new Map(signs.map((s) => [s.label, s]));
   const yours = signs.reduce((a, s) => a + s.mine, 0);
@@ -263,6 +269,7 @@ export function Trainer() {
         selected={selected}
         onSelect={setSelected}
         store={store}
+        asked={all !== null}
         countText={(sign) => `${sign.takes} of ${targetOf(sign)} from you`}
         details={(sign) =>
           !all && (
@@ -448,20 +455,20 @@ function AddSignForm({ onAdd }: { onAdd: (label: string, description: string) =>
 /** The first thing somebody sees who was sent a link: what this is, what is kept, and only then the code. */
 function CodeForm({ asked, onSubmit }: { asked: Asked | null; onSubmit: (code: string) => Promise<string | null> }) {
   return (
-    <Frame>
+    <>
       <div className="flex max-w-2xl flex-col gap-4 leading-relaxed">
         <p>
           You make signs to your camera, and a sign model learns from them to read Singapore Sign Language. The page
           shows which sign to make. Press Record, wait for 3, 2, 1, and make the sign. Each recording is one second and
-          is called a take. With “Keep going” switched on, the next one starts by itself, so you need not touch the
-          phone: stand it up, so that both hands are free, and step back until your head, shoulders and hands are in
-          the picture.
+          is called a take. {asked ? "“Keep going” is switched on:" : "With “Keep going” switched on,"} the next one
+          starts by itself, so you need not touch the phone: stand it up, so that both hands are free, and step back
+          until your head, shoulders and hands are in the picture.
         </p>
         {asked && (
           <p className="font-medium">
             {askedText(asked.signs.length, asked.takes)}:{" "}
             {minutes(minutesToGo(asked.signs.map((label) => ({ label, takes: 0, learnt: null, target: asked.takes }))))}
-            .
+            . {asked.signs.length === 1 ? "It is" : "They are"} {asked.signs.join(", ").replace("NO-SIGN", "No sign")}.
           </p>
         )}
         <p>
@@ -476,7 +483,7 @@ function CodeForm({ asked, onSubmit }: { asked: Asked | null; onSubmit: (code: s
           If you agree to this, type the code. The person who sent you this page has it.
         </p>
       </CodeCard>
-    </Frame>
+    </>
   );
 }
 

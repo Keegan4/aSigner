@@ -69,7 +69,7 @@ test("a take without a hand is not saved, except of no sign", async ({ page }) =
   await show(page, null);
   await button(page, "Record").click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("No hand was in view, so that take was not saved.");
-  await expect(button(page, "Record")).toBeEnabled(); // and the run is over
+  await expect(button(page, "Record")).toBeEnabled(); // and the run is over, after a second one
   expect(sent).toBe(0);
   await expect(target(page)).toContainText("0 of 25 from you");
 
