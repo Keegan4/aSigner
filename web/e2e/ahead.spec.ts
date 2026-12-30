@@ -20,6 +20,7 @@ const within = (file: string) => file.split("mediapipe-models").at(-1)!;
 
 /** Notes what is asked for, answers with next to nothing, and can keep one file on its way. */
 async function trackingFiles(page: Page, held?: string) {
+  await page.clock.install();
   const asked: string[] = [];
   const { promise: released, resolve: release } = Promise.withResolvers<void>();
   await page.route(
@@ -34,8 +35,13 @@ async function trackingFiles(page: Page, held?: string) {
   return { asked, release };
 }
 
-/** Longer than a page waits before it fetches anything ahead. */
-const wait = (page: Page) => page.waitForTimeout(2500);
+/** Longer than a page waits before it fetches anything ahead, by its own clock. In steps, as what it waits for has to come first. */
+async function wait(page: Page) {
+  for (let i = 0; i < 5; i++) {
+    await page.clock.runFor(1000);
+    await page.waitForTimeout(100);
+  }
+}
 
 test("a lesson fetches the hand tracker ahead, one file after another and only once", async ({ page }) => {
   const { asked, release } = await trackingFiles(page, TRACKING_FILES[1]);

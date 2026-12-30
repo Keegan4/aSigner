@@ -212,6 +212,7 @@ test("past translations say so as well once one is to be spoken", async ({ page,
 const slow = "Tracking runs at about";
 
 test("a device too slow for any sign to be read is told so, once, until it is fast enough", async ({ page }) => {
+  await page.clock.install();
   await page.addInitScript(() => {
     window.e2eFps = 3;
   });
@@ -220,7 +221,7 @@ test("a device too slow for any sign to be read is told so, once, until it is fa
   await expect(alert).toHaveText(/^Tracking runs at about [23]\.?\d? frames a second here\. Below 5, signs are missed\. Closing/);
   await expect(page.getByRole("main").getByText("Sign left- or right-handed. Pause to end a sentence.")).toBeVisible(); // nothing was read
   const first = await alert.textContent();
-  await page.waitForTimeout(3000);
+  await page.clock.runFor(3000);
   expect(await alert.textContent()).toBe(first);
   await page.evaluate(() => (window.e2eFps = 30));
   await expect(alert).toHaveCount(0);
@@ -228,6 +229,7 @@ test("a device too slow for any sign to be read is told so, once, until it is fa
 });
 
 test("a device that is fast enough is never told that it is slow", async ({ page }) => {
+  await page.clock.install();
   await page.addInitScript((slow) => {
     window.e2eFps = 3; // as while the first frames are tracked
     setTimeout(() => (window.e2eFps = 8), 3000);
@@ -238,9 +240,9 @@ test("a device that is fast enough is never told that it is slow", async ({ page
   await page.goto("/translate");
   await expect(page.getByRole("button", { name: "End sentence" })).toBeEnabled(); // a sign was read
   await page.evaluate(() => (window.e2ePaused = true)); // as in a tab behind others
-  await page.waitForTimeout(6000);
+  await page.clock.runFor(6000);
   await page.evaluate(() => (window.e2ePaused = false));
-  await page.waitForTimeout(6000);
+  await page.clock.runFor(6000);
   await expect(page.locator("html")).not.toHaveAttribute("data-slow");
 });
 

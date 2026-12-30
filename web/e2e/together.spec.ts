@@ -2,6 +2,13 @@ import type { Page } from "@playwright/test";
 
 import { comeBack, expect, forgive, main, signIn, test } from "./test";
 
+declare global {
+  interface Window {
+    /** How often Next has looked whether there is a connection. */
+    e2eLooks: number;
+  }
+}
+
 // What a page needs is asked for together, and until it is known who is there nobody is told what is not so.
 
 /** Notes what the pages opened after this ask of the API, and keeps the answers of `held` until told which may go. */
@@ -178,27 +185,26 @@ for (const [path, first, heading] of [
     expect(times("/api/signs")).toBe(1);
   });
 
-test("a request that the browser broke off, as Safari does when a download begins, is not taken for being offline", async ({
-  page,
-  consoleErrors,
-}) => {
+test("a request that the browser broke off, as Safari does when a download begins, is not taken for being offline", async ({ page }) => {
   const said = await everSaid(page);
-  let broken = 0;
-  // The page fetched ahead, and Next's first look whether there is a connection.
-  await page.route(/\/(account|check)(\?|$)/, (route) => {
-    const mine = route.request().method() === "HEAD" || /_rsc/.test(route.request().url());
-    return mine && broken++ < 2 ? route.abort() : route.fallback();
+  // What links in view lead to, fetched ahead, up to Next's first look whether there is a connection. Broken off in
+  // the page, because Next takes a look that is not over within 0.2 s for a connection.
+  await page.addInitScript(() => {
+    const real = window.fetch;
+    window.e2eLooks = 0;
+    window.fetch = (what, how) => {
+      const look = how?.method === "HEAD";
+      const breaks = window.e2eLooks === 0 && (look || String(what).includes("_rsc"));
+      if (look) window.e2eLooks += 1;
+      return breaks ? Promise.reject(new TypeError("Load failed")) : real(what, how);
+    };
   });
   await page.goto("/account");
   await expect(page.getByRole("button", { name: "Download my data" })).toBeVisible();
   const top = async () => (await page.getByRole("main").boundingBox())!.y;
   const before = await top();
-  const back = page.waitForResponse((r) => r.request().method() === "HEAD");
-  await page.getByRole("link", { name: "Camera check" }).first().hover();
-  await back;
+  await expect.poll(() => page.evaluate(() => window.e2eLooks)).toBe(2);
   await page.waitForTimeout(300);
-  expect(broken).toBeGreaterThan(2);
   expect(await top()).toBe(before);
   expect((await said()).filter((text) => text.includes("offline"))).toEqual([]);
-  forgive(consoleErrors, /ERR_FAILED/);
 });

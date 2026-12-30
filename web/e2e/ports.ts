@@ -1,5 +1,5 @@
-/** How many tests run at once. Each worker has servers and a database of its own. */
-export const WORKERS = 6;
+/** How many tests run at once, here on 4 cores. Each worker has servers and a database of its own. */
+export const WORKERS = 9;
 
 // Not the development ports, so the tests can run beside a server in use.
 // `next.config.ts` pairs them: what is asked of 3101 under /api goes to 8101.

@@ -17,7 +17,8 @@ export default defineConfig({
   use: {
     baseURL: WEB,
     actionTimeout: 15_000,
-    trace: "retain-on-failure",
+    // Without a picture of each moment, which took a twentieth of the time: the page itself is in the trace.
+    trace: { mode: "retain-on-failure", screenshots: false },
     // The address for sockets is fixed when the app is built, so each worker's browser is sent on to its own server.
     launchOptions: { args: [`--host-resolver-rules=MAP localhost:${FIRST_API_PORT} localhost:${API_PORT}`] },
   },

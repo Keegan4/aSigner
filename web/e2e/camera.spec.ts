@@ -43,6 +43,7 @@ for (const path of PAGES)
 
 for (const [path, url] of [["/record", "**/api/clips?*"], ["/train", "**/api/training/samples?*"]])
   test(`${path}: a take that waits outlasts a camera that a call holds, and is saved once that is over`, async ({ page, consoleErrors }) => {
+    await page.clock.install();
     await page.goto(path);
     await page.route(url, (route) => route.abort(), { times: 1 });
     await record(page).click();
@@ -52,7 +53,7 @@ for (const [path, url] of [["/record", "**/api/clips?*"], ["/train", "**/api/tra
     await expect(said(page, "A call, another program or another tab may be using it.")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("button", { name: "Record" })).toBeDisabled();
     const held = await starts(page);
-    await page.waitForTimeout(3000);
+    await page.clock.runFor(3000);
     expect(await starts(page)).toBe(held); // it is not tried again and again
     await comeBack(page); // once, and the call is still on
     await expect.poll(() => starts(page)).toBe(held! + 1);
@@ -80,6 +81,7 @@ test("a camera that failed starts by itself on a page that was left and is come 
 
 for (const [what, flag] of [["gives no more pictures", "e2eEnded"], ["gives the same picture again and again", "e2eFrozen"]] as const)
   test(`a camera that ${what} while the page is in front is started again`, async ({ page }) => {
+    await page.clock.install();
     await page.goto("/record");
     await expect(record(page)).toBeEnabled();
     // As after a laptop's lid was closed: nothing tells of it, and the last picture stays.
@@ -89,7 +91,7 @@ for (const [what, flag] of [["gives no more pictures", "e2eEnded"], ["gives the 
       await page.evaluate(() => {
         document.body.style.paddingTop = "3000px";
       });
-      await page.waitForTimeout(5000);
+      await page.clock.runFor(5000);
       expect(await starts(page)).toBe(1);
       await page.evaluate(() => {
         document.body.style.paddingTop = "";
@@ -112,6 +114,7 @@ test("a tracker that breaks is started again at once, and what it was recording 
 });
 
 test("the last picture of a camera that has ended is not taken for the first of the next", async ({ page }) => {
+  await page.clock.install();
   await page.goto("/record");
   await expect(record(page)).toBeEnabled();
   await page.evaluate((words) => {
@@ -121,11 +124,12 @@ test("the last picture of a camera that has ended is not taken for the first of 
   }, IN_USE);
   await expect(said(page, "may be using it.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Record" })).toBeDisabled();
-  await page.waitForTimeout(5000);
+  await page.clock.runFor(5000);
   expect(await starts(page)).toBe(2);
 });
 
 test("a camera that keeps stopping is given up, until it is asked for", async ({ page }) => {
+  await page.clock.install();
   await page.addInitScript(() => {
     let ended = 0;
     setInterval(() => {
@@ -137,9 +141,12 @@ test("a camera that keeps stopping is given up, until it is asked for", async ({
     }, 50);
   });
   await page.goto("/check");
-  await expect(said(page, "The camera keeps stopping.")).toBeVisible({ timeout: 30_000 });
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    await expect(said(page, "The camera keeps stopping.")).toBeVisible({ timeout: 100 });
+  }).toPass();
   expect(await starts(page)).toBe(4);
-  await page.waitForTimeout(5000);
+  await page.clock.runFor(5000);
   expect(await starts(page)).toBe(4);
   await again(page).click();
   await expect(camera(page)).toBeVisible();
