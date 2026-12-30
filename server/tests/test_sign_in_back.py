@@ -4,6 +4,7 @@ import json
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.config import get_settings
 from app.routes import auth
@@ -140,6 +141,15 @@ def test_a_sign_in_that_did_not_work_leads_home_and_says_so_from_any_page(client
     assert come_back(client, "made-up") == f"{HOME}/?sign-in=failed"
     assert client.get("/api/me").status_code == 401
     assert come_back(client, leave(client, f"{HOME}/?sign-in=failed")) == HOME
+
+
+def test_an_account_that_comes_and_goes_all_the_time_can_be_tried_again(client, google, monkeypatch):
+    def gone(*_):
+        raise StaleDataError
+
+    monkeypatch.setattr(auth, "upsert_user", gone)
+    assert by_google(client, f"{HOME}/review") == f"{HOME}/?sign-in=failed"
+    assert client.get("/api/me").status_code == 401
 
 
 def cookie(client) -> dict:

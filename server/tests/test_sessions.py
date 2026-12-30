@@ -5,12 +5,14 @@ import subprocess
 import sys
 import time
 from base64 import b64encode
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from itsdangerous import TimestampSigner
-from sqlalchemy import event, func, select, text
+from sqlalchemy import delete, event, func, select, text
 from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import get_settings
@@ -18,6 +20,7 @@ from app.core.db import Base
 from app.main import app
 from app.models import Attempt, Translation, User, UserSession, now
 from app.recognition.recogniser import get_recogniser
+from app.routes import auth
 from app.routes.auth import upsert_user
 from app.services import sessions
 from tests import test_practice, test_translate
@@ -203,5 +206,48 @@ def test_somebody_new_who_signs_in_twice_at_once_gets_one_account(db_factory):
                 upsert_user(other, info)
 
         event.listen(db, "before_flush", other_is_first, once=True)
-        user = upsert_user(db, info)
-        assert db.scalars(select(User.id).where(User.google_sub == "new")).all() == [user.id]
+        cookie = {}
+        auth.sign_in(db, info, cookie)
+        assert db.scalars(select(User.id).where(User.google_sub == "new")).all() == [cookie["user_id"]]
+
+
+@pytest.mark.parametrize("name", ["Local developer", "As it was before"])  # as Google has it now, or to be changed
+def test_signing_in_while_the_account_is_being_deleted_gives_a_new_one(client, db_factory, monkeypatch, name):
+    """The deletion has begun, so its row is still seen, and is done once the sign-in has read it."""
+    monkeypatch.setattr(get_settings(), "dev_login", True)
+    with db_factory() as db:
+        old = upsert_user(db, {"sub": "dev-local", "email": "dev@localhost", "name": name})
+        db.commit()
+    with db_factory() as deleting, ThreadPoolExecutor() as threads:
+        deleting.execute(delete(User).where(User.id == old.id))
+        signing_in = threads.submit(client.get, "/api/auth/dev-login", follow_redirects=False)
+        with suppress(TimeoutError):
+            signing_in.result(0.5)
+        deleting.commit()
+        assert signing_in.result().status_code == 307
+    me = client.get("/api/me").json()
+    with db_factory() as db:
+        assert db.scalars(select(User.id)).all() == [me["id"]] != [old.id]
+
+
+def test_a_sign_in_does_not_hold_up_a_deletion_that_it_has_to_wait_for(db_factory):
+    """It clears away old sessions, those of the account among them. Postgres ended one of the two as a deadlock."""
+    info = {"sub": "back", "email": "back@example.org"}
+    with db_factory() as db:
+        old = upsert_user(db, info).id
+        db.add(UserSession(id="old", user_id=old, created_at=now() - sessions.LIFETIME))
+        db.commit()
+
+        def deleted_just_then(*_):
+            with db_factory() as deleting:
+                if deleting.bind.dialect.name == "postgresql":
+                    deleting.execute(text("SET lock_timeout = '3s'"))  # it would wait for this very function
+                deleting.execute(delete(User).where(User.id == old))
+                deleting.commit()
+
+        # When its own session is about to be stored, and the old ones have been cleared away.
+        event.listen(UserSession, "before_insert", deleted_just_then, once=True)
+        cookie = {}
+        auth.sign_in(db, info, cookie)
+        assert sessions.signed_in_user(db, cookie).id != old
+        assert db.scalars(select(UserSession.id)).all() == [cookie["session"]]

@@ -27,6 +27,7 @@ def _oldest() -> datetime:
 def sign_in(db: Session, user_id: int, cookie: MutableMapping) -> None:
     """Begin a session and put it into the cookie. One that was in it goes on, for pages still open for its user."""
     db.execute(delete(UserSession).where(UserSession.created_at <= _oldest()))  # everybody's, so that they do not pile up
+    db.commit()  # or it could wait for an account being deleted that waits for one of these
     session = UserSession(id=secrets.token_hex(16), user_id=user_id)
     db.add(session)
     db.commit()

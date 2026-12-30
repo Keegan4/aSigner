@@ -1,6 +1,7 @@
 import logging
 import re
 import secrets
+from collections.abc import MutableMapping
 
 import httpx
 from authlib.integrations.starlette_client import OAuth, OAuthError
@@ -10,6 +11,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.config import get_settings
 from app.core.db import get_db
@@ -31,15 +33,25 @@ oauth.register(
 )
 
 
+# Each needs somebody to sign in or to delete the account just then, so the second nearly always does.
+MOST_TRIES = 5
+# What storing says when the account came or went since it was looked for.
+OVERTAKEN = (IntegrityError, StaleDataError)
+
+
+def sign_in(db: Session, info: dict, cookie: MutableMapping) -> None:
+    """Sign in whom Google names. Looked for again when the same person was quicker in another tab: with a first
+    sign-in, or with deleting the account. After that this is a new one, as it would be a moment later."""
+    for left in reversed(range(MOST_TRIES)):
+        try:
+            return sessions.sign_in(db, upsert_user(db, info).id, cookie)
+        except OVERTAKEN:
+            db.rollback()
+            if not left:
+                raise
+
+
 def upsert_user(db: Session, info: dict) -> User:
-    try:
-        return _upsert_user(db, info)
-    except IntegrityError:  # somebody new who signs in twice at once: the other was first
-        db.rollback()
-        return _upsert_user(db, info)
-
-
-def _upsert_user(db: Session, info: dict) -> User:
     user = db.scalar(select(User).where(User.google_sub == info["sub"]))
     if user is None:
         user = User(google_sub=info["sub"])
@@ -116,8 +128,10 @@ async def callback(request: Request, db: Session = Depends(get_db)):
     if not info or not info.get("email_verified", False):
         return not_signed_in("no verified account came back")
     page = request.session.get("pages", {}).get(request.query_params.get("state"), "")
-    user = await run_in_threadpool(upsert_user, db, info)
-    await run_in_threadpool(sessions.sign_in, db, user.id, request.session)  # empties the cookie first
+    try:
+        await run_in_threadpool(sign_in, db, info, request.session)  # empties the cookie first
+    except OVERTAKEN as exc:
+        return not_signed_in(f"the account came and went, {type(exc).__name__}")
     return RedirectResponse(get_settings().frontend_url + page)
 
 
@@ -131,8 +145,7 @@ def dev_login(request: Request, db: Session = Depends(get_db)):
     """Sign in as a fixed local user without Google. Off unless DEV_LOGIN=true on localhost."""
     if not dev_login_allowed():
         raise HTTPException(404, "Not found")
-    user = upsert_user(db, {"sub": "dev-local", "email": "dev@localhost", "name": "Local developer"})
-    sessions.sign_in(db, user.id, request.session)
+    sign_in(db, {"sub": "dev-local", "email": "dev@localhost", "name": "Local developer"}, request.session)
     return RedirectResponse(get_settings().frontend_url + page_left(request))
 
 
