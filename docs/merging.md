@@ -1,7 +1,7 @@
 # Bringing the open pull requests together
 
-Tried on 30 December 2026 with everything below in this order. The patches in [`merging/`](merging) are what has
-to be changed by hand, so there is nothing to work out. Delete this file and that folder once all are in.
+Tried on 30 December 2026 in this order, last with commit `6cd7fa4`. What has to be changed by hand is in the patches in
+[`merging/`](merging). Delete this file and that folder once all are in.
 
 | Order | Pull request | What it brings | What it touches | Conflicts | Afterwards |
 |---|---|---|---|---|---|
@@ -12,13 +12,14 @@ to be changed by hand, so there is nothing to work out. Delete this file and tha
 | after 31 | **30** `ml/hand-graph-conv` | A graph convolution, off by default | `ml/pretrain.py`, `train.py`, `ablate.py`, `docs/figures` | 3 files | [`30.patch`](merging/30.patch) |
 | never | **28** `ml/asl-signs-pretraining` | Pretraining on asl-signs | the same files of `ml` | 4 files | Close it, see below |
 
-None adds a migration. 31 and 30 change nothing in the app: the server loads the installed model as before.
+None adds a migration. 31 and 30 leave the app as it is.
 
 ## 1. Pull request 38
 
-1. On GitHub, change its base from 37's branch to `main`, and let CI run.
+1. On GitHub, change its base from 37's branch to `main`. No CI run follows, and none is needed while `main` is still at
+   `bf3e2af`: the files are those that CI last tested.
 2. Merge it with **"Create a merge commit"**. GitHub then counts 37 as merged too. Do not squash 37 and merge 38
-   after it: that gives 131 conflicts.
+   after it: that gives over 130 conflicts.
 3. [Update](../README.md#update) the installation.
 
 ## 2. to 5. The others, one at a time
@@ -35,14 +36,15 @@ git commit -am "Fit in with main"
 Between the last two the code does not work, so do not push there. Run the checks below, push, let CI run and merge.
 If `git apply` refuses, `main` has changed since: `git apply --3way` puts what does not fit between conflict markers.
 
-**33.** Two changes in `Mannequin.tsx`; without them browser tests fail. Lessons are in the HTML, where nobody knows about
-reduced motion, so the first button must not depend on it; and the buttons must wrap on a small phone with large text.
+**33.** Without the patch browser tests fail. `Mannequin.tsx`: lessons are in the HTML, where nobody knows about reduced
+motion, so the first button must not depend on it; the buttons must wrap on a small phone with large text. Two tests: with
+demonstrations there is a second quiz to start, and drawing them for each moment of a clock moved on takes too long.
 Without Docker, run `python -m app.seed` afterwards.
 
 **27.** What the patch does, so that it can be reviewed:
 
 - Resolves the four conflicts. In `segmentation.py` only `STRIDE_SECONDS = 0.1` is taken: the window stays the one second
-  that the model knows, not 27's two. `landmarkers.ts` is 27's, but with our `MODELS` and `allOrNone`.
+  that the model knows, not 27's two. `landmarkers.ts` is 27's with our `MODELS` and `allOrNone`.
 - Three things that no conflict and no browser test shows:
   - The workers load other files (`vision_wasm_module_internal`), which `trackingAhead.ts` has to name, or 3 MB are
     fetched for nothing. Taking 27's `landmarkers.ts` whole would load the models from Google again. A unit test notices both.
@@ -52,11 +54,11 @@ Without Docker, run `python -m app.seed` afterwards.
     without one. Now the first frame waits for it, and a body that can no longer be tracked counts as not seen.
 
 **31, 30.** Besides the conflicts, the patches add `--init` and `--graph-conv` to what an interrupted `pretrain.py` compares
-before it goes on. Without that, it would go on with a run that began in another way, and say nothing. The one for 31 also gives
+before it goes on. Without that, it would silently go on with a run that began in another way. The one for 31 also gives
 `pretrain_masked.py` the letters. The one for 30 needs 31 in `main`.
 
-**28.** `main` has had a later version of it since November: the same data, whole signers held out, and its `x` put right.
-Only `--freeze-backbone` in `train.py` is not there. If it is wanted, take that alone, in a new pull request.
+**28.** `main` has had a later version since November: the same data, whole signers held out, `x` put right.
+Only `--freeze-backbone` in `train.py` is not there. If it is wanted, take that alone.
 
 ## Checks
 
@@ -67,7 +69,7 @@ Only `--freeze-backbone` in `train.py` is not there. If it is wanted, take that 
 grep -rl storage.googleapis web/.next/static   # after 27: nothing, if npm install could fetch the models
 ```
 
-After 27, on a computer and a phone with a real camera, which nothing here could test:
+After 27, on a computer and a phone with a real camera, untested here:
 
 - `/translate` with the debug panels, against `/translate?tracking=main`: "Tracking" says "workers", and frame rate and
   latency are better, not worse. Each worker draws on the graphics chip for itself; with software drawing it was no faster.
@@ -89,20 +91,20 @@ After 27, on a computer and a phone with a real camera, which nothing here could
 | Recorded clips in which another sign was read, of 550 | 7 | 19 |
 
 So about 65 people for each process instead of 100. The page's figures are from headless Chromium without a graphics chip,
-and the slowing does not reach the workers: they say that the page stays free, not how fast tracking is on a phone.
+and the slowing does not reach the workers: they do not say how fast a phone tracks.
 
-The rows about people and letters come from guessing twice as often, not from the workers. To have the workers without it:
+The rows about people and letters come from guessing twice as often. To have the workers without that:
 
 ```bash
 git apply --exclude=server/app/services/segmentation.py --exclude=HANDOFF.md docs/merging/27.patch
 ```
 
-What is worse with it: a tracker that breaks is started again after 4 s and not at once, and before the first
+What is worse: a tracker that breaks is started again after 4 s and not at once, and before the first
 frame only "This is taking long" says so, after a minute.
 
 ## The branch `palm-frame-x-units`: not a pull request, and one silent trap
 
-Not tried again on 30 December, but for this: after 27 it conflicts in 13 files, `CameraTracker.tsx` among them.
+After 27 it conflicts in 13 files, `CameraTracker.tsx` among them; no more was tried.
 
 It multiplies x and z by the picture's width / height, so it needs no 4:3, and a retrained model: the one in it was trained
 on the old units. Our correction (`web/src/lib/videoShape.ts`) then has to go. **Git does not say so**, and every upright

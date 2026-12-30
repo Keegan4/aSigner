@@ -1,3 +1,29 @@
+diff --git a/web/e2e/failures.spec.ts b/web/e2e/failures.spec.ts
+index 42e3a81..73d92f4 100644
+--- a/web/e2e/failures.spec.ts
++++ b/web/e2e/failures.spec.ts
+@@ -84,6 +84,8 @@ test("a lesson that is gone does not take the others along, but signs that could
+ });
+ 
+ test("no page waits forever for a server that does not answer", async ({ page }) => {
++  // The demonstrations stand still: they would be drawn for every moment that the clock is moved on by.
++  await page.emulateMedia({ reducedMotion: "reduce" });
+   await page.clock.install();
+   for (const [path, content] of PAGES) {
+     await test.step(path, async () => {
+diff --git a/web/e2e/layout.spec.ts b/web/e2e/layout.spec.ts
+index 0173189..85a7580 100644
+--- a/web/e2e/layout.spec.ts
++++ b/web/e2e/layout.spec.ts
+@@ -65,7 +65,7 @@ for (const [name, viewport] of [
+       for (const path of ["/lessons/alphabet/practice", "/lessons/alphabet/learn", "/lessons/alphabet/quiz", "/lessons/alphabet/spell", "/review"]) {
+         await test.step(path, async () => {
+           await page.goto(path);
+-          if (path.endsWith("quiz")) await page.getByRole("button", { name: "Start" }).click();
++          if (path.endsWith("quiz")) await page.getByRole("button", { name: "Start" }).first().click();
+           if (path.endsWith("spell")) {
+             await page.getByRole("main").getByRole("textbox").fill("AB");
+             await page.keyboard.press("Enter");
 diff --git a/web/src/components/demo/Mannequin.tsx b/web/src/components/demo/Mannequin.tsx
 index 3cc6b94..1aca64e 100644
 --- a/web/src/components/demo/Mannequin.tsx
