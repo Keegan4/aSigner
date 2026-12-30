@@ -88,21 +88,25 @@ def page_left(request: Request) -> str:
     return "" if page == "/account?deleted" else page  # that is over, and there is a new account now
 
 
-def not_signed_in(why: object) -> RedirectResponse:
+def google_is_set_up() -> bool:
+    return bool(get_settings().google_client_id and get_settings().google_client_secret)
+
+
+def not_signed_in(why: object, how: str = "failed") -> RedirectResponse:
     """Back into the app, which says that it did not work (web/src/components/home/SignInFailed.tsx).
 
     The browser has left the app by now, and an error page of this server would have no way
     back to it, on a phone's home screen not even a button of the browser's."""
     # Quoted: part of it can come from the address, and a line break there would forge a line of the log.
     logger.warning("Google sign-in failed: %r", why)
-    return RedirectResponse(f"{get_settings().frontend_url}/?sign-in=failed")
+    return RedirectResponse(f"{get_settings().frontend_url}/?sign-in={how}")
 
 
 @router.get("/login")
 async def login(request: Request):
     settings = get_settings()
-    if not settings.google_client_id:
-        raise HTTPException(503, "Google sign-in is not configured (set GOOGLE_CLIENT_ID).")
+    if not google_is_set_up():  # the app offers it until it has heard of that
+        return not_signed_in("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not both set")
     # Built from FRONTEND_URL so it matches the URI registered with Google,
     # whatever proxy sits in front of this server.
     redirect_uri = f"{settings.frontend_url}/api/auth/callback"
@@ -123,7 +127,9 @@ async def callback(request: Request, db: Session = Depends(get_db)):
     try:
         token = await oauth.google.authorize_access_token(request)
     except (OAuthError, httpx.HTTPError, ValueError) as exc:  # ValueError: an answer that is not JSON
-        return not_signed_in(f"{type(exc).__name__}: {exc}")
+        # So Google answers a wrong GOOGLE_CLIENT_SECRET. A wrong id or address it tells on a page of its own.
+        wrong = isinstance(exc, OAuthError) and exc.error == "invalid_client"
+        return not_signed_in(f"{type(exc).__name__}: {exc}", "set-up-wrong" if wrong else "failed")
     info = token.get("userinfo")
     if not info or not info.get("email_verified", False):
         return not_signed_in("no verified account came back")
@@ -152,7 +158,7 @@ def dev_login(request: Request, db: Session = Depends(get_db)):
 @router.get("/methods")
 def methods():
     """Which sign-in options the web app should offer."""
-    return {"google": bool(get_settings().google_client_id), "dev": dev_login_allowed()}
+    return {"google": google_is_set_up(), "dev": dev_login_allowed()}
 
 
 @router.post("/logout", status_code=204)

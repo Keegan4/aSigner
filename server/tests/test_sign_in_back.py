@@ -3,6 +3,7 @@ from base64 import b64decode
 import json
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 import pytest
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -17,6 +18,7 @@ COOKIE = "asigner_session"
 def google(monkeypatch):
     """Google without the network: whoever comes with the state of a sign-in has signed in there."""
     monkeypatch.setattr(get_settings(), "google_client_id", "id")
+    monkeypatch.setattr(get_settings(), "google_client_secret", "secret")
     monkeypatch.setattr(auth.oauth.google, "client_id", "id")
 
     async def metadata():
@@ -141,6 +143,17 @@ def test_a_sign_in_that_did_not_work_leads_home_and_says_so_from_any_page(client
     assert come_back(client, "made-up") == f"{HOME}/?sign-in=failed"
     assert client.get("/api/me").status_code == 401
     assert come_back(client, leave(client, f"{HOME}/?sign-in=failed")) == HOME
+
+
+@pytest.mark.parametrize("error, how", [("invalid_client", "set-up-wrong"), ("invalid_grant", "failed")])
+def test_a_wrong_secret_is_told_from_what_can_be_tried_again(client, google, monkeypatch, error, how):
+    def answer(_):  # Google's own words for them
+        return httpx.Response(401 if error == "invalid_client" else 400, json={"error": error})
+
+    google_client = auth.oauth.google
+    monkeypatch.delattr(google_client, "fetch_access_token")  # the real one, over a made-up network
+    monkeypatch.setattr(google_client, "client_kwargs", {**google_client.client_kwargs, "transport": httpx.MockTransport(answer)})
+    assert by_google(client, f"{HOME}/review") == f"{HOME}/?sign-in={how}"
 
 
 def test_an_account_that_comes_and_goes_all_the_time_can_be_tried_again(client, google, monkeypatch):

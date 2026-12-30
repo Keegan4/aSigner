@@ -237,9 +237,9 @@ function Nav({ pathname }: { pathname: string | null }) {
         <div className="hidden items-center gap-2 @5xl:flex">
           <Account session={session} pathname={pathname} />
         </div>
-        {me === null && !session.failed && (
-          <ButtonLink native href="/api/auth/login" variant="primary" size="sm" className="@5xl:hidden">
-            Sign in<span className="sr-only"> with Google</span>
+        {me === null && !session.failed && session.waysIn[0] && (
+          <ButtonLink native href={session.waysIn[0].href} variant="primary" size="sm" className="@5xl:hidden">
+            Sign in<span className="sr-only"> {session.waysIn[0].how}</span>
           </ButtonLink>
         )}
         <button
@@ -335,7 +335,7 @@ function Account({
   stacked?: boolean;
   onNavigate?: () => void;
 }) {
-  const { me, failed, retry, devLogin, signOut } = session;
+  const { me, failed, retry, waysIn, signOut } = session;
   const [stuck, setStuck] = useState(false);
   const [leaving, setLeaving] = useState(false);
   if (failed) {
@@ -392,14 +392,11 @@ function Account({
   // Plain links: the server redirects the whole page.
   return (
     <>
-      {devLogin && (
-        <ButtonLink native href="/api/auth/dev-login" size="sm">
-          Local sign-in
+      {waysIn.toReversed().map((way) => (
+        <ButtonLink key={way.href} native href={way.href} variant={way === waysIn[0] ? "primary" : "secondary"} size="sm">
+          {way.label}
         </ButtonLink>
-      )}
-      <ButtonLink native href="/api/auth/login" variant="primary" size="sm">
-        Sign in with Google
-      </ButtonLink>
+      ))}
     </>
   );
 }

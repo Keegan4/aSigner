@@ -262,7 +262,7 @@ test("a hand without shoulders is said to be misread, without an alert, until th
 test("translate asks somebody signed out to sign in, and leaves the camera alone", async ({ page, consoleErrors }) => {
   await page.context().clearCookies();
   await page.goto("/translate");
-  await expect(page.getByRole("main")).toContainText("Sign in with Google to translate.");
+  await expect(page.getByRole("main")).toContainText("Sign in to translate.");
   await expect(page.getByTestId("fake-camera")).toHaveCount(0);
   await page.waitForTimeout(500);
   await expect(page.getByTestId("fake-camera")).toHaveCount(0);

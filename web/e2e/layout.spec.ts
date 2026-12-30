@@ -230,6 +230,36 @@ test("the home page does not jump for somebody whose sign-in has run out", async
   forgive(consoleErrors, /401 \(Unauthorized\)/);
 });
 
+for (const [dev, way] of [[true, "the local sign-in"], [false, "plain words"]] as const)
+  test(`without Google there is ${way} in its place, and nothing jumps`, async ({ page, context, consoleErrors }) => {
+    await page.goto("/");
+    await expect(page.getByRole("link", { name: "Your account: Local developer" })).toBeVisible();
+    await context.clearCookies();
+    let answer = () => {};
+    await page.route("**/api/auth/methods", async (route) => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      await route.fulfill({ json: { google: false, dev } });
+    });
+    const main = page.getByRole("main");
+    const google = page.locator('a[href="/api/auth/login"]').filter({ visible: true });
+    const local = page.locator('a[href="/api/auth/dev-login"]').filter({ visible: true });
+    for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
+      await page.setViewportSize({ width, height });
+      for (const [path, below] of [["/", "Basic words"], ["/lessons/alphabet", "Z"], ["/translate", "Sign in to translate."]]) {
+        await page.goto(path);
+        await expect(main.getByText(below, { exact: true }).first()).toBeVisible();
+        await expect(google).toHaveCount(2); // in the header and on the page
+        const height = await main.evaluate((m) => m.scrollHeight);
+        answer();
+        await expect(google).toHaveCount(0);
+        await expect(local).toHaveCount(dev ? 2 : 0);
+        await expect(main.getByText("Signing in is not set up on this server yet.")).toHaveCount(dev ? 0 : 1);
+        expect.soft(await main.evaluate((m) => m.scrollHeight), `${path}, ${width} wide`).toBe(height);
+      }
+    }
+    forgive(consoleErrors, /401 \(Unauthorized\)/);
+  });
+
 test("a bar that stands at none shows nothing", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");

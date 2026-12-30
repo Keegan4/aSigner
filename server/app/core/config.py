@@ -108,7 +108,7 @@ class Settings(BaseSettings):
                 "translation will be refused.", self.frontend_url,
             )
         if bool(self.google_client_id) != bool(self.google_client_secret):
-            logger.warning("Google sign-in will fail: it needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, and one is empty.")
+            logger.warning("Google sign-in is off: it needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, and one is empty.")
         if not Path(self.model_path).is_file():
             logger.warning(
                 "There is no sign model at %s (MODEL_PATH), so nothing can be scored or translated.",

@@ -51,8 +51,13 @@ def test_protected_routes_need_a_session(client):
     assert client.delete("/api/me").status_code == 401
 
 
-def test_login_reports_missing_google_config(client):
-    assert client.get("/api/auth/login", follow_redirects=False).status_code == 503
+@pytest.mark.parametrize("given", [None, "google_client_id", "google_client_secret"])
+def test_without_all_that_google_needs_its_sign_in_is_not_offered_and_leads_back(client, monkeypatch, given):
+    if given:
+        monkeypatch.setattr(get_settings(), given, "x")
+    assert client.get("/api/auth/methods").json()["google"] is False
+    answer = client.get("/api/auth/login", follow_redirects=False)
+    assert answer.headers["location"] == "http://localhost:3000/?sign-in=failed"
 
 
 def test_me_and_logout(signed_in):
@@ -398,6 +403,7 @@ def test_so_does_one_while_google_cannot_be_reached(client, monkeypatch):
         raise httpx.ConnectError("no route")
 
     monkeypatch.setattr(get_settings(), "google_client_id", "id")
+    monkeypatch.setattr(get_settings(), "google_client_secret", "secret")
     monkeypatch.setattr(auth.oauth.google, "authorize_redirect", refuse)
     answer = client.get("/api/auth/login", follow_redirects=False)
     assert answer.headers["location"] == "http://localhost:3000/?sign-in=failed"

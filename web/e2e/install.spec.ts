@@ -16,6 +16,18 @@ test("a sign-in that did not work leads back into the app, which says so", async
   forgive(consoleErrors, /401 \(Unauthorized\)/);
 });
 
+test("a sign-in that cannot work says so, and what there is to do", async ({ page, context, consoleErrors }) => {
+  await context.clearCookies();
+  const said = page.getByRole("main").getByRole("alert");
+  await page.goto("/?sign-in=set-up-wrong");
+  await expect(said).toContainText("set up wrongly on this server. Trying again will not help");
+  await page.route("**/api/auth/methods", (route) => route.fulfill({ json: { google: false, dev: false } }));
+  await page.goto("/?sign-in=failed");
+  await expect(said).toContainText("Signing in is not set up on this server yet.");
+  await expect(said.getByRole("link")).toHaveCount(0);
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
+});
+
 test("the app can be put on a home screen, with icons of its own", async ({ page }) => {
   await page.goto("/");
   const browser = await page.context().newCDPSession(page);

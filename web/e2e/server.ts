@@ -31,6 +31,8 @@ export class ApiServer {
         ...process.env,
         DATABASE_URL: `sqlite:///${join(this.dir, "e2e.db")}`,
         FRONTEND_URL: WEB,
+        GOOGLE_CLIENT_ID: "e2e", // offered, and never reached
+        GOOGLE_CLIENT_SECRET: "e2e",
         DEV_LOGIN: "true",
         TRAINING_ACCESS_CODE: "e2e",
         CLIPS_DIR: join(this.dir, "clips"),

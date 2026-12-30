@@ -6,24 +6,33 @@ import { ButtonLink, Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { IconRefresh, IconSignIn } from "@/components/ui/Icons";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { useSession } from "@/hooks/useSession";
 import { visibleMain } from "@/lib/focusMain";
 import { SOMEBODY_ELSE } from "@/lib/request";
 
+export const NO_WAY_IN = "Signing in is not set up on this server yet.";
+
 /**
- * "Sign in with Google to …". `to` finishes the sentence, for example
- * "see your progress". The link is a plain anchor: the server redirects the page.
+ * "Sign in to …". `to` finishes the sentence, for example "see your progress". The link is a plain
+ * anchor: the server redirects the page. It is in the HTML before it is known which ways to sign in
+ * there are, so what takes its place is as high.
  */
 export function SignInPrompt({ to, role }: { to: string; role?: "alert" }) {
+  const [way] = useSession().waysIn;
   return (
     <Callout
       tone="info"
       role={role}
       icon={<IconSignIn size={20} />}
-      title={`Sign in with Google to ${to}.`}
+      title={`Sign in to ${to}.`}
       actions={
-        <ButtonLink native href="/api/auth/login" variant="primary" size="md">
-          Sign in with Google
-        </ButtonLink>
+        way ? (
+          <ButtonLink native href={way.href} variant="primary" size="md">
+            {way.label}
+          </ButtonLink>
+        ) : (
+          <p className="flex min-h-11 items-center leading-snug pointer-fine:min-h-10">{NO_WAY_IN}</p>
+        )
       }
     />
   );

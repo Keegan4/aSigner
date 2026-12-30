@@ -9,6 +9,9 @@ import { onOtherUser } from "@/lib/otherUser";
 import { request } from "@/lib/request";
 import { SIGNED_IN_LATELY, storedFlag } from "@/lib/storedFlag";
 
+const GOOGLE = { href: "/api/auth/login", label: "Sign in with Google", how: "with Google" };
+const LOCAL = { href: "/api/auth/dev-login", label: "Local sign-in", how: "locally" };
+
 export type Session = {
   /** undefined while loading, null when signed out or the server is not reachable. */
   me: Me | null | undefined;
@@ -17,8 +20,8 @@ export type Session = {
   /** Who is signed in could not be found out; `retry` asks again. */
   failed: boolean;
   retry: () => void;
-  /** The server offers the localhost-only developer sign-in. */
-  devLogin: boolean;
+  /** The ways to sign in, the best one first; none where none is set up. Google alone until the server has said. */
+  waysIn: (typeof GOOGLE)[];
   /** Resolves false when it did not work, and the user is still signed in. */
   signOut: () => Promise<boolean>;
 };
@@ -33,7 +36,7 @@ const SessionContext = createContext<Session | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }) {
   // Apart, because practice waits for the user's name, and for nothing else here.
   const { state, setData, retry } = useLoad(() => getJson<Me>("/api/me"));
-  const { state: methods } = useLoad(() => getJson<{ dev: boolean }>("/api/auth/methods"));
+  const { state: methods } = useLoad(() => getJson<{ google: boolean; dev: boolean }>("/api/auth/methods"));
   const me = state.status === "ready" ? state.data : state.status === "error" ? null : undefined;
 
   const [openedFor, setOpenedFor] = useState<number | null>(null);
@@ -93,7 +96,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return true;
   }, []);
 
-  const session = { me, openedFor, failed, retry, devLogin: methods.status === "ready" && Boolean(methods.data?.dev), signOut };
+  const { google, dev } = (methods.status === "ready" && methods.data) || { google: true, dev: false };
+  const waysIn = [...(google ? [GOOGLE] : []), ...(dev ? [LOCAL] : [])];
+  const session = { me, openedFor, failed, retry, waysIn, signOut };
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 }
 

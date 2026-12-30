@@ -166,7 +166,7 @@ test("the header says who is signed in once the page is come back to, and asks n
 test("a tab opened signed out hears of a sign-in in another one", async ({ page, context, consoleErrors }) => {
   await context.clearCookies();
   await page.goto("/translate");
-  await expect(page.getByRole("main")).toContainText("Sign in with Google to translate.");
+  await expect(page.getByRole("main")).toContainText("Sign in to translate.");
   await signIn(page, "developer");
   await comeBack(page);
   await expect(named(page, "Local developer")).toBeVisible();

@@ -144,7 +144,7 @@ test("a lesson's HTML is seconds old, is asked for with no cookie, and gives way
     expect(new Set(cookies)).toEqual(new Set([undefined]));
 
     await page.route("**/api/me", (route) => route.fulfill({ json: { id: 1, name: "Local developer", email: "" } }));
-    await page.route("**/api/auth/methods", (route) => route.fulfill({ json: { dev: false } }));
+    await page.route("**/api/auth/methods", (route) => route.fulfill({ json: { google: true, dev: false } }));
     await page.route("**/api/progress", (route) => route.fulfill({ json: { max_mastery: 5, signs: [] } }));
     const start = await withoutCode(page);
     await page.goto(LESSON, { waitUntil: "commit" });
@@ -211,7 +211,7 @@ test("the translator can be read before the page's code is there, and starts not
   });
   sockets.length = 0;
   await page.goto("/translate");
-  await expect(main).toContainText("Sign in with Google to translate.");
+  await expect(main).toContainText("Sign in to translate.");
   await expect(main.getByRole("heading", { name: "Signs so far" })).toHaveCount(0);
   await expect(page.locator("html")).not.toHaveAttribute("data-camera");
   expect(sockets).toEqual([]);

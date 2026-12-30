@@ -429,7 +429,7 @@ test.describe("translating a video", () => {
     });
     await choose(page);
     await start(page).click();
-    await expect(alert(page)).toContainText("Sign in with Google to translate.");
+    await expect(alert(page)).toContainText("Sign in to translate.");
     await expect(start(page)).toBeEnabled();
   });
 
@@ -631,7 +631,7 @@ test.describe("translating a video", () => {
   test("asks to sign in before a video is chosen", async ({ page, consoleErrors }) => {
     await page.request.post("/api/auth/logout");
     await choose(page);
-    await expect(main(page)).toContainText("Sign in with Google to translate.");
+    await expect(main(page)).toContainText("Sign in to translate.");
     await expect(start(page)).toBeDisabled();
     forgive(consoleErrors, /401 \(Unauthorized\)/);
   });

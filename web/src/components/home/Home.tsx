@@ -16,7 +16,7 @@ import { NAV_ITEMS } from "@/components/ui/navigation";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { Shell } from "@/components/ui/Shell";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { ServerUnreachable } from "@/components/ui/States";
+import { NO_WAY_IN, ServerUnreachable } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
 import { useSession } from "@/hooks/useSession";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
@@ -29,7 +29,7 @@ import { SIGNED_IN_BEFORE, SIGNED_IN_LATELY, storedFlag } from "@/lib/storedFlag
 
 /** `ahead`: the lessons as they are in the HTML, until the browser has asked for itself. */
 export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
-  const { me, openedFor, failed } = useSession();
+  const { me, openedFor, failed, waysIn } = useSession();
   // Signing in lasts two weeks, and who comes back after that is not to think that their progress is gone.
   const [before, setBefore] = useStoredFlag(SIGNED_IN_BEFORE, false);
   useEffect(() => {
@@ -94,11 +94,13 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
         <>
           {signedOut ? (
             <>
-              <ButtonLink native href="/api/auth/login" variant="primary" size="lg" className="max-sm:px-4">
-                Sign in to go on
-              </ButtonLink>
-              <p className="min-w-0 flex-1 basis-32 self-center pl-1 text-xs text-muted sm:text-sm">
-                You are signed out. Your progress is kept.
+              {waysIn[0] && (
+                <ButtonLink native href={waysIn[0].href} variant="primary" size="lg" className="max-sm:px-4">
+                  Sign in to go on
+                </ButtonLink>
+              )}
+              <p className="flex min-h-12 min-w-0 flex-1 basis-32 items-center pl-1 text-xs text-muted sm:text-sm">
+                You are signed out. Your progress is kept.{!waysIn[0] && ` ${NO_WAY_IN}`}
               </p>
             </>
           ) : waiting ? (

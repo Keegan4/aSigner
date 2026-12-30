@@ -47,7 +47,7 @@ test("a page out of the back/forward cache does not show what is somebody's who 
 
   await page.request.post("/api/auth/logout");
   await broughtBack(page);
-  await expect(page.getByRole("main")).toContainText("Sign in with Google to see your translations.");
+  await expect(page.getByRole("main")).toContainText("Sign in to see your translations.");
   await expect(mine).toHaveCount(0);
   expect(await kept()).toBe(false);
   forgive(consoleErrors, /401 \(Unauthorized\)/);

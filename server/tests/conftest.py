@@ -104,6 +104,7 @@ def default_settings(monkeypatch, tmp_path):
     settings = get_settings()
     monkeypatch.setattr(settings, "dev_login", False)
     monkeypatch.setattr(settings, "google_client_id", "")
+    monkeypatch.setattr(settings, "google_client_secret", "")
     monkeypatch.setattr(settings, "frontend_url", "http://localhost:3000")
     monkeypatch.setattr(settings, "model_path", str(tmp_path / "no-model" / "signs.onnx"))
     monkeypatch.setattr(settings, "clips_dir", str(tmp_path / "clips"))

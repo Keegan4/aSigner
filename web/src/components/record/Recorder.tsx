@@ -56,7 +56,7 @@ export function Recorder() {
   const { state, setData, retry } = useLoad(load, { stay: true }); // with the takes that wait to be saved
   const loaded = state.status === "ready" ? state.data : null;
   const user = loaded?.user ?? 0;
-  const { me, failed } = useSession();
+  const { me, failed, waysIn } = useSession();
   const [selected, setSelected] = useState<string | null>(null);
   const store = useMemo<TakeStore>(
     () => ({
@@ -106,7 +106,7 @@ export function Recorder() {
               title={SIGNED_OUT}
               actions={
                 // Says nothing of this page to the server, which would open it once more in that tab, without the takes.
-                <ButtonLink native href="/api/auth/login" target="_blank" referrerPolicy="origin" size="sm">
+                <ButtonLink native href={waysIn[0]?.href ?? "/api/auth/login"} target="_blank" referrerPolicy="origin" size="sm">
                   Sign in in a new tab
                 </ButtonLink>
               }
