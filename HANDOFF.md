@@ -185,7 +185,7 @@ So that the home page, a lesson and a sign's practice page can be read before th
 - On the home page the review is the main button once more than `SESSION_SIGNS` are due, else "Continue". Continuing repeats two due signs for each three new ones: somebody simulated who always pressed it had up to 34 of 34 signs due after ten days, and at most 17 with this rule (both at one session a day and 50% to 85% recognised).
 - Progress is counted out of the signs that can be scored (`practised` in `lib/guided.ts`), so that a lesson can be complete.
 - `can_score` in the API says which signs the installed model has learnt. The guided path and the quiz leave the others out, "Next" passes over them, and their practice page says so in place of the camera. One that was practised, as before a retraining on fewer signs, is never `due`; its mastery and review date are kept until a model knows it again.
-- A sign is due to the minute (`at + days`), not from midnight, so a review that comes later today is shown with its time. Times the server sends must name their zone (`in_utc`), because SQLite drops it and a browser then takes them for its own time.
+- A sign that was passed is due again from midnight of its day where the learner is (`review_at`), so whoever comes earlier than the day before finds it due. The page names its time zone in "start". One passed before 30 December 2026, or from a page opened before that update, is due to the minute until it is passed again, and one that comes later today is shown with its time. Times the server sends must name their zone (`in_utc`), because SQLite drops it and a browser then takes them for its own time.
 - Extra practice (`/progress/practice`) is one session of the signs recognised least often. Its attempts are sent with `extra`, and `record_attempt` then leaves the schedule of a sign that is not due as it is, pass or miss. All other practice moves it on every attempt.
 - When the connection drops between an attempt and its result, or the sign is left while it is checked, the attempt may be stored. The next one at that sign is then sent with `extra`, so that the schedule moves once at most; both are kept. An attempt during which the page is hidden, or that would begin while it is, is dropped, since only part of the sign would be scored.
 - **Days on the progress page** begin at midnight in the browser's time zone (`server/app/services/insights.py`). Signs are compared from `MIN_ATTEMPTS` attempts on. Demo mode stores no attempts, so nothing shows up there.
@@ -340,7 +340,6 @@ Questions that came up since, each left as it is until answered:
 - Does somebody left-handed mirror every sign in SgSL, J and Z included, and should demonstrations then be shown mirrored too? The app says only that the model reads both.
 - After how long a pause does a sentence end (T5)?
 - Is somebody who comes nearly every day to be signed out every 14 days, or does the time begin again with use?
-- Are signs to be due from the morning of their day, and not to the minute? Who comes an hour earlier than the day before finds nothing due.
 - Is a quiz or free practice on the same day to count towards mastery? One pass in each puts a sign two dots further in an hour.
 
 ### T8. Training page on a VM: built, not yet deployed

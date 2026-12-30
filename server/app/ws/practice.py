@@ -2,6 +2,7 @@ import asyncio
 import json
 import time
 from collections.abc import Mapping
+from datetime import tzinfo
 
 import numpy as np
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
@@ -15,7 +16,7 @@ from app.recognition.features import decode
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services import translations
 from app.services.inference import run_inference
-from app.services.insights import mixed_up, tries_before
+from app.services.insights import mixed_up, tries_before, zone_for
 from app.services.model_info import describe, misread_share, weak_at
 from app.services.practice import MAX_FRAMES, MIN_FRAMES, Score, in_utc, last_window, score_clip, store_attempt
 from app.services.sessions import signed_in_user
@@ -58,6 +59,7 @@ def keep(
     sign: Sign,
     result: Score,
     extra: bool,
+    zone: tzinfo | None,
 ) -> tuple[Progress, dict | None]:
     """Store the attempt, unless the user has signed out since, and look at the tries before it.
 
@@ -66,7 +68,7 @@ def keep(
     with sessions() as db:
         if signed_in_user(db, cookie) is None:
             raise SignedOut
-        progress = store_attempt(db, user_id, sign.id, result.score, result.passed, extra, result.read_as)
+        progress = store_attempt(db, user_id, sign.id, result.score, result.passed, extra, result.read_as, zone)
         return progress, seen_before(db, recogniser, user_id, sign, result.closest) if result.closest else None
 
 
@@ -81,7 +83,8 @@ async def practice(
 
     Text messages are JSON. The client sends {"type": "start", "sign_id": n},
     then binary landmark frames, then {"type": "score"}. With "extra": true in
-    the start, a sign that is not due keeps its schedule (`record_attempt`).
+    the start, a sign that is not due keeps its schedule (`record_attempt`). "timezone"
+    there, an IANA name, says when the learner's days begin (`review_at`).
     The server answers with "ready" (which says what the model was trained on),
     "result" or "error". A result stores the attempt and updates progress; the
     client may then start again on the same socket. A miss says what the model read:
@@ -99,6 +102,7 @@ async def practice(
 
     sign: Sign | None = None
     extra = False
+    zone: tzinfo | None = None
     frames: list[tuple[float, np.ndarray]] = []  # (arrival time, raw frame)
     try:
         while True:
@@ -141,6 +145,8 @@ async def practice(
                 else:
                     sign, frames = target, []
                     extra = command.get("extra") is True
+                    name = command.get("timezone")
+                    zone = zone_for(name) if isinstance(name, str) else None
                     await ws.send_json(
                         {
                             "type": "ready",
@@ -157,7 +163,7 @@ async def practice(
                 else:
                     result = await run_inference(score_clip, recogniser, attempt, sign.gloss)
                     progress, before = await run_in_threadpool(
-                        keep, sessions, ws.session, recogniser, user_id, sign, result, extra
+                        keep, sessions, ws.session, recogniser, user_id, sign, result, extra, zone
                     )
                     await ws.send_json(
                         {

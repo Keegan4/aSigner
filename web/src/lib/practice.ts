@@ -1,6 +1,7 @@
 import { type ModelInfo, WS_URL } from "@/lib/api";
 import { MOCK_PRACTICE } from "@/lib/practiceMode";
 import type { Weak } from "@/lib/reading";
+import { localZone } from "@/lib/recent";
 import { openReconnecting } from "@/lib/reconnect";
 import { LEFT_HAND, POSE } from "@/lib/tracking/features";
 
@@ -65,7 +66,7 @@ function openSocket(onEvent: (event: PracticeEvent) => void, user: number | null
     socket.expectAnswer();
   };
   return {
-    start: (signId, extra) => ask({ type: "start", sign_id: signId, extra }),
+    start: (signId, extra) => ask({ type: "start", sign_id: signId, extra, timezone: localZone() }),
     frame: socket.send,
     score: () => ask({ type: "score" }),
     retry: socket.retry,

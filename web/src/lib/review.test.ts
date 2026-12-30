@@ -107,7 +107,13 @@ describe("when to come back", () => {
     vi.stubEnv("TZ", "UTC");
     expect(day("2026-12-28T17:00:01Z")).toBe("Today 17:01");
     expect(day("2026-12-28T23:59:30Z")).toBe("29 Dec 2026");
-    expect(next("2026-12-28T23:59:30Z")).toBe("1 sign comes back tomorrow at 0:00.");
+    expect(next("2026-12-28T23:59:30Z")).toBe("1 sign comes back tomorrow.");
+  });
+
+  it("names no time for signs that are due from the morning", () => {
+    vi.stubEnv("TZ", "Asia/Singapore");
+    expect(next("2026-12-28T16:00:00Z", "2026-12-28T16:00:00Z")).toBe("2 signs come back tomorrow.");
+    expect(next("2026-12-28T16:00:00Z", "2026-12-29T01:00:00Z")).toBe("2 signs come back tomorrow.");
   });
 
   it("gives a date further off, and across a new year", () => {

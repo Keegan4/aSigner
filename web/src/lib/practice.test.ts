@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PracticeEvent } from "./practice";
 import { FRAME_SIZE, LEFT_HAND } from "./tracking/features";
 
+/** When the days of whoever practises here begin. */
+const { timeZone: timezone } = Intl.DateTimeFormat().resolvedOptions();
+
 /** Enough of the browser WebSocket for openSocket, with the test playing the server. */
 class FakeSocket {
   static readonly CONNECTING = 0;
@@ -66,10 +69,10 @@ describe("practice socket", () => {
     link.start(7);
     link.frame(frame);
     link.score();
-    expect(ws.sent).toEqual([JSON.stringify({ type: "start", sign_id: 7 }), frame, JSON.stringify({ type: "score" })]);
+    expect(ws.sent).toEqual([JSON.stringify({ type: "start", sign_id: 7, timezone }), frame, JSON.stringify({ type: "score" })]);
 
     link.start(7, true);
-    expect(ws.sent.at(-1)).toBe(JSON.stringify({ type: "start", sign_id: 7, extra: true }));
+    expect(ws.sent.at(-1)).toBe(JSON.stringify({ type: "start", sign_id: 7, extra: true, timezone }));
 
     ws.serverSends({ type: "ready", sign_id: 7, gloss: "A", model: null });
     expect(events).toEqual([{ type: "open" }, { type: "ready", sign_id: 7, gloss: "A", model: null }]);
@@ -108,7 +111,7 @@ describe("practice socket", () => {
     link.start(7);
     FakeSocket.last.serverOpens();
     link.start(8);
-    expect(FakeSocket.last.sent).toEqual([JSON.stringify({ type: "start", sign_id: 8 })]);
+    expect(FakeSocket.last.sent).toEqual([JSON.stringify({ type: "start", sign_id: 8, timezone })]);
   });
 
   it("does not report its own close", async () => {

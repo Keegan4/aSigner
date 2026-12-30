@@ -337,6 +337,23 @@ test("a review come back to stays as it is when somebody else has signed in", as
   forgive(consoleErrors, /409 \(Conflict\)/);
 });
 
+test.describe("in Singapore", () => {
+  test.use({ timezoneId: "Asia/Singapore" });
+
+  test("a sign comes back in the morning of its day, not at the hour it was passed", async ({ page, api }) => {
+    await api.reset({ tried: [] });
+    await realPractice(page);
+    await page.goto("/lessons/alphabet/practice");
+    await record(page).click();
+    await expect(result(page)).toContainText("Recognised");
+    const { next_review_at } = await schedule(page, "A");
+    const at = await page.evaluate((next) => new Date(next).toTimeString().slice(0, 8), next_review_at);
+    expect(at).toBe("00:00:00");
+    await page.goto("/review");
+    await expect(main(page)).toContainText("1 sign comes back tomorrow.");
+  });
+});
+
 test("signs that a new model cannot score are not due, and their reviews wait", async ({ page, api }) => {
   await api.reset({ due: ["D", "GOOD"], tried: ["A"], learnt: ["D", "GOOD"] });
   await page.goto("/");
