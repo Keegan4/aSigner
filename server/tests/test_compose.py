@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -29,3 +30,12 @@ def test_the_address_for_sockets_reaches_the_build_of_the_web_app():
     compose = yaml.safe_load((root / "docker-compose.yml").read_text())
     assert "NEXT_PUBLIC_WS_URL" in compose["services"]["web"]["build"]["args"]
     assert "ARG NEXT_PUBLIC_WS_URL=" in (root / "web/Dockerfile").read_text()
+
+
+def test_the_proxy_of_the_training_vm_hangs_up_before_what_is_behind_it():
+    """A take sent just as the server hung up was answered 502. The web app's 5 s are Node's own."""
+    root = Path(__file__).parents[2]
+    caddy = (root / "deploy/training-vm/Caddyfile").read_text()
+    kept = {to: int(s) for to, s in re.findall(r"reverse_proxy (\w+):\d+ \{\s+transport http \{\s+keepalive (\d+)s", caddy)}
+    server = re.search(r"--timeout-keep-alive (\d+)", (root / "server/Dockerfile").read_text())
+    assert kept["server"] < int(server[1]) and kept["web"] < 5

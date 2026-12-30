@@ -83,7 +83,7 @@ To try the app on your own machine without Google, set `DEV_LOGIN=true` in `.env
 Copy `.env.example` to `.env` first; Compose does not start without it. `docker compose up -d --build` starts Postgres, Ollama, the server and the web app at http://localhost:3000.
 
 - To have sentences made of signs, name an [Ollama model](https://ollama.com/library) in `SENTENCE_MODEL`, fetch it with `docker compose exec ollama ollama pull <model>` and run `docker compose up -d` again. Not tried with a real model yet.
-- For other computers and phones the app needs HTTPS, or browsers give it no camera: a proxy in front that sends `/ws/*` to port 8000 and the rest to port 3000. Then, for an address like `https://sign.example.org`, set `FRONTEND_URL=https://sign.example.org` and `NEXT_PUBLIC_WS_URL=wss://sign.example.org` in `.env`, add the redirect URI with that address at Google, and build again.
+- For other computers and phones the app needs HTTPS, or browsers give it no camera: a proxy in front that sends `/ws/*` to port 8000 and the rest to port 3000. Give it the time limits that [Caddy has on the training VM](deploy/training-vm/Caddyfile). Then, for an address like `https://sign.example.org`, set `FRONTEND_URL=https://sign.example.org` and `NEXT_PUBLIC_WS_URL=wss://sign.example.org` in `.env`, add the redirect URI with that address at Google, and build again.
 - If the server does not start or keeps restarting, `docker compose logs server` names the setting that is wrong.
 - Everything starts again by itself after a crash, or when the machine starts, unless you stopped it with `docker compose stop`.
 

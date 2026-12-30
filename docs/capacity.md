@@ -197,4 +197,8 @@ used, cut off and refused, sign-ins, takes, exports and pages, with a sentence m
 - A connection that says nothing, or stops halfway through a request, is kept for as long as the other side keeps it: of
   300 such, 200 were still open after 95 s. uvicorn has no limit for that. A sign-in or a page passes through Next, but the
   sockets come straight from the browser, so a phone that vanishes at that very moment leaves an open file behind until the
-  next restart. A proxy in front of the server with a time limit for reading a request ends them.
+  next restart. A proxy in front ends them, if it has a limit: Caddy gives a header one minute by itself, but a body that stops halfway
+  only from 2.11.6 on, so `deploy/training-vm/Caddyfile` gives a whole request two. Tried with Caddy 2.10.2 and 2.11.9: an
+  idle WebSocket, a download of six minutes and 300 KB sent within one minute were not cut off.
+- Whichever end keeps idle connections for less must be the proxy's. With Caddy's own two minutes, 12 of 1,920 POSTs to a web app and
+  3 of 512 to the server, sent just as those hung up and with both kept busy, were answered 502. With `keepalive` as it is in that file none was.
