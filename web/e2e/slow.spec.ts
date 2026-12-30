@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, forgive, main, test } from "./test";
+import { expect, forgive, main, signIn, test } from "./test";
 
 // A server that is slow and not away: what is waited for shows, and nothing is asked for twice or said too soon.
 
@@ -32,6 +32,20 @@ test("signing out says that it is under way, and is asked for once", async ({ pa
   answer();
   await expect(page.getByRole("banner").getByRole("link", { name: "Sign in with Google" })).toBeVisible();
   expect(asked.times).toBe(1);
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
+});
+
+test("signing out can be asked for again on a page that was stayed on", async ({ page, consoleErrors }) => {
+  await page.goto("/");
+  // As takes that are not saved yet do: the browser asks, and the answer is to stay.
+  await page.evaluate(() => addEventListener("beforeunload", (e) => e.preventDefault()));
+  const asked = page.waitForEvent("dialog");
+  const out = page.getByRole("banner").getByRole("button", { name: "Sign out" });
+  void out.click();
+  await (await asked).dismiss();
+  await signIn(page, "developer"); // in another tab
+  await expect(out).not.toHaveAttribute("aria-busy", "true");
+  await expect(out).toBeEnabled();
   forgive(consoleErrors, /401 \(Unauthorized\)/);
 });
 

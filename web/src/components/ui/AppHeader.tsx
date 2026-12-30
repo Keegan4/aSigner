@@ -360,9 +360,8 @@ function Account({
           loading={leaving}
           onClick={async () => {
             setLeaving(true);
-            if (await signOut()) return; // the home page is on its way
-            setStuck(true);
-            setLeaving(false);
+            setStuck(!(await signOut()));
+            setLeaving(false); // also when it worked: a page with unsaved takes asks first, and may be stayed on
           }}
         >
           {stuck ? "Sign out failed. Try again" : "Sign out"}
