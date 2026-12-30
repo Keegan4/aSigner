@@ -15,6 +15,9 @@ test.use({ saveData: false });
 
 const START = /^Start/; // the link to the guided lesson, on both pages
 
+/** The build knows whether the models are our own or Google's (lib/trackingModels.ts), and these tests do not. */
+const within = (file: string) => file.split("mediapipe-models").at(-1)!;
+
 /** Notes what is asked for, answers with next to nothing, and can keep one file on its way. */
 async function trackingFiles(page: Page, held?: string) {
   const asked: string[] = [];
@@ -23,7 +26,7 @@ async function trackingFiles(page: Page, held?: string) {
     (url) => url.pathname.startsWith("/mediapipe/") || url.hostname === "storage.googleapis.com",
     async (route) => {
       const url = new URL(route.request().url());
-      asked.push(TRACKING_FILES.find((file) => url.href.endsWith(file)) ?? url.href);
+      asked.push(TRACKING_FILES.find((file) => url.pathname.endsWith(within(file))) ?? url.href);
       if (asked.at(-1) === held) await released;
       await route.fulfill({ body: "x", headers: { "Access-Control-Allow-Origin": "*" } });
     },
@@ -134,7 +137,7 @@ test("a page with a camera asks for all of it at once, and says how much has com
   const { asked, release } = await trackingFiles(page, TRACKING_FILES[4]);
   await page.goto("/check");
   await expect.poll(() => inAnyOrder(asked)).toEqual(inAnyOrder(TRACKING_FILES));
-  await expect(page.getByText("Hand tracker: 13 of 21 MB loaded.")).toBeVisible();
+  await expect(page.getByText(/^Hand tracker: (12 of 17|13 of 21) MB loaded\./)).toBeVisible();
   release();
   await expect(page.getByText("The hand tracker is loaded.")).toBeVisible();
   await expect(page.getByText("The server gets only the points tracked in it.")).toBeVisible();
@@ -179,7 +182,7 @@ test.describe("with data saver on", () => {
     await hasCamera(page, "prompt");
     const { asked } = await trackingFiles(page);
     await page.goto("/check");
-    await expect(page.getByText("Hand tracker: 21 MB to load.")).toBeVisible();
+    await expect(page.getByText(/^Hand tracker: (17|21) MB to load\./)).toBeVisible();
     expect(asked).toEqual([]);
     await page.evaluate(() => window.e2eAllow!());
     await expect.poll(() => inAnyOrder(asked)).toEqual(inAnyOrder(TRACKING_FILES));

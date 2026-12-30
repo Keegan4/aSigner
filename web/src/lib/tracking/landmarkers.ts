@@ -6,9 +6,9 @@ import {
   PoseLandmarker,
 } from "@mediapipe/tasks-vision";
 
-import type { FrameParts } from "./features";
+import { MODELS } from "@/lib/trackingModels";
 
-const MODELS = "https://storage.googleapis.com/mediapipe-models";
+import type { FrameParts } from "./features";
 
 export type Trackers = {
   hands: HandLandmarker;

@@ -1,10 +1,10 @@
+import { MODELS, OWN_MODELS } from "@/lib/trackingModels";
+
 /**
- * Fetches what the hand tracker needs (21 MB) into the browser's cache while the learner is still
+ * Fetches what the hand tracker needs (17 MB, or 21 with Google's models) into the browser's cache while the learner is still
  * on a page that leads to the camera. The tracker asks for the same addresses itself and finds
  * them there, or joins one that is still on its way.
  */
-
-const MODELS = "https://storage.googleapis.com/mediapipe-models";
 
 /**
  * What `loadTrackers` in lib/tracking/landmarkers.ts loads, with about how many MB each is on its way;
@@ -14,9 +14,9 @@ const MODELS = "https://storage.googleapis.com/mediapipe-models";
 const FILES: [url: string, mb: number][] = [
   ["/mediapipe/wasm/vision_wasm_internal.js", 0.1],
   ["/mediapipe/wasm/vision_wasm_internal.wasm", 3.3],
-  [`${MODELS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`, 3.8],
-  [`${MODELS}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`, 5.8],
-  [`${MODELS}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`, 7.8],
+  [`${MODELS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`, OWN_MODELS ? 3.3 : 3.8],
+  [`${MODELS}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`, OWN_MODELS ? 4.9 : 5.8],
+  [`${MODELS}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`, OWN_MODELS ? 5.8 : 7.8],
 ];
 export const TRACKING_FILES = FILES.map(([url]) => url);
 const sum = (files: typeof FILES) => files.reduce((mb, file) => mb + file[1], 0);

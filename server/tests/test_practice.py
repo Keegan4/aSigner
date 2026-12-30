@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
@@ -16,7 +17,7 @@ from app.recognition.features import (
 )
 from app.recognition.recogniser import get_recogniser
 from app.routes.deps import learnt_signs
-from app.services.practice import MAX_MASTERY, REVIEW_DAYS, hold_lost_hands, record_attempt, score_clip
+from app.services.practice import MAX_MASTERY, REVIEW_DAYS, hold_lost_hands, record_attempt, review_at, score_clip
 from app.ws import practice as ws_module
 
 ORIGIN = {"origin": "http://localhost:3000"}
@@ -295,6 +296,29 @@ def test_review_date_moves_out_on_success_and_resets_on_failure(user, db_factory
         progress = record_attempt(db, user.id, a, 0.1, False, at)
         assert (progress.mastery, progress.streak, progress.next_review_at) == (0, 0, at)
         assert len(db.scalars(select(Attempt)).all()) == MAX_MASTERY + 2
+
+
+@pytest.mark.parametrize("zone, at, days, due", [
+    ("Asia/Singapore", "2026-12-28T01:00+08:00", 1, "2026-12-29T00:00+08:00"),
+    ("Asia/Singapore", "2026-12-28T23:59+08:00", 3, "2026-12-31T00:00+08:00"),
+    ("America/New_York", "2026-10-31T20:00-04:00", 1, "2026-11-01T00:00-04:00"),
+    ("America/New_York", "2026-10-31T20:00-04:00", 3, "2026-11-03T00:00-05:00"),  # the clocks have changed
+])
+def test_a_sign_is_due_as_its_day_begins_where_the_learner_is(zone, at, days, due):
+    assert review_at(datetime.fromisoformat(at), days, ZoneInfo(zone)) == datetime.fromisoformat(due)
+
+
+def test_a_passed_attempt_goes_by_the_time_zone_that_the_page_names(signed_in, db_factory, recogniser):
+    a, b, c = (sign_id(db_factory, gloss) for gloss in "ABC")
+    with signed_in.websocket_connect("/ws/practice", headers=ORIGIN) as ws:
+        due = {
+            zone: datetime.fromisoformat(attempt(ws, target, label, timezone=zone)["next_review_at"])
+            for target, label, zone in ((a, 0, "Asia/Singapore"), (b, 1, "Not/AZone"), (c, 2, None))
+        }
+    assert due["Asia/Singapore"].astimezone(ZoneInfo("Asia/Singapore")).strftime("%H:%M:%S") == "00:00:00"
+    assert due["Not/AZone"].strftime("%H:%M:%S") == "00:00:00"
+    # A page from before zones were sent goes on as it did.
+    assert abs(due[None] - datetime.now(timezone.utc) - timedelta(days=1)) < timedelta(minutes=1)
 
 
 def test_extra_practice_leaves_a_sign_that_is_not_due_as_it_is(user, db_factory, client):

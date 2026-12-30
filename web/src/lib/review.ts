@@ -90,8 +90,12 @@ export function outcomeOf(at: number, passed: ReadonlyMap<number, boolean>): Out
 const isDay = (at: Date, day: Date, later = 0) =>
   at.toDateString() === new Date(day.getFullYear(), day.getMonth(), day.getDate() + later).toDateString();
 
-/** To the minute after, since a sign is not due before its time. That may be the next day. */
+/**
+ * To the minute after, since a sign is not due before its time. That may be the next day. Most are due from midnight;
+ * one passed before that was so, or in another time zone, has an hour of its own.
+ */
 const minuteOf = (next: string) => new Date(Math.ceil(Date.parse(next) / 60_000) * 60_000);
+const isMidnight = (at: Date) => at.getHours() === 0 && at.getMinutes() === 0;
 const timeOf = (at: Date, locale?: string) => at.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
 
 /** The day of a review to come, in the reader's own time zone; for today the time, before which it is not due. */
@@ -109,5 +113,6 @@ export function comeBack(progress: Progress, now = new Date(), locale?: string):
   const signs = many === 1 ? "1 sign comes back" : `${many} signs come back`;
   const day = isDay(first, now) ? "today" : isDay(first, now, 1) ? "tomorrow" : null;
   if (!day) return `${signs} on ${first.toLocaleDateString(locale, { day: "numeric", month: "long" })}.`;
+  if (isMidnight(first)) return `${signs} ${day}.`;
   return `${signs} ${day}${many === 1 ? "" : ", the first"} at ${timeOf(first, locale)}.`;
 }

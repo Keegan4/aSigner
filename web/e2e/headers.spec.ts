@@ -1,9 +1,11 @@
-import { utimes } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readFile, utimes } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
 import { version } from "../node_modules/@mediapipe/tasks-vision/package.json";
+import { TRACKING_FILES } from "../src/lib/trackingAhead";
 import { WEB } from "./ports";
 import { expect, test } from "./test";
 
@@ -68,6 +70,22 @@ test("the hand tracker's files come well compressed to browsers that take it, an
     expect(Number(small.headers()["content-length"])).toBeLessThan((await plain.body()).length / 4);
     expect((await small.body()).equals(await plain.body())).toBe(true); // unpacked by Playwright
     expect(small.headers().etag).toBe(plain.headers().etag);
+  }
+});
+
+test("the hand tracker's models come from here, compressed, and are kept for good", async ({ request }) => {
+  const folder = join(__dirname, "../public/mediapipe/models");
+  expect(existsSync(folder), "npm install could not fetch the models: node scripts/mediapipe.mjs").toBe(true);
+  for (const url of TRACKING_FILES.filter((file) => file.endsWith(".task"))) {
+    const path = url.split("mediapipe-models").at(-1)!;
+    const get = (encoding: string) => request.get(`/mediapipe/models${path}`, { headers: { "Accept-Encoding": encoding } });
+    const [small, plain] = [await get("gzip, deflate, br, zstd"), await get("identity")];
+    expect(small.headers()).toMatchObject({ "content-encoding": "br", vary: "Accept-Encoding" });
+    expect(plain.headers()).not.toHaveProperty("content-encoding");
+    for (const answer of [small, plain]) {
+      expect(answer.headers()["cache-control"]).toBe("public, max-age=31536000, immutable");
+      expect((await answer.body()).equals(await readFile(folder + path))).toBe(true); // unpacked by Playwright
+    }
   }
 });
 

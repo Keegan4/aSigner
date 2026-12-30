@@ -22,7 +22,7 @@ const SECURITY_HEADERS = [
   },
 ];
 
-// The hand tracker's runtime (scripts/copy-mediapipe-wasm.mjs). Its file names have no version, so
+// The hand tracker's runtime (scripts/mediapipe.mjs). Its file names have no version, so
 // browsers ask each time whether theirs is still right. Next would answer by the files' dates, which
 // every build changes, and have all 4 MB fetched again after each deployment.
 const mediapipe = JSON.parse(readFileSync("node_modules/@mediapipe/tasks-vision/package.json", "utf8")) as {
@@ -32,9 +32,13 @@ const mediapipe = JSON.parse(readFileSync("node_modules/@mediapipe/tasks-vision/
 const RUNTIME = "/mediapipe/wasm/:file(\\w+\\.EXT)";
 const COMPRESSED = { js: "text/javascript; charset=utf-8", wasm: "application/wasm" };
 const compressed = existsSync("public/mediapipe/wasm/vision_wasm_internal.wasm.br") ? Object.entries(COMPRESSED) : [];
+/** Its models, which have their version in the path, so that browsers may keep them for good. */
+const MODEL = "/mediapipe/models/:path*/:file(\\w+\\.task)";
+const ownModels = existsSync("public/mediapipe/models");
 const TAKES_BROTLI = [{ type: "header" as const, key: "accept-encoding", value: ".*\\bbr\\b.*" }];
 
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_OWN_MODELS: ownModels ? "1" : "" }, // lib/trackingModels.ts
   ...(e2e && { distDir: ".next-e2e", typescript: { tsconfigPath: "e2e/tsconfig.json" } }),
   // For the image: .next/standalone is a server with only the modules it uses.
   ...(process.env.STANDALONE === "1" && { output: "standalone" as const }),
@@ -70,6 +74,15 @@ const nextConfig: NextConfig = {
           { key: "Vary", value: "Accept-Encoding" },
         ],
       },
+      {
+        source: MODEL,
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+          { key: "Content-Type", value: "application/octet-stream" },
+          { key: "Vary", value: "Accept-Encoding" },
+        ],
+      },
+      { source: MODEL, has: TAKES_BROTLI, headers: [{ key: "Content-Encoding", value: "br" }] },
       ...compressed.map(([ext, type]) => ({
         source: RUNTIME.replace("EXT", ext),
         has: TAKES_BROTLI,
@@ -90,11 +103,14 @@ const nextConfig: NextConfig = {
         }))
       : [{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }];
     return {
-      beforeFiles: compressed.map(([ext]) => ({
-        source: RUNTIME.replace("EXT", ext),
-        has: TAKES_BROTLI,
-        destination: "/mediapipe/wasm/:file.br",
-      })),
+      beforeFiles: [
+        ...compressed.map(([ext]) => ({
+          source: RUNTIME.replace("EXT", ext),
+          has: TAKES_BROTLI,
+          destination: "/mediapipe/wasm/:file.br",
+        })),
+        ...(ownModels ? [{ source: MODEL, has: TAKES_BROTLI, destination: "/mediapipe/models/:path*/:file.br" }] : []),
+      ],
       afterFiles: api,
       fallback: [],
     };

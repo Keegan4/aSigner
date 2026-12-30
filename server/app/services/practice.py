@@ -1,6 +1,6 @@
 """Scoring one practice attempt and scheduling the next review."""
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone, tzinfo
 
 import numpy as np
 from sqlalchemy import select
@@ -100,6 +100,16 @@ def is_due(next_review_at: datetime | None, at: datetime) -> bool:
     return next_review_at is None or in_utc(next_review_at) <= at
 
 
+def review_at(at: datetime, days: int, zone: tzinfo | None) -> datetime:
+    """When a sign passed at `at` is due again: as that day begins where the learner is, whatever the hour of practice.
+
+    Without a zone, as from a page opened before they were sent, just as many times 24 hours later.
+    """
+    if zone is None:
+        return at + timedelta(days=days)
+    return datetime.combine(at.astimezone(zone).date() + timedelta(days=days), time(), zone).astimezone(timezone.utc)
+
+
 def record_attempt(
     db: Session,
     user_id: int,
@@ -109,6 +119,7 @@ def record_attempt(
     at: datetime | None = None,
     extra: bool = False,
     read_as: str | None = None,
+    zone: tzinfo | None = None,
 ) -> Progress:
     """Store the attempt and move the sign's review date: out on success, back to now on failure.
 
@@ -132,7 +143,7 @@ def record_attempt(
     if passed:
         progress.streak += 1
         progress.mastery = min(progress.mastery + 1, MAX_MASTERY)
-        progress.next_review_at = at + timedelta(days=REVIEW_DAYS[progress.mastery])
+        progress.next_review_at = review_at(at, REVIEW_DAYS[progress.mastery], zone)
     else:
         progress.streak = 0
         progress.mastery = 0
@@ -149,12 +160,13 @@ def store_attempt(
     passed: bool,
     extra: bool = False,
     read_as: str | None = None,
+    zone: tzinfo | None = None,
 ) -> Progress:
     """`record_attempt`, also when two finish at once."""
     try:
-        return record_attempt(db, user_id, sign_id, score, passed, extra=extra, read_as=read_as)
+        return record_attempt(db, user_id, sign_id, score, passed, extra=extra, read_as=read_as, zone=zone)
     except IntegrityError:
         # Another socket stored this user's first attempt at the sign in the
         # meantime, so there is a progress row to update now.
         db.rollback()
-        return record_attempt(db, user_id, sign_id, score, passed, extra=extra, read_as=read_as)
+        return record_attempt(db, user_id, sign_id, score, passed, extra=extra, read_as=read_as, zone=zone)
