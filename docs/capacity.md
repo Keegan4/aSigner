@@ -79,7 +79,8 @@ What was tried:
 - A third process added little on 3 cores (27 December); expect to need about 1.5 cores for each. More than 3 cores were not tested.
 - Leave headroom. New sockets are shared out between processes by the operating system, not evenly,
   and the fullest one falls behind first.
-- Guessing twice as often (`STRIDE_SECONDS = 0.1`) costs about 45% more CPU at the same load (27 December, not measured again).
+- With pull request 27, which guesses twice as often (`STRIDE_SECONDS = 0.1`), one process holds about 65 people instead of 100: at 64, 80, 96 and 112
+  it kept up in 4, 2, 0 and 0 of five runs, without it in 5, 5, 5 and 3 (30 December, in turns). At 64 it took 1.45 cores instead of 1, at 80 2.0 instead of 1.25.
 
 ## Restarting
 
