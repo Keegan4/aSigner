@@ -21,6 +21,16 @@ export const CONNECT_MS = 15_000;
 export const ANSWER_MS = 25_000;
 
 /**
+ * Frames travel a few in a message, because each message costs the server more
+ * than each frame (docs/capacity.md). The server takes no more in one than
+ * GROUP_MAX_FRAMES (server/app/recognition/features.py), and works out when each was
+ * taken (server/app/ws/frames.py). With a slow camera a frame does not wait for
+ * the next ones longer than HOLD_MS.
+ */
+export const GROUP = 3;
+export const HOLD_MS = 80;
+
+/**
  * Close codes after which trying again cannot help: the server ended the
  * conversation on purpose (1000, for example when it has no usable model),
  * refused a message as too big (1009), or refused who is asking (4401, 4403,
@@ -65,7 +75,10 @@ export type ConnectionState =
   | "closed";
 
 export type ReconnectingSocket = {
-  /** Sends if connected; otherwise the message is dropped. */
+  /**
+   * Sends if connected; otherwise the message is dropped. A frame may wait a moment
+   * for others to go with it, but never until after a text that was sent later.
+   */
   send(data: string | Float32Array): void;
   /**
    * Says that the server owes a message. A network that goes away without a
@@ -89,6 +102,24 @@ export function openReconnecting(
   let tried = 0;
   /** Whether being back online is reason to try again: not after the server's own refusal. */
   let lost = false;
+  let held: Float32Array[] = [];
+  let holding: ReturnType<typeof setTimeout> | undefined;
+
+  /** With no connection it drops them, like all that is sent then. */
+  function sendHeld() {
+    clearTimeout(holding);
+    holding = undefined;
+    const frames = held;
+    held = [];
+    if (!ws || !frames.length) return;
+    const message = new Float32Array(frames.reduce((size, frame) => size + frame.length, 0));
+    let at = 0;
+    for (const frame of frames) {
+      message.set(frame, at);
+      at += frame.length;
+    }
+    ws.send(message);
+  }
 
   function connect() {
     let openedAt: number | null = null;
@@ -108,6 +139,7 @@ export function openReconnecting(
     };
     socket.onclose = (e) => {
       ws = null;
+      sendHeld();
       answered();
       if (openedAt !== null && Date.now() - openedAt >= STABLE_MS) tried = 0;
       if (e.code === 4401) on.state("signed-out");
@@ -157,7 +189,15 @@ export function openReconnecting(
   connect();
   return {
     send(data) {
-      if (ws?.readyState === WebSocket.OPEN) ws.send(data as string | Float32Array<ArrayBuffer>);
+      if (ws?.readyState !== WebSocket.OPEN) return;
+      if (typeof data === "string") {
+        sendHeld();
+        ws.send(data);
+        return;
+      }
+      held.push(data);
+      if (held.length >= GROUP) sendHeld();
+      else holding ??= setTimeout(sendHeld, HOLD_MS);
     },
     expectAnswer() {
       if (ws?.readyState === WebSocket.OPEN) overdue ??= setTimeout(drop, ANSWER_MS);
@@ -168,6 +208,7 @@ export function openReconnecting(
       answered();
       globalThis.removeEventListener?.("offline", drop);
       globalThis.removeEventListener?.("online", online);
+      sendHeld();
       if (!ws) return;
       ws.onclose = ws.onmessage = ws.onopen = null;
       ws.close();

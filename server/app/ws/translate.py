@@ -18,6 +18,7 @@ from app.services.model_info import describe
 from app.services.segmentation import Segmenter, Update
 from app.services.sentence import make_sentence
 from app.services.translations import save_translation, store_unwritten
+from app.ws.frames import Unpacker
 from app.ws.inbox import Inbox
 from app.ws.practice import BAD_MODEL
 from app.ws.session import socket_user, still_signed_in
@@ -73,7 +74,8 @@ async def translate(
 ):
     """Translate continuous signing.
 
-    The client streams binary landmark frames. The server answers with
+    The client streams binary messages of one landmark frame, or of a few back to
+    back (ws/frames.py). The server answers with
     {"type": "gloss"} as each sign is recognised and {"type": "sentence"} when
     a pause ends the sentence, which is then stored. The client may send
     {"type": "flush"} to end the sentence now or {"type": "clear"} to drop it.
@@ -91,7 +93,7 @@ async def translate(
     if user_id is None or not await has_model(ws, recogniser):
         return
 
-    segmenter = Segmenter(recogniser)
+    segmenter, unpacker = Segmenter(recogniser), Unpacker()
 
     async def tell(message: dict):
         """Send, unless the client has gone: what it signed before is read and stored all the same."""
@@ -115,6 +117,16 @@ async def translate(
             await tell({"type": "writing", "number": number, "glosses": glosses})
             await writer.add(number, glosses)
 
+    async def read(frame: np.ndarray, at: float):
+        update = await push(segmenter, frame, at)
+        if update.window is not None:
+            await tell({"type": "window", "label": update.seen, "top": update.window})
+        if update.gloss:
+            glosses = update.sentence if update.sentence is not None else segmenter.glosses
+            await tell({"type": "gloss", "gloss": update.gloss, "glosses": glosses})
+        if update.sentence is not None:
+            await finish(update.sentence)
+
     await ws.send_json({"type": "ready", "model": describe(recogniser)})
     try:
         async with SentenceWriter(write, keep) as writer, Inbox(ws, clock) as inbox:
@@ -126,19 +138,11 @@ async def translate(
                 payload = message.get("bytes")
                 if payload is not None:
                     try:
-                        frame = decode(payload)
+                        frames = unpacker.frames(payload, at)
                     except ValueError:
                         continue
-                    update = await push(segmenter, frame, at)
-                    if update.window is not None:
-                        await tell(
-                            {"type": "window", "label": update.seen, "top": update.window}
-                        )
-                    if update.gloss:
-                        glosses = update.sentence if update.sentence is not None else segmenter.glosses
-                        await tell({"type": "gloss", "gloss": update.gloss, "glosses": glosses})
-                    if update.sentence is not None:
-                        await finish(update.sentence)
+                    for taken, frame in frames:
+                        await read(frame, taken)
                     continue
                 try:
                     kind = json.loads(message.get("text") or "")["type"]

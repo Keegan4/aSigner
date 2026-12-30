@@ -67,11 +67,25 @@ def decode(payload: bytes) -> np.ndarray:
     return frame
 
 
-# A recorded take (/record or /train): raw frames back to back, FRAME_BYTES each.
+# Raw frames back to back, FRAME_BYTES each: a few in one message of a live socket, or a recorded take
+# (/record or /train).
 FRAME_BYTES = FRAME_SIZE * 4
+# Not less than GROUP in web/src/lib/reconnect.ts. --ws-max-size in the Dockerfile has to let it through.
+GROUP_MAX_FRAMES = 3
 TAKE_MIN_FRAMES = 5
 TAKE_MAX_FRAMES = 300
 TAKE_MAX_BYTES = TAKE_MAX_FRAMES * FRAME_BYTES
+
+
+def decode_group(payload: bytes) -> np.ndarray:
+    """Turn one message with one or a few frames into a (frames, FRAME_SIZE) array, rejecting malformed input."""
+    count, remainder = divmod(len(payload), FRAME_BYTES)
+    if remainder or not 1 <= count <= GROUP_MAX_FRAMES:
+        raise ValueError(f"expected 1-{GROUP_MAX_FRAMES} frames of {FRAME_BYTES} bytes each, got {len(payload)} bytes")
+    frames = np.frombuffer(payload, dtype="<f4").reshape(count, FRAME_SIZE)
+    if not _plausible(frames):
+        raise ValueError("frame contains values that no landmark has")
+    return frames
 
 
 def decode_take(body: bytes) -> np.ndarray:

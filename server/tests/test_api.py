@@ -327,10 +327,12 @@ def test_ws_rejects_other_origins(signed_in):
 
 def test_ws_echo_counts_frames(signed_in):
     with signed_in.websocket_connect("/ws/echo", headers=ORIGIN) as ws:
-        ws.send_bytes(b"\x00" * 2048)
-        assert ws.receive_json() == {"frames": 1, "bytes": 2048}
+        ws.send_bytes(b"\x00" * 1024)
+        assert ws.receive_json() == {"frames": 1, "bytes": 1024}
+        ws.send_bytes(b"\x00" * 2048)  # two in one message
+        assert ws.receive_json() == {"frames": 3, "bytes": 2048}
         ws.send_bytes(b"\x00" * 10)
-        assert ws.receive_json() == {"frames": 2, "bytes": 10}
+        assert ws.receive_json() == {"frames": 4, "bytes": 10}
 
 
 def test_dev_login_is_off_by_default(client):

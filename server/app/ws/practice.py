@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.db import get_session_factory
 from app.models import Progress, Sign
-from app.recognition.features import decode
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services import translations
 from app.services.inference import run_inference
@@ -19,6 +18,7 @@ from app.services.insights import mixed_up, tries_before
 from app.services.model_info import describe, misread_share, weak_at
 from app.services.practice import MAX_FRAMES, MIN_FRAMES, Score, in_utc, last_window, score_clip, store_attempt
 from app.services.sessions import signed_in_user
+from app.ws.frames import Unpacker
 from app.ws.session import SignedOut, socket_user
 
 router = APIRouter()
@@ -80,7 +80,7 @@ async def practice(
     """Score attempts at a named sign.
 
     Text messages are JSON. The client sends {"type": "start", "sign_id": n},
-    then binary landmark frames, then {"type": "score"}. With "extra": true in
+    then binary landmark frames, one or a few in a message, then {"type": "score"}. With "extra": true in
     the start, a sign that is not due keeps its schedule (`record_attempt`).
     The server answers with "ready" (which says what the model was trained on),
     "result" or "error". A result stores the attempt and updates progress; the
@@ -99,7 +99,8 @@ async def practice(
 
     sign: Sign | None = None
     extra = False
-    frames: list[tuple[float, np.ndarray]] = []  # (arrival time, raw frame)
+    frames: list[tuple[float, np.ndarray]] = []  # (when it was taken, raw frame)
+    unpacker = Unpacker()
     try:
         while True:
             await asyncio.sleep(0)  # receiving a queued message does not yield, so a flood would starve others
@@ -111,7 +112,7 @@ async def practice(
                 if sign is None:
                     continue  # frames outside an attempt are ignored
                 try:
-                    frames.append((clock(), decode(payload)))
+                    frames += unpacker.frames(payload, clock())
                 except ValueError as exc:
                     await error("bad_frame", str(exc))
                     continue
