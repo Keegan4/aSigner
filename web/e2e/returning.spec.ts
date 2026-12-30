@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { WEB } from "./ports";
 import { comeBack, expect, forgive, leaveOnce, main, realPractice, record, result, returnTo, schedule, show, signIn, test } from "./test";
 
 // Somebody who knows the app and comes back to it.
@@ -64,6 +65,60 @@ test("with nothing new and nothing due, home leads to what was missed most", asy
   await page.goto("/");
   await expect(main(page).getByRole("link", { name: "Continue Fingerspelling A-Z" })).toBeVisible();
   await expect(main(page).getByRole("link", { name: /^Practise what/ })).toHaveCount(0);
+});
+
+test("signing in leads back to where one was", async ({ page, context, consoleErrors }) => {
+  const signInHere = page.getByRole("banner").getByRole("link", { name: "Local sign-in" });
+  for (const path of ["/review", "/lessons/alphabet", "/lessons/alphabet/practice?sign=2", "/translate", "/progress", "/", "/?sign-in=failed", "/account?deleted"]) {
+    await context.clearCookies();
+    await page.goto(path);
+    await signInHere.click();
+    await expect(page.getByRole("link", { name: "Your account: Local developer" })).toBeVisible();
+    const home = path.startsWith("/?") || path === "/account?deleted";
+    await expect(page, path).toHaveURL(`${WEB}${home ? "/" : path}`);
+  }
+  // Also where one has gone with no page load, to a sign that is in the address alone.
+  await context.clearCookies();
+  await page.goto("/lessons/alphabet");
+  await page.getByRole("link", { name: "Practise C" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Practise: C" })).toBeVisible();
+  const there = page.url();
+  await signInHere.click();
+  await expect(page.getByRole("link", { name: "Your account: Local developer" })).toBeVisible();
+  await expect(page).toHaveURL(there);
+  await expect(page.getByRole("heading", { level: 1, name: "Practise: C" })).toBeVisible();
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
+});
+
+test("signing in in a new tab, beside takes that wait, opens no second recorder there", async ({ page, context, consoleErrors }) => {
+  await page.goto("/record");
+  await expect(record(page)).toBeVisible();
+  await context.clearCookies();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  // Google is not set up here, so this one answers in its place, with where it would have led back to.
+  let referer: string | undefined;
+  await context.route("**/api/auth/login", async (route) => {
+    referer = (await route.request().allHeaders()).referer;
+    await route.fulfill({ body: "" });
+  });
+  await main(page).getByRole("link", { name: "Sign in in a new tab" }).click();
+  await expect.poll(() => referer).toBe(`${WEB}/`);
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
+});
+
+test("a link of another site cannot choose where signing in leads", async ({ page, context }) => {
+  await context.clearCookies();
+  await page.route("https://elsewhere.example/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      headers: { "Referrer-Policy": "unsafe-url" },
+      body: `<a href="${WEB}/api/auth/dev-login?next=/review&back=//elsewhere.example">Sign in</a>`,
+    }),
+  );
+  await page.goto("https://elsewhere.example/review");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(`${WEB}/`);
+  await expect(page.getByRole("link", { name: "Your account: Local developer" })).toBeVisible();
 });
 
 test("somebody whose sign-in has run out is asked to sign in again, and a newcomer is not", async ({ page, context, consoleErrors }) => {

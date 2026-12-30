@@ -1,4 +1,6 @@
 import logging
+import re
+import secrets
 
 import httpx
 from authlib.integrations.starlette_client import OAuth, OAuthError
@@ -51,6 +53,29 @@ def _upsert_user(db: Session, info: dict) -> User:
     return user
 
 
+# The address of a page of this app: words between single slashes, and what is asked of the page. All that could lead
+# elsewhere has no place in it: a second slash, a backslash, a dot, a colon, a % and whatever is not ASCII.
+PAGE = re.compile(r"(/[A-Za-z0-9_-]+)+(\?[A-Za-z0-9_=&,-]*)?")
+# Several wait in the cookie, and browsers drop one above 4 KB. The app's own take up to about 50.
+MOST_PAGE_CHARS = 100
+# Sign-ins under way at once, each in a tab of its own. Authlib keeps as many.
+MOST_WAITING = 5
+
+
+def page_left(request: Request) -> str:
+    """The page whose link this is, to come back to once signed in; nothing, which is home, for all but a page of ours.
+
+    The browser names it (Referer), and no address does, so that no link from elsewhere can choose it: what it names
+    then has the host of that site, and is refused. So is a page of this app under another address."""
+    referer, ours = request.headers.get("referer", ""), get_settings().frontend_url
+    page = referer.removeprefix(ours)
+    if page == referer or len(page) > MOST_PAGE_CHARS or not PAGE.fullmatch(page):
+        return ""
+    if re.match(r"/api\b", page, re.IGNORECASE):  # this server's: Next passes it on however it is written
+        return ""
+    return "" if page == "/account?deleted" else page  # that is over, and there is a new account now
+
+
 def not_signed_in(why: object) -> RedirectResponse:
     """Back into the app, which says that it did not work (web/src/components/home/SignInFailed.tsx).
 
@@ -69,10 +94,16 @@ async def login(request: Request):
     # Built from FRONTEND_URL so it matches the URI registered with Google,
     # whatever proxy sits in front of this server.
     redirect_uri = f"{settings.frontend_url}/api/auth/callback"
+    state = secrets.token_urlsafe(32)
     try:
-        return await oauth.google.authorize_redirect(request, redirect_uri)
+        answer = await oauth.google.authorize_redirect(request, redirect_uri, state=state)
     except (httpx.HTTPError, ValueError) as exc:  # asks Google for its addresses first
         return not_signed_in(f"{type(exc).__name__}: {exc}")
+    # In the signed cookie, and by the state that Google sends back, so that each tab comes back to its own page.
+    if page := page_left(request):
+        waiting = [*request.session.get("pages", {}).items(), (state, page)]
+        request.session["pages"] = dict(waiting[-MOST_WAITING:])
+    return answer
 
 
 @router.get("/callback")
@@ -84,9 +115,10 @@ async def callback(request: Request, db: Session = Depends(get_db)):
     info = token.get("userinfo")
     if not info or not info.get("email_verified", False):
         return not_signed_in("no verified account came back")
+    page = request.session.get("pages", {}).get(request.query_params.get("state"), "")
     user = await run_in_threadpool(upsert_user, db, info)
-    await run_in_threadpool(sessions.sign_in, db, user.id, request.session)
-    return RedirectResponse(get_settings().frontend_url)
+    await run_in_threadpool(sessions.sign_in, db, user.id, request.session)  # empties the cookie first
+    return RedirectResponse(get_settings().frontend_url + page)
 
 
 def dev_login_allowed() -> bool:
@@ -101,7 +133,7 @@ def dev_login(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(404, "Not found")
     user = upsert_user(db, {"sub": "dev-local", "email": "dev@localhost", "name": "Local developer"})
     sessions.sign_in(db, user.id, request.session)
-    return RedirectResponse(get_settings().frontend_url)
+    return RedirectResponse(get_settings().frontend_url + page_left(request))
 
 
 @router.get("/methods")

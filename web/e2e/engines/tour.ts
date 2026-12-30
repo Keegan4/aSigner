@@ -131,6 +131,8 @@ test("a page come back to starts its camera, and is not somebody's who has signe
   await web.see(/Your progress is kept\./);
   await web.back();
   await web.see(/Sign in with Google to see your translations\./);
+  await web.press("Local sign-in"); // back to this page, which the engine has to name to the server
+  await web.see(/Sentence 1\./);
 });
 
 test("the account downloaded and deleted", async ({ web }) => {

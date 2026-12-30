@@ -15,7 +15,7 @@ For the owner, before merging and deploying. Pull request 38 stands on 37: 37 is
 Check: back up before (README, "Update"). None deletes a row or a column on the way up; going back loses `read_as` and `corrected`. `b7c03e5f8a29` builds the `users` table anew, on SQLite only.
 
 **2. Who is signed in** (`services/sessions.py`, `routes/auth.py`).
-Check: `signed_in_user` asks for the user, the session's row and its age together; every route that is somebody's takes `current_user` (deleting the account asks `signed_in_user` itself); signing out deletes the row. The callback takes only a verified address from Google and finds the user by `sub`, never by address.
+Check: `signed_in_user` asks for the user, the session's row and its age together; every route that is somebody's takes `current_user` (deleting the account asks `signed_in_user` itself); signing out deletes the row. The callback takes only a verified address from Google and finds the user by `sub`, never by address. Afterwards nothing but a page of the app can follow: `page_left`, with every form that is refused in `test_sign_in_back.py`.
 
 **3. One user acting as another** (`session_user_id` in `routes/deps.py`, `ws/session.py`, `core/origin.py`; `actingAs` in `web/src/lib/request.ts`).
 Check: whatever the web app stores or deletes for a user names that user, by `actingAs(user)` or in its socket (signing out does not; `/train` has a code and no user). Every query for a single row also asks whose it is (`routes/translations.py`, `_own_clip` in `routes/clips.py`, `delete_sample` in `services/training.py`).

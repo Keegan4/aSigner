@@ -105,7 +105,8 @@ export function Recorder() {
               role="alert"
               title={SIGNED_OUT}
               actions={
-                <ButtonLink native href="/api/auth/login" target="_blank" size="sm">
+                // Says nothing of this page to the server, which would open it once more in that tab, without the takes.
+                <ButtonLink native href="/api/auth/login" target="_blank" referrerPolicy="origin" size="sm">
                   Sign in in a new tab
                 </ButtonLink>
               }
