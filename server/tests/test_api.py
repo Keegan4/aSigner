@@ -45,10 +45,13 @@ def test_pool_settings_apply_to_postgres_only(monkeypatch):
         assert connection.scalar(text("SELECT 1")) == 1
 
 
-def test_protected_routes_need_a_session(client):
-    assert client.get("/api/me").status_code == 401
-    assert client.get("/api/translations").status_code == 401
-    assert client.delete("/api/me").status_code == 401
+@pytest.mark.parametrize("method, path", [
+    ("GET", "/api/me"), ("DELETE", "/api/me"), ("GET", "/api/me/stored"), ("GET", "/api/me/export"), ("POST", "/api/me/export"),
+    ("GET", "/api/progress"), ("GET", "/api/progress/recent"), ("GET", "/api/translations"),
+    ("POST", "/api/clips?label=A&fps=30"), ("GET", "/api/clips/counts"),
+])
+def test_needs_a_session(client, method, path):
+    assert client.request(method, path).status_code == 401
 
 
 @pytest.mark.parametrize("given", [None, "google_client_id", "google_client_secret"])
@@ -246,21 +249,6 @@ def test_translation_history_refuses_bad_pages(signed_in, params):
     assert signed_in.get("/api/translations", params=params).status_code == 422
 
 
-def test_delete_me_removes_all_user_rows(signed_in, user, db_factory):
-    with db_factory() as db:
-        sign = db.scalars(select(Sign)).first()
-        db.add(Translation(user_id=user.id, glosses=[], sentence="x"))
-        db.add(Attempt(user_id=user.id, sign_id=sign.id, score=0.9, passed=True))
-        db.commit()
-
-    assert signed_in.delete("/api/me").status_code == 204
-    assert signed_in.get("/api/me").status_code == 401
-    with db_factory() as db:
-        assert db.scalars(select(User)).all() == []
-        assert db.scalars(select(Translation)).all() == []
-        assert db.scalars(select(Attempt)).all() == []
-
-
 def test_deleting_an_account_leaves_nothing_behind_and_loads_no_history(
     signed_in, user, db_factory, queries
 ):
@@ -434,9 +422,8 @@ def test_a_long_name_or_picture_address_from_google_does_not_stop_a_sign_in(db_f
         assert (user.name, user.avatar_url) == ("N" * 200, None)
 
 
-@pytest.mark.parametrize("path", ["/api/translations", "/api/training/signs"])
 @pytest.mark.parametrize("declared", [True, False])
-def test_no_long_body_is_read_not_even_from_strangers(client, path, declared):
+def test_no_long_body_is_read_not_even_from_strangers(client, declared):
     """It would be held in memory and parsed before anyone asks who sent it."""
 
     def chunks():
@@ -444,5 +431,5 @@ def test_no_long_body_is_read_not_even_from_strangers(client, path, declared):
             yield b" " * 1024
 
     headers = {"Content-Type": "application/json", **({"Content-Length": str(100 * 1024)} if declared else {})}
-    assert client.post(path, content=chunks(), headers=headers).status_code == 413
-    assert client.post(path, json={}).status_code != 413
+    assert client.post("/api/training/signs", content=chunks(), headers=headers).status_code == 413
+    assert client.post("/api/training/signs", json={}).status_code != 413

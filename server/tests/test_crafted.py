@@ -35,8 +35,6 @@ def test_a_number_beyond_any_id(lenient, path, number):
     ("DELETE", "/api/training/signs/a%00", None),
     ("POST", "/api/training/samples?fps=30&label=A%00", take()),
     ("POST", "/api/clips?fps=30&label=A%00", take()),
-    ("POST", "/api/translations", b'{"glosses": ["A\\u0000"]}'),
-    ("POST", "/api/translations", b'{"glosses": ["\\ud800"]}'),
     ("POST", "/api/training/signs", b'{"label": "WAVE", "description": "\\u0000"}'),
     ("POST", "/api/training/signs", b'{"label": "HOP", "description": "\\ud800"}'),
     ("POST", "/api/training/signs", b"\xff"),

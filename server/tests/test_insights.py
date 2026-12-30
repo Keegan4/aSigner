@@ -171,7 +171,3 @@ def test_unknown_zones_fall_back_to_utc(signed_in, name):
 
 def test_browsers_may_still_use_older_names():
     assert zone_for("Asia/Calcutta").key == "Asia/Calcutta"
-
-
-def test_signed_out(client):
-    assert client.get("/api/progress/recent").status_code == 401

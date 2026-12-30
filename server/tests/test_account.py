@@ -4,13 +4,12 @@ import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import delete, event, insert, select, text
+from sqlalchemy import event, insert, select, text
 
 from app.main import app
 from app.models import Attempt, Progress, Sign, TrainingSample, Translation, User
 from app.recognition.features import TAKE_MAX_BYTES
 from app.routes import clips as clips_route
-from app.routes import translations as translations_route
 from app.services import account
 from app.services.clips import delete_clips_for, get_clips_dir, signer_id
 from tests.test_clips import clip_bytes, post
@@ -49,15 +48,6 @@ def fill(db_factory, user, rows: int, sentence="Hello."):
         ])
         db.add_all(Progress(user_id=user.id, sign_id=s, mastery=2, streak=1, next_review_at=START) for s in signs)
         db.commit()
-
-
-@pytest.mark.parametrize("path", ["/api/me/stored", "/api/me/export"])
-def test_needs_a_session(client, path):
-    assert client.get(path).status_code == 401
-
-
-def test_a_named_download_needs_a_session(client, user):
-    assert client.post("/api/me/export", data={"user": user.id}).status_code == 401
 
 
 def test_counts_are_of_the_user_alone(signed_in, user, other, db_factory, clips_dir):
@@ -169,6 +159,7 @@ def test_deleting_removes_rows_and_clips_and_the_cookie(signed_in, user, other, 
         fill(db_factory, owner, 3)
         signed_in.post(f"/test/login/{owner.id}")
         post(signed_in, clip_bytes())
+        post(signed_in, clip_bytes(), label="B")
     with db_factory() as db:  # anonymous, so it stays
         db.add(TrainingSample(label="A", frames=b"", frame_count=0, fps=30, contributor="t"))
         db.commit()
@@ -182,7 +173,7 @@ def test_deleting_removes_rows_and_clips_and_the_cookie(signed_in, user, other, 
         for table in (Attempt, Progress, Translation):
             assert set(db.scalars(select(table.user_id))) == {other.id}
         assert len(db.scalars(select(TrainingSample)).all()) == 1
-    assert [p.name.split("_")[0] for p in clips_dir.glob("*/*")] == [f"u{other.id}"]
+    assert [p.name.split("_")[0] for p in clips_dir.glob("*/*")] == [f"u{other.id}"] * 2
 
 
 def test_asking_again_after_a_lost_answer_says_the_same(signed_in, user, other, clips_dir):
@@ -237,21 +228,6 @@ def test_a_clip_saved_while_the_account_goes_is_not_left_behind(
         monkeypatch.setattr(clips_route, "write_clip", write)
     assert post(signed_in, clip_bytes()).status_code == 401
     assert list(clips_dir.glob("*/*")) == []
-
-
-def test_a_sentence_saved_while_the_account_goes_is_refused(signed_in, db_factory, monkeypatch):
-    save = translations_route.save_translation
-
-    async def after_all_is_gone(sessions, user_id, glosses):
-        with sessions() as db:
-            db.execute(delete(User).where(User.id == user_id))
-            db.commit()
-        return await save(sessions, user_id, glosses)
-
-    monkeypatch.setattr(translations_route, "save_translation", after_all_is_gone)
-    assert signed_in.post("/api/translations", json={"glosses": ["A"]}).status_code == 401
-    with db_factory() as db:
-        assert db.scalars(select(Translation)).all() == []
 
 
 def test_other_sites_cannot_delete_the_account(client, user):

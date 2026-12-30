@@ -88,7 +88,7 @@ def test_a_full_disk_is_one_line_and_other_errors_keep_their_traceback(signed_in
         (httpx.Response(200, text="<html>"), "not an answer of Ollama"),
     ],
 )
-def test_a_sentence_model_that_fails_is_one_line(signed_in, monkeypatch, caplog, answer, line):
+def test_a_sentence_model_that_fails_is_one_line(client, monkeypatch, caplog, answer, line):
     def handle(_):
         if isinstance(answer, Exception):
             raise answer
@@ -98,7 +98,7 @@ def test_a_sentence_model_that_fails_is_one_line(signed_in, monkeypatch, caplog,
     monkeypatch.setattr(sentence, "transport", httpx.MockTransport(handle))
     monkeypatch.setattr(sentence, "_client", None)
     for _ in range(3):
-        assert signed_in.post("/api/translations", json={"glosses": ["GOOD", "YES"]}).json()["sentence"] == "GOOD YES"
+        assert client.portal.call(sentence.make_sentence, ["GOOD", "YES"], 1) == ("GOOD YES", False)
     mine = [r.getMessage() for r in caplog.records if r.name == trouble.__name__]
     assert len(mine) == 1 and mine[0].startswith("The sentence model 'm' at http") and mine[0].endswith(line)
     assert "GOOD" not in mine[0]

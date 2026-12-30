@@ -1,16 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import Row, func, select, update
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
-from app.core.db import get_db, get_session_factory
-from app.models import Sign, Translation, User
+from app.core.db import get_db
+from app.models import Translation, User
 from app.routes.deps import current_user
 from app.services.sentence import MAX_SENTENCE_CHARS
-from app.services.translations import MAX_ID, of_user, save_translation
+from app.services.translations import MAX_ID, of_user
 
 router = APIRouter(prefix="/api/translations", tags=["translations"])
 
@@ -51,35 +49,6 @@ def _shown(t: Translation | Row) -> dict:
         "corrected": t.corrected,
         "created_at": t.created_at,
     }
-
-
-class NewTranslation(BaseModel):
-    glosses: list[str] = Field(min_length=1, max_length=50)
-
-
-@router.post("", status_code=201)
-async def create_translation(
-    body: NewTranslation,
-    user: User = Depends(current_user),
-    sessions: sessionmaker[Session] = Depends(get_session_factory),
-):
-    """Store a run of recognised glosses with its English sentence.
-
-    Only glosses of known signs are accepted, so free text never reaches the
-    sentence model.
-    """
-    if not await run_in_threadpool(_all_known, sessions, body.glosses):
-        raise HTTPException(422, "Every gloss must be a known sign.")
-    try:
-        return await save_translation(sessions, user.id, body.glosses)
-    except IntegrityError as e:  # the account was deleted meanwhile
-        raise HTTPException(401, "Not signed in") from e
-
-
-def _all_known(sessions: sessionmaker[Session], glosses: list[str]) -> bool:
-    with sessions() as db:
-        known = db.scalars(select(Sign.gloss).where(Sign.gloss.in_(glosses))).all()
-    return set(known).issuperset(glosses)
 
 
 class Correction(BaseModel):

@@ -80,13 +80,6 @@ def test_translate_holds_no_connection_while_the_sentence_is_made(
     assert held_while_thinking == [0]
 
 
-def test_posting_a_translation_holds_no_connection_while_the_sentence_is_made(
-    signed_in, held_while_thinking
-):
-    assert signed_in.post("/api/translations", json={"glosses": ["A"]}).status_code == 201
-    assert held_while_thinking == [0]
-
-
 @pytest.mark.parametrize(
     "module, path", [(clips, "/api/clips"), (training, "/api/training/samples")]
 )

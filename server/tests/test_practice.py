@@ -375,9 +375,5 @@ def test_a_sign_the_model_has_not_learnt_is_not_due_until_one_has(signed_in, use
     assert listed() == {"A": (True, True), "Z": (True, True)}
 
 
-def test_progress_needs_a_session(client):
-    assert client.get("/api/progress").status_code == 401
-
-
 def test_progress_says_whose_it_is(signed_in, user):
     assert signed_in.get("/api/progress").json()["user_id"] == user.id

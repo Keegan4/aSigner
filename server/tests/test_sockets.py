@@ -229,6 +229,26 @@ def test_a_socket_whose_account_is_deleted_meanwhile_ends_as_signed_out(
         assert db.scalars(select(Attempt)).all() == db.scalars(select(Translation)).all() == []
 
 
+def test_so_does_one_whose_account_goes_while_the_sentence_is_written(signed_in, db_factory, monkeypatch):
+    save = translate.save_translation
+
+    async def after_all_is_gone(sessions, user_id, glosses):
+        with sessions() as db:
+            db.delete(db.get(User, user_id))
+            db.commit()
+        return await save(sessions, user_id, glosses)
+
+    monkeypatch.setattr(translate, "save_translation", after_all_is_gone)
+    path = "/ws/translate-video?save=true"
+    recogniser_for(path)
+    with signed_in.websocket_connect(path, headers=ORIGIN) as ws:
+        begin(ws, db_factory, path)
+        finish(ws, path)
+        ends_as_signed_out(ws)
+    with db_factory() as db:
+        assert db.scalars(select(Translation)).all() == []
+
+
 @pytest.mark.parametrize("path", SOCKETS)
 def test_a_flood_of_useless_messages_lets_others_have_their_turn(user, db_factory, path):
     """uvicorn hands over a message that has already come without going back to the event loop."""

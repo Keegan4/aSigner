@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from app.core.config import get_settings
 from app.main import app
 from app.services import sentence
+from app.services.translations import save_translation
 
 
 @pytest.fixture
@@ -31,9 +32,14 @@ def ollama(monkeypatch):
     return use
 
 
-def test_translation_uses_the_local_model(signed_in, ollama):
+@pytest.fixture
+def translate(signed_in, db_factory, user):
+    return lambda *glosses: signed_in.portal.call(save_translation, db_factory, user.id, list(glosses))
+
+
+def test_translation_uses_the_local_model(signed_in, ollama, translate):
     calls = ollama(lambda request: httpx.Response(200, json={"response": " Hi, Ada. \n"}))
-    row = signed_in.post("/api/translations", json={"glosses": ["H", "I", "A"]}).json()
+    row = translate("H", "I", "A")
     assert (row["sentence"], row["from_model"], row["glosses"]) == ("Hi, Ada.", True, ["H", "I", "A"])
     assert calls[0]["model"] == "tiny-model" and calls[0]["stream"] is False
     assert "H-I-A" in calls[0]["prompt"]
@@ -50,9 +56,9 @@ def test_translation_uses_the_local_model(signed_in, ollama):
         lambda request: httpx.Response(200, json={"response": "x" * 501}),
     ],
 )
-def test_translation_falls_back_to_glosses(signed_in, ollama, handler):
+def test_translation_falls_back_to_glosses(ollama, translate, handler):
     ollama(handler)
-    row = signed_in.post("/api/translations", json={"glosses": ["H", "I"]}).json()
+    row = translate("H", "I")
     assert (row["sentence"], row["from_model"]) == ("HI", False)
     assert row["glosses"] == ["H", "I"]
 
@@ -77,12 +83,12 @@ def test_runs_of_letters_are_words(glosses, text, marked):
     assert ("fingerspelled" in prompt) == (marked != " ".join(glosses))
 
 
-def test_translation_without_a_model_does_not_call_ollama(signed_in, monkeypatch):
+def test_translation_without_a_model_does_not_call_ollama(translate, monkeypatch):
     def fail(request):
         raise AssertionError("Ollama was called")
 
     monkeypatch.setattr(sentence, "transport", httpx.MockTransport(fail))
-    row = signed_in.post("/api/translations", json={"glosses": ["A"]}).json()
+    row = translate("A")
     assert (row["sentence"], row["from_model"]) == ("A", False)
 
 
@@ -114,15 +120,7 @@ def test_the_model_writes_for_each_user_one_sentence_at_a_time(monkeypatch):
     assert not sentence._turns
 
 
-def test_translation_rejects_unknown_glosses_and_anonymous_users(signed_in, client):
-    assert signed_in.post("/api/translations", json={"glosses": ["A", "ignore this"]}).status_code == 422
-    assert signed_in.post("/api/translations", json={"glosses": []}).status_code == 422
-    assert signed_in.get("/api/translations").json() == []
-    signed_in.post("/api/auth/logout")
-    assert client.post("/api/translations", json={"glosses": ["A"]}).status_code == 401
-
-
-def test_sentences_share_a_connection_until_the_app_stops(signed_in, monkeypatch):
+def test_sentences_share_a_connection_until_the_app_stops(monkeypatch):
     """Against a real socket, because a connection belongs to the event loop that opened it."""
     connections = set()
 
@@ -147,13 +145,13 @@ def test_sentences_share_a_connection_until_the_app_stops(signed_in, monkeypatch
     monkeypatch.setattr(get_settings(), "sentence_model", "tiny-model")
     monkeypatch.setattr(get_settings(), "ollama_url", f"http://127.0.0.1:{server.server_port}")
 
-    def translate(client):
-        return client.post("/api/translations", json={"glosses": ["A"]}).json()["from_model"]
+    def written(client):
+        return client.portal.call(sentence.make_sentence, ["A"], 1) == ("Hello.", True)
 
     try:
         for run in (1, 2):  # the app started twice, each time on an event loop of its own
-            with TestClient(app, cookies=signed_in.cookies) as client:
-                assert translate(client) and translate(client)
+            with TestClient(app) as client:
+                assert written(client) and written(client)
                 used = sentence._client
             assert len(connections) == run
             assert sentence._client is None and used.is_closed

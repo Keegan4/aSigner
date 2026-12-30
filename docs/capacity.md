@@ -128,8 +128,8 @@ None of these needs a limit of its own: nobody notices a quarter of a second. Wh
   Opening a sign on `/record/clips` also unpacks up to that many, to find those with no hand for most of the time:
   12 ms for 25 clips, 75-105 ms for 200 (29 December 2026, the function alone). Other lists wait meanwhile.
 
-Without a limit: rows in the history (`POST /api/translations`, about 200 a second) and the attempts,
-which are small, and takes on `/train`, which anyone with the access code can send under any number of names.
+Without a limit: the attempts and the history, whose rows are small, and takes on `/train`, which
+anyone with the access code can send under any number of names.
 
 ## A large database
 
