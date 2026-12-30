@@ -44,6 +44,12 @@ export function storedFlag(name: string, fallback: boolean): StoredFlag {
       return () => listeners.delete(onChange);
     },
   };
+  // Another tab has changed it: this one may be about to say that progress is kept of an account deleted there.
+  globalThis.addEventListener?.("storage", (e) => {
+    if (e.key !== key) return;
+    value = null;
+    listeners.forEach((l) => l());
+  });
   flags.set(name, flag);
   return flag;
 }

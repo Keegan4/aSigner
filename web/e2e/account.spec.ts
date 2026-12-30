@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
 import { API, WEB } from "./ports";
-import { alert, expect, forgive, onDeletion, realPractice, signIn, test } from "./test";
+import { alert, comeBack, expect, forgive, main, onDeletion, realPractice, signIn, test } from "./test";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const word = (page: Page) => page.getByLabel("Type “delete” to confirm");
@@ -136,6 +136,20 @@ test("deleting the account signs out, says so and leaves nothing", async ({ page
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Your account", exact: true })).toBeVisible();
   await expect(page.locator("dl dd")).toHaveText(["0", "0", "0", "0"]);
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
+});
+
+test("a home page left open in another tab does not say that the progress of a deleted account is kept", async ({ page, context, consoleErrors }) => {
+  const other = await context.newPage();
+  await other.goto("/");
+  await expect(main(other).getByRole("link", { name: /signs? due/ })).toBeVisible();
+  await page.goto("/account");
+  await ask(page);
+  await forGood(page).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Your account is deleted" })).toBeVisible();
+  await comeBack(other);
+  await expect(main(other).getByRole("link", { name: "Start with Fingerspelling A-Z" })).toBeVisible();
+  await expect(main(other)).not.toContainText("Your progress is kept.");
   forgive(consoleErrors, /401 \(Unauthorized\)/);
 });
 
