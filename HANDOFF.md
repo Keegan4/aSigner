@@ -248,7 +248,7 @@ Tests:
 - **What they do not cover:** tracking, the camera and MediaPipe. `e2e/FakeTracker.tsx` takes their place, and practice is mocked unless a test calls `realPractice(page)`. The files that do this replace the real ones in that build only, and CI checks that the normal build has neither the switch nor the fake camera. `engines.spec.ts` makes up what other engines do.
 - **What must not creep up is counted:** the code a lesson and practice ask for (`e2e/weight.spec.ts`), and the queries and connections a score takes (`test_connections.py`). Each says what to do when it fails.
 - **They run six at once** (`WORKERS` in `e2e/ports.ts`), each worker with its own API server, database and Next server, on ports from 8100 and 3100 on, so a test may do as it likes with its server. What must happen within a second of the page's time is timed in the page (`handComesLate` in `e2e/test.ts`), because a test can be held up.
-- **Races** hardly show without busy processes beside the tests (`python -c "while True: pass"`, two or more for each core) and `--workers 9`. A page's HTML may come without its lessons then, as intended, so ask with `withLessons` in `html.spec.ts` first.
+- **Races** hardly show without busy processes beside the tests (`python -c "while True: pass"`, two or more for each core) and `--workers 9`. A page's HTML may come without its lessons then, as intended, so ask with `withLessons` in `html.spec.ts` first. And on a page that is put together for each visit (a lesson's, `/translate`) React may draw it before what came in the HTML is in its place, and for a moment there are two, one of them hidden: look for text in `page.getByRole("main")`.
 
 ### Other browsers, run by hand
 
