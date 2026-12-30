@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 import { SentenceActions } from "@/components/translate/SentenceActions";
 import { SignsRead } from "@/components/translate/SignsRead";
@@ -125,6 +125,22 @@ export function TranslationHistory() {
     setData((h) => h && { ...h, rows: h.rows.map((r) => (r.id === row.id ? row : r)) });
   }
 
+  // The same functions each time, so that a list of a year is not drawn again for one row.
+  const latest = useRef({ copy, corrected, confirmDelete });
+  useEffect(() => {
+    latest.current = { copy, corrected, confirmDelete };
+  });
+  const [actions] = useState<RowActions>(() => ({
+    onSpeak: (text) => {
+      hush();
+      speak(text);
+      setSpoke(true);
+    },
+    onCopy: (text) => latest.current.copy(text),
+    onCorrected: (row) => latest.current.corrected(row),
+    onDelete: (row) => latest.current.confirmDelete(row),
+  }));
+
   return (
     <Shell
       back="/"
@@ -176,22 +192,7 @@ export function TranslationHistory() {
             <>
               <ul className="flex flex-col gap-3">
                 {history.rows.map((row) => (
-                  <Row
-                    key={row.id}
-                    row={row}
-                    user={history.user}
-                    onSpeak={
-                      canSpeak &&
-                      ((text) => {
-                        hush();
-                        speak(text);
-                        setSpoke(true);
-                      })
-                    }
-                    onCopy={copy}
-                    onCorrected={corrected}
-                    onDelete={() => confirmDelete(row)}
-                  />
+                  <Row key={row.id} row={row} user={history.user} canSpeak={canSpeak} {...actions} />
                 ))}
               </ul>
               {history.before !== null && (
@@ -211,25 +212,25 @@ export function TranslationHistory() {
   );
 }
 
-/** One saved translation. Delete asks once more, inline, before anything is sent. */
-function Row({
-  row,
-  user,
-  onSpeak,
-  onCopy,
-  onCorrected,
-  onDelete,
-}: {
-  row: Translation;
-  user: number;
-  /** False where the browser cannot read aloud. */
-  onSpeak: false | ((text: string) => void);
+type RowActions = {
+  onSpeak: (text: string) => void;
   /** Resolves true when the text is on the clipboard. */
   onCopy: (text: string) => Promise<boolean>;
   onCorrected: (row: Translation) => void;
   /** Resolves true when the translation is gone (the row then unmounts). */
-  onDelete: () => Promise<boolean>;
-}) {
+  onDelete: (row: Translation) => Promise<boolean>;
+};
+
+/** One saved translation. Delete asks once more, inline, before anything is sent. */
+const Row = memo(function Row({
+  row,
+  user,
+  canSpeak,
+  onSpeak,
+  onCopy,
+  onCorrected,
+  onDelete,
+}: { row: Translation; user: number; canSpeak: boolean } & RowActions) {
   const [copied, setCopied] = useState(false);
   const text = shownText(row);
 
@@ -240,7 +241,13 @@ function Row({
   }, [copied]);
 
   return (
-    <Card as="li" data-row-id={row.id} tabIndex={-1} className="flex flex-col gap-3">
+    <Card
+      as="li"
+      data-row-id={row.id}
+      tabIndex={-1}
+      // Laid out only near the screen. Until then it counts as this high, about what it is on a phone.
+      className="flex flex-col gap-3 [contain-intrinsic-size:auto_15rem] [content-visibility:auto]"
+    >
       <p className="text-lg font-medium text-foreground">{text}</p>
       <SignsRead translation={row} />
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-3 text-sm">
@@ -248,7 +255,7 @@ function Row({
           <IconClock size={16} />
           {timeText(new Date(row.created_at))}
         </time>
-        <Deletable name={`translation: ${text}`} focusId={row.id} onDelete={onDelete}>
+        <Deletable name={`translation: ${text}`} focusId={row.id} onDelete={() => onDelete(row)}>
           <SentenceActions translation={row} user={user} onCorrected={onCorrected} />
           <Button
             size="sm"
@@ -259,7 +266,7 @@ function Row({
           >
             {copied ? "Copied" : "Copy"}
           </Button>
-          {onSpeak && (
+          {canSpeak && (
             <Button size="sm" variant="ghost" icon={<IconSpeaker size={16} />} onClick={() => onSpeak(text)}>
               Speak
             </Button>
@@ -268,4 +275,4 @@ function Row({
       </div>
     </Card>
   );
-}
+});

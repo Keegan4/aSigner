@@ -121,6 +121,39 @@ test("older translations that were loaded are still there on coming back", async
   await expect(button(page, "Load more")).toHaveCount(0);
 });
 
+test("a long list of translations is not drawn again for each change, and laid out only where it is seen", async ({ page, api }) => {
+  await api.reset({ translations: 270 });
+  await page.addInitScript(() => {
+    // Every row writes its date when it is drawn.
+    const { format } = Object.getOwnPropertyDescriptors(Intl.DateTimeFormat.prototype);
+    const counted = window as unknown as { dates: number };
+    counted.dates = 0;
+    Object.defineProperty(Intl.DateTimeFormat.prototype, "format", {
+      get() {
+        counted.dates += 1;
+        return format.get!.call(this);
+      },
+    });
+  });
+  const dates = () => page.evaluate(() => (window as unknown as { dates: number }).dates);
+  await page.goto("/translations");
+  await button(page, "Load more").click();
+  const rows = main(page).locator("[data-row-id]");
+  await expect(rows).toHaveCount(250);
+  await expect(rows.nth(50)).toBeFocused(); // reading goes on with the first one that is new
+  await expect(rows.nth(50)).toBeInViewport();
+  const laidOut = () =>
+    rows.evaluateAll((all) => all.filter((r) => r.firstElementChild!.checkVisibility({ contentVisibilityAuto: true })).length);
+  await expect.poll(laidOut).toBeLessThan(50);
+
+  const before = await dates();
+  expect(before).toBeGreaterThanOrEqual(250);
+  await rows.nth(51).getByRole("button", { name: /^Delete/ }).click();
+  await rows.nth(51).getByRole("button", { name: /^Yes, delete/ }).click();
+  await expect(rows).toHaveCount(249);
+  expect(await dates() - before).toBeLessThan(20);
+});
+
 test("clips that were opened are still there on coming back", async ({ page, api }) => {
   await api.reset({ clips: { A: 45, B: 1 } });
   await page.goto("/record/clips");
