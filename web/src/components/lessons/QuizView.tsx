@@ -15,7 +15,7 @@ import { SignInPrompt } from "@/components/ui/States";
 import type { Lesson, Sign } from "@/lib/api";
 import { useLesson } from "@/hooks/useLesson";
 import { useCharacterKeys } from "@/hooks/useCharacterKeys";
-import { usePageUser } from "@/hooks/useSession";
+import { usePageUser, useSession } from "@/hooks/useSession";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useStepFocus } from "@/hooks/useStepFocus";
 import { cn } from "@/lib/cn";
@@ -56,15 +56,20 @@ export function QuizView() {
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [chosen, setChosen] = useState<number | null>(null);
   const user = usePageUser();
+  const { failed } = useSession();
   // As the quiz was made from it: what is loaded later may differ.
   const [made, setMade] = useState<Lesson | null>(null);
-  if (!made && state.status === "ready" && user !== undefined) {
+  const [lookedFor, setLookedFor] = useState<number | null>();
+  // Again for whoever is known only later, because the server could not say at first.
+  if (state.status === "ready" && user !== undefined && (!made || (!quiz && user !== lookedFor))) {
     setMade(state.lesson);
+    setLookedFor(user);
     setQuiz(keptQuiz({ user, lesson: state.lesson }));
   }
   useEffect(() => {
-    if (made && user !== undefined) keepQuiz(quiz, { user, lesson: made });
-  }, [quiz, made, user]);
+    if (!made || user === undefined || (failed && !quiz)) return;
+    keepQuiz(quiz, { user, lesson: made });
+  }, [quiz, made, user, failed]);
 
   const question = quiz?.questions[quiz.at];
   const answered = quiz !== null && quiz.results.length > quiz.at;

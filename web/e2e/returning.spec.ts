@@ -140,7 +140,7 @@ test("a link of another site cannot choose where signing in leads", async ({ pag
   await expect(page.getByRole("link", { name: "Your account: Local developer" })).toBeVisible();
 });
 
-test("a quiz goes on when a phone loads the page again", async ({ page, api }) => {
+test("a quiz goes on when a phone loads the page again", async ({ page, api, consoleErrors }) => {
   await realPractice(page);
   await page.goto("/lessons/alphabet/quiz");
   await page.getByRole("button", { name: "Start" }).first().click();
@@ -151,6 +151,16 @@ test("a quiz goes on when a phone loads the page again", async ({ page, api }) =
   await page.reload();
   await expect(main(page)).toContainText("Question 2 of 5");
   await expect(target).toHaveText(second);
+
+  // Nor is it lost where the server cannot say at first whose it is.
+  await page.route("**/api/me", (route) => route.fulfill({ status: 503 }));
+  await page.reload();
+  await expect(main(page).getByRole("button", { name: "Start" }).first()).toBeEnabled();
+  await page.unroute("**/api/me");
+  await page.getByRole("button", { name: "Try again to connect to the server" }).click();
+  await expect(main(page)).toContainText("Question 2 of 5");
+  await expect(target).toHaveText(second);
+  forgive(consoleErrors, /503 \(Service Unavailable\)/);
 
   await show(page, null);
   await record(page).click();
