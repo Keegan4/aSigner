@@ -1,57 +1,67 @@
 # How many people one server holds
 
-Measured on 27 December 2026 with real uvicorn, the installed `signs.onnx`, Postgres 16 and
+Measured on 30 December 2026 with real uvicorn, the installed `signs.onnx`, Postgres 16 and
 real recorded frames. The server had 3 cores of a 4-core cloud machine; the clients and
 Postgres shared the fourth. No sentence model was set, so Ollama is not part of this.
 
 **One load step "N" is** N people translating at 30 frames a second, N/4 practising back to
-back (a scored attempt about every 3 s), and N/4 REST requests a second. It ran for 15 s after a
+back (a scored attempt about every 3 s), and N/4 REST requests a second. It ran for 12 s after a
 6 s warm-up, with a new server each time. *Backlog* is how far behind the camera the translator
 was at the end of that; a server that keeps up stays under about 20 ms.
 
-| Processes | N | Backlog, median | Score, median / 95% | REST, median / 95% | CPU | Memory |
-|---|---|---|---|---|---|---|
-| 1 | 96 | 3 ms | 16 / 34 ms | 10 / 37 ms | 1.3 cores | 180 MB |
-| 1 | 112 | 4 ms | 21 / 54 ms | 18 / 64 ms | 1.5 cores | 183 MB |
-| 1 | 128 | 0.2 s, growing | 201 / 262 ms | 96 / 144 ms | 1.8 cores | 186 MB |
-| 1 | 160 | 7 s, growing | 323 / 384 ms | 143 / 247 ms | 1.8 cores | 223 MB |
-| 2 | 160 | 4 ms | 17 / 68 ms | 10 / 33 ms | 2.0 cores | 320 MB |
-| 2 | 192 | 3 s, growing | 30 / 303 ms | 27 / 132 ms | 2.3 cores | 343 MB |
-| 3 | 160 | 5 ms | 13 / 63 ms | 9 / 45 ms | 2.1 cores | 427 MB |
-| 3 | 192 | 2 s, growing | 15 / 282 ms | 10 / 76 ms | 2.4 cores | 441 MB |
+Medians of five runs, with the range. *Before* and *now* took turns, so the machine's good and bad hours hit both.
+
+| Processes | N | Backlog before | now | Score before | now | REST before | now | CPU now | Memory now |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 64 | 3 (2-9) ms | 4 (3-8) ms | 33 ms | 28 ms | 23 ms | 12 ms | 1.1 cores | 158 MB |
+| 1 | 80 | 4 (3-31) ms | 8 (5-12) ms | 57 ms | 31 ms | 63 ms | 21 ms | 1.3 cores | 161 MB |
+| 1 | 96 | 3.0 (0.6-4.4) s | 8 (5-17) ms | 353 ms | 33 ms | 740 ms | 27 ms | 1.5 cores | 164 MB |
+| 1 | 112 | 6.2 (5.7-8.0) s | 155 ms (6 ms-3.7 s) | 472 ms | 248 ms | 782 ms | 145 ms | 1.9 cores | 170 MB |
+| 2 | 128 | 110 (8-531) ms | 11 (5-18) ms | 36 ms | 30 ms | 30 ms | 21 ms | 1.9 cores | 300 MB |
+| 2 | 160 | 4.8 (4.2-12.6) s | 62 (28-704) ms | 103 ms | 39 ms | 121 ms | 37 ms | 2.3 cores | 305 MB |
+| 2 | 192 | 17 (17-18) s | 6.2 (2.3-7.2) s | 348 ms | 92 ms | 728 ms | 49 ms | 2.5 cores | 331 MB |
+
+An hour later one process kept up at 112 in four runs of five; at 128 it never did. The machine's speed differs
+that much from hour to hour, so compare two versions only in turns.
 
 ## What gives out first
 
-Python's interpreter lock, not the cores, the database or memory. One process stops at about 1.8
-cores however many there are. Signs are then read late, further and further behind, before
-anything fails: at 160 sockets were still open and answered.
+Python's interpreter lock, not the cores, the database or memory: one process stops at about 1.9 cores however
+many there are. Signs are then read late, further and further behind, before anything fails. The share of the
+time that the lock was held, at N = 80 (py-spy; the load client used a quarter of a core and was not the limit):
 
-Inference threads take part in that. With one per core, as it was, they crowded out everything
-else. At N = 112, three runs each:
+| | Before | Now |
+|---|---|---|
+| Normalising frames | 42% | 21% |
+| REST requests and the database | 14% | 23% |
+| Handing windows to the inference threads and back | 10% | 15% |
+| Sending answers | 6% | 8% |
+| Receiving messages | 6% | 7% |
+| Checking frames | 4% | 2% |
+| In all, of the time | 56% | 44% |
 
-| Inference threads | Score, median | REST, median | REST, 95% |
-|---|---|---|---|
-| 4 (one per core) | 76-155 ms | 117-347 ms | 351-488 ms |
-| 2 (now the default) | 21-23 ms | 18 ms | 51-70 ms |
+Receiving looks small there, but around each message are calls to the system and the event loop that py-spy counts elsewhere.
 
-## Measured again
+What was tried:
 
-On 29 December 2026 the same kind of machine was slower: one process kept up at N = 64, mostly at 80,
-and not at 96. Pull request 37 did the same beside it, so that is the machine and not the code, and the
-figures above are for a good day. `main` kept up at 48 in two runs of three, and never at 64.
+- **Kept:** a frame is normalised with fewer calls to numpy (25 instead of 68 µs, the same numbers to the last bit).
+  Alone, one process kept up at 96 in three runs of five instead of none.
+- **Kept:** the browser sends three frames in a message, which took 10% to 17% off the CPU and made it five of five.
+  A sign is reported about 30 to 65 ms later, of about 1.1 s. Pages that still send single frames are read as before.
+- Two in a message: three runs of five at 112, where three in a message had four.
+- One model run for several people: the exported model takes one window at a time.
+- Handing the lock over ten times as often (`sys.setswitchinterval`): no clear difference.
+- Inference threads: two are the default. With one, the model fell behind at 112 in each of five runs; with four
+  (27 December), a score took 76-155 instead of 21-23 ms.
 
 ## Sizing
 
-- Up to about 60 people signing at once: one process and 2 cores. On a slower day of the same kind of machine it kept
-  up at 64, mostly at 80 and not at 96; on a good one it held 112.
-- More: `WEB_CONCURRENCY=2` with 3 cores held 160 on the good day. **That was not measured again.** If two lose as much
-  as one did, they hold about 90 to 115, and with 128 they had too much to do on another day ("Two processes near their
-  limit", below). So count on no more than 90 until it is measured on the machine in use.
-- A third process added little on 3 cores; expect to need about 1.5 cores for each. More than 3 cores were not tested.
+- Up to about 90 people signing at once: one process and 2 cores.
+- More: `WEB_CONCURRENCY=2` with 3 cores for up to about 120. It kept up at 128 in all five runs; at 160 it was only a little behind, and used 2.3 of the 3 cores.
+- A third process added little on 3 cores (27 December); expect to need about 1.5 cores for each. More than 3 cores were not tested.
 - Leave headroom. New sockets are shared out between processes by the operating system, not evenly,
   and the fullest one falls behind first.
-- Guessing twice as often (`STRIDE_SECONDS = 0.1`) costs about 45% more CPU at the same load. One
-  process still kept up at N = 96, at 1.9 cores, on the good day.
+- Guessing twice as often (`STRIDE_SECONDS = 0.1`) costs about 45% more CPU at the same load (27 December, not measured again).
 
 ## Restarting
 
@@ -154,9 +164,3 @@ wrong, also when one take was sent three times at once. After a new model file, 
 - What is lost with a worker that is killed, or runs out of memory, is what it was doing: an attempt not scored yet and the
   sentences still being written (2 of 734 in another seven minutes with 8 kills). With `SIGTERM` and `SIGHUP` none was.
 - Memory levelled off at 120-128 MB a process, and no process kept more files or connections open than it began with.
-
-### Two processes near their limit
-
-With 128 people signing, two processes on three cores have more to do than they manage, and runs of the same code differ widely:
-the median API request took 26-564 ms in one run or another. Compare versions below that, with about 96 people, where it took
-9-37 ms, and alternate them for a dozen runs each.
