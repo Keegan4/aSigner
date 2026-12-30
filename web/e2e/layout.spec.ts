@@ -196,6 +196,11 @@ function cutOff(): string[] {
     const past = right - box.parentElement!.getBoundingClientRect().right;
     if (past > 1) found.push(`the box "${box.textContent}" is ${Math.round(past)} px wider than its place`);
   }
+  for (const input of document.querySelectorAll("input[type=file]")) {
+    // Its button is cut off without a trace in the document.
+    const over = parseFloat(getComputedStyle(input, "::file-selector-button").width) - input.clientWidth;
+    if (over > 0) found.push(`a file field's button is ${Math.round(over)} px wider than the field`);
+  }
   const controls = [...document.querySelectorAll("header a:not(.sr-only), header button")].filter((c) => c.checkVisibility());
   const boxes = controls.map((c) => ({ name: c.textContent, box: c.getBoundingClientRect() }));
   boxes.forEach((a, i) => {

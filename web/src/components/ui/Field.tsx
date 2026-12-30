@@ -120,7 +120,7 @@ export function FileInput(rest: Omit<InputHTMLAttributes<HTMLInputElement>, "typ
       type="file"
       className={cn(
         "block w-full rounded-control border border-dashed bg-sunken p-2 text-sm text-muted disabled:cursor-not-allowed disabled:opacity-60",
-        "file:mr-3 file:min-h-10 file:rounded-control file:border file:border-line-strong/60 file:bg-surface file:px-4 file:text-sm file:font-medium file:text-foreground hover:file:bg-background",
+        "file:mr-3 file:min-h-10 file:max-w-full file:whitespace-normal file:rounded-control file:border file:border-line-strong/60 file:bg-surface file:px-[min(1rem,5%)] file:text-sm file:font-medium file:text-foreground hover:file:bg-background",
         invalid ? INVALID : "border-line-strong/60",
       )}
       {...wired}
