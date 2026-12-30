@@ -102,6 +102,7 @@ Web:
 ### Signing in
 
 - Sign-in lasts 14 days. The cookie names a row of `user_sessions` (`services/sessions.py`), read together with the user in one query. Signing out deletes the row, "Sign out everywhere" on `/account` all of the user's, and copies of the cookie are worth nothing from then on. An open socket ends with 4401 as soon as it has something to store. Cookies from before there were rows go on working, all of a user's as one session, for the two weeks that they last.
+- After those 14 days the learner is signed out, however often they came. Home then asks to sign in again and says that progress is kept: `asigner.signed-in-before` in localStorage says only that somebody has been signed in here, and deleting the account takes it back.
 - No other site or app can do anything for a user: the cookie is SameSite=Lax, there is no CORS, so do not add any, and `core/origin.py` refuses (403) every request but GET, HEAD and OPTIONS from a page of another origin, another port of the same host included. So a GET must never change anything. Requests that name no origin are let through: they come from curl and scripts, which have no one's cookie but their own.
 - `/api/me/export` streams one JSON file a page of rows at a time, with no connection held in between. `DELETE /api/me` may be repeated after a lost answer.
 
@@ -180,6 +181,7 @@ So that the home page, a lesson and a sign's practice page can be read before th
 
 - `/review` goes through every due sign in one session. The queue is fixed when it loads, because a missed sign stays due. Coming back to one under way only takes out signs to come that were passed elsewhere since (`withoutReviewed` in `lib/review.ts`); the next few signs of a lesson do the same.
 - "Start"/"Continue" opens `/lessons/<slug>/learn`, about five signs at a time (`lib/guided.ts` chooses; `SignSession.tsx` is shared with the review). "Spell a word" is a `SignSession` too, one attempt per letter; the word is never sent or stored. Nothing is said about how doubled letters are signed (T7).
+- With nothing new and nothing due, home leads to extra practice of what was missed most in the last 14 days, if there is any, because that moves no review; practice, quiz and "Spell a word" do. Somebody simulated who had tried all 34 signs after 17 days came to a home page with only "Browse lessons" on 3 of the 11 days after that.
 - On the home page the review is the main button once more than `SESSION_SIGNS` are due, else "Continue". Continuing repeats two due signs for each three new ones: somebody simulated who always pressed it had up to 34 of 34 signs due after ten days, and at most 17 with this rule (both at one session a day and 50% to 85% recognised).
 - Progress is counted out of the signs that can be scored (`practised` in `lib/guided.ts`), so that a lesson can be complete.
 - `can_score` in the API says which signs the installed model has learnt. The guided path and the quiz leave the others out, "Next" passes over them, and their practice page says so in place of the camera. One that was practised, as before a retraining on fewer signs, is never `due`; its mastery and review date are kept until a model knows it again.
@@ -336,6 +338,9 @@ Questions that came up since, each left as it is until answered:
 - Should a take wait until a hand is seen, instead of being set aside?
 - Does somebody left-handed mirror every sign in SgSL, J and Z included, and should demonstrations then be shown mirrored too? The app says only that the model reads both.
 - After how long a pause does a sentence end (T5)?
+- Is somebody who comes nearly every day to be signed out every 14 days, or does the time begin again with use?
+- Are signs to be due from the morning of their day, and not to the minute? Who comes an hour earlier than the day before finds nothing due.
+- Is a quiz or free practice on the same day to count towards mastery? One pass in each puts a sign two dots further in an hour.
 
 ### T8. Training page on a VM: built, not yet deployed
 `/train` (`web/src/components/train/Trainer.tsx`) and `/api/training` (`server/app/routes/training.py`, `server/app/services/training.py`). Takes go into Postgres (`training_samples`: raw frames as bytea, label, frame count, fps, anonymous contributor hash, time); signs added on the page go into `training_signs`. No Google sign-in: a shared `TRAINING_ACCESS_CODE`, required unless `FRONTEND_URL` is localhost. `ml/pull_samples.py` syncs the takes into clip files that `train.py` reads. `deploy/training-vm/` runs Postgres, server, web and Caddy (HTTPS, needed for the camera) on a Linux VM. Optional Cloudflare tunnel profiles (`tunnel` with the owner's free account and a fixed hostname, `quick-tunnel` with none) let people outside the network reach it without opening router ports.

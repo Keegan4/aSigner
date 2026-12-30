@@ -114,6 +114,8 @@ test("no stray key or double click deletes the account", async ({ page }) => {
 test("deleting the account signs out, says so and leaves nothing", async ({ page, consoleErrors }) => {
   let asked = 0;
   page.on("request", (r) => void (r.method() === "DELETE" && asked++));
+  await page.goto("/");
+  await expect(page.getByRole("main").getByRole("link", { name: /signs? due/ })).toBeVisible();
   await page.goto("/account");
   await ask(page);
   await forGood(page).dblclick();
@@ -122,6 +124,12 @@ test("deleting the account signs out, says so and leaves nothing", async ({ page
   expect(asked).toBe(1);
   expect((await page.context().cookies()).filter((c) => c.name === "asigner_session")).toEqual([]);
   expect(await account(page)).toBe(401);
+
+  // Nothing is left to go on with, and home does not claim that there is.
+  await page.goto("/");
+  await expect(page.getByRole("main").getByRole("link", { name: "Start with Fingerspelling A-Z" })).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText("Your progress is kept.");
+  await page.goBack();
 
   // Signing in again starts afresh, and the address of the end state does not claim otherwise.
   await signIn(page, "developer");

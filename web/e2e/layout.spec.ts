@@ -127,6 +127,7 @@ test("nothing jumps when what a page loads arrives", async ({ page }) => {
 for (const [who, seed, last] of [
   ["who has done nothing yet", {}, "Start Fingerspelling A-Z"],
   ["with progress", { tried: ["A", "B"] }, "Continue Fingerspelling A-Z"],
+  ["with nothing left to do", { tried: [..."ABCEFGHIJ"], attempts: [0, 1, 2, 3, 4].map((i) => ["B", 1, i > 1]) }, "Practise what you missed most"],
   ["with signs due", { due: ["A", "B", "C"], tried: ["D"] }, "3 signs due for review"],
 ] as const) {
   test(`the home page does not jump for somebody ${who}`, async ({ page, api }) => {
@@ -142,6 +143,21 @@ for (const [who, seed, last] of [
     }
   });
 }
+
+test("the home page does not jump for somebody whose sign-in has run out", async ({ page, context, consoleErrors }) => {
+  await page.goto("/");
+  await expect(page.getByRole("main").getByRole("link", { name: "Start Fingerspelling A-Z" })).toBeVisible();
+  await context.clearCookies();
+  await measureShift(page);
+  for (const [width, height] of [[320, 568], [390, 844], [768, 1024], [1280, 720]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    await expect(page.getByRole("main").getByRole("link", { name: "Sign in to go on" })).toBeVisible();
+    await page.waitForTimeout(100);
+    expect.soft(await page.evaluate(() => window.e2eShift), `${width} wide`).toBeLessThan(0.02);
+  }
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
+});
 
 test("a bar that stands at none shows nothing", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });

@@ -7,6 +7,7 @@ import { Callout } from "@/components/ui/Callout";
 import { Field, Input } from "@/components/ui/Field";
 import { IconTrash } from "@/components/ui/Icons";
 import { actingAs, isOtherUser, problem, request } from "@/lib/request";
+import { SIGNED_IN_BEFORE, storedFlag } from "@/lib/storedFlag";
 
 const WORD = "delete";
 
@@ -76,6 +77,7 @@ export function DeleteAccount({ userId }: { userId: number }) {
     setFailed(null);
     const trouble = await deleteAccount(userId);
     if (trouble === null) {
+      storedFlag(SIGNED_IN_BEFORE, false).set(false); // there is no progress left to go on with
       // A full page load, so that nothing personal stays on screen or in the pages kept behind it.
       window.location.replace("/account?deleted");
       return;

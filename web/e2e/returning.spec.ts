@@ -52,6 +52,38 @@ test("when nothing is due it says when to come back", async ({ page, api }) => {
   await expect(main(page)).toContainText(/1 sign comes back on \w+ \w+\./);
 });
 
+test("with nothing new and nothing due, home leads to what was missed most", async ({ page, api }) => {
+  const missed: [string, number, boolean][] = [0, 1, 2, 3, 4].map((i) => ["B", 1, i > 1]);
+  await api.reset({ tried: [..."ABCEFGHIJ"], attempts: missed });
+  await page.goto("/");
+  await expect(main(page)).toContainText("Nothing is due now.");
+  await main(page).getByRole("link", { name: "Practise what you missed most" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Extra practice: B" })).toBeVisible();
+
+  await api.reset({ tried: [..."ABCEFGHI"], attempts: missed }); // J is new
+  await page.goto("/");
+  await expect(main(page).getByRole("link", { name: "Continue Fingerspelling A-Z" })).toBeVisible();
+  await expect(main(page).getByRole("link", { name: /^Practise what/ })).toHaveCount(0);
+});
+
+test("somebody whose sign-in has run out is asked to sign in again, and a newcomer is not", async ({ page, context, consoleErrors }) => {
+  await context.clearCookies();
+  await page.goto("/");
+  await expect(page.getByRole("banner").getByRole("link", { name: /^Sign in/ }).first()).toBeVisible();
+  await expect(main(page).getByRole("link", { name: "Start with Fingerspelling A-Z" })).toBeVisible();
+  await expect(main(page)).not.toContainText("Your progress is kept.");
+
+  await signIn(page, "developer");
+  await page.reload();
+  await expect(main(page).getByRole("link", { name: "Start Fingerspelling A-Z" })).toBeVisible();
+  await context.clearCookies();
+  await page.reload();
+  await expect(main(page)).toContainText("You are signed out. Your progress is kept.");
+  await expect(main(page).getByRole("link", { name: "Sign in to go on" })).toHaveAttribute("href", "/api/auth/login");
+  await expect(main(page).getByRole("link", { name: /^Start/ })).toHaveCount(0);
+  forgive(consoleErrors, /401 \(Unauthorized\)/);
+});
+
 test("a long review says that one may stop, and goes on with the rest", async ({ page, api }) => {
   await api.reset({ due: [..."ABCEFGHIJK"], learnt: ["K"] });
   await realPractice(page);

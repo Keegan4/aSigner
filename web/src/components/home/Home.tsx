@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 
 import { FindSign } from "@/components/home/FindSign";
 import { SignInFailed } from "@/components/home/SignInFailed";
@@ -19,14 +19,23 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { ServerUnreachable } from "@/components/ui/States";
 import { useLoad } from "@/hooks/useLoad";
 import { useSession } from "@/hooks/useSession";
+import { useStoredFlag } from "@/hooks/useStoredFlag";
 import { useTrackingAhead } from "@/hooks/useTrackingAhead";
 import { getJson, type LessonSummary, type Progress } from "@/lib/api";
-import { nextLesson, practised, SESSION_SIGNS } from "@/lib/guided";
+import { canScore, nextLesson, practised, SESSION_SIGNS } from "@/lib/guided";
+import { loadRecent } from "@/lib/recent";
 import { comeBack } from "@/lib/review";
+import { SIGNED_IN_BEFORE } from "@/lib/storedFlag";
 
 /** `ahead`: the lessons as they are in the HTML, until the browser has asked for itself. */
 export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
-  const { me } = useSession();
+  const { me, failed } = useSession();
+  // Signing in lasts two weeks, and who comes back after that is not to think that their progress is gone.
+  const [before, setBefore] = useStoredFlag(SIGNED_IN_BEFORE, false);
+  useEffect(() => {
+    if (me) setBefore(true);
+  }, [me, setBefore]);
+  const signedOut = before && me === null && !failed;
   const { state, retry } = useLoad(() => getJson<LessonSummary[]>("/api/lessons"));
   const lessons = state.status === "ready" ? (state.data ?? []) : state.status === "loading" ? ahead : null;
   // Read-only, for the per-lesson bars; without it the cards simply show no progress.
@@ -39,8 +48,12 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
   const first = lessons?.[0];
   const due = me ? (progress?.signs.filter((s) => s.due).length ?? 0) : 0;
   const next = lessons && progress ? nextLesson(lessons, progress) : null;
+  // With nothing new and nothing due there is still what was missed most lately, which moves no review.
+  const idle = Boolean(lessons && progress && !next && due === 0);
+  const { state: recent } = useLoad(async () => (idle ? loadRecent() : null), { key: String(idle) });
+  const waiting = idle && (recent.status === "loading" || (recent.status === "ready" && !recent.data));
   // More than a session holds: new signs on top of that only pile up, since a lesson repeats two of them at a time.
-  const reviewFirst = due > SESSION_SIGNS;
+  const newFirst = next !== null && due <= SESSION_SIGNS;
   // Both buttons open the camera, but not for an attempt that can be scored where the model knows none
   // of the lesson's signs or there is no model. There is progress only for who is signed in.
   const scored = new Set(lessons?.filter((l) => l.can_score_count).map((l) => l.slug));
@@ -52,9 +65,15 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
   // comes later: nothing that is there moves.
   const others = NAV_ITEMS.filter((item) => item.primary && item.href !== "/");
   const tools = [...others.filter((item) => !item.signedIn), ...others.filter((item) => item.signedIn && me)];
-  const later = progress && due === 0 ? comeBack(progress) : null;
+  const later = progress && due === 0 && !waiting ? comeBack(progress) : null;
   // The first button says less on a phone when something is beside it, so that this fits there and pushes nothing down.
   const detail = due > 0 || later ? "max-sm:sr-only" : undefined;
+
+  const way = next
+    ? { href: `/lessons/${encodeURIComponent(next.lesson.slug)}/learn`, label: next.begun ? "Continue" : "Start", more: next.lesson.title }
+    : idle && recent.status === "ready" && recent.data?.lowest.some(canScore)
+      ? { href: "/progress/practice", label: "Practise", more: "what you missed most" }
+      : { href: "#lessons", label: "Browse", more: "lessons" };
 
   return (
     <Shell
@@ -64,19 +83,16 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
       description="Sign to your camera and get feedback as you go."
       actions={
         <>
-          {next ? (
-            <ButtonLink
-              href={`/lessons/${encodeURIComponent(next.lesson.slug)}/learn`}
-              variant={reviewFirst ? "secondary" : "primary"}
-              size="lg"
-              className="max-sm:px-4"
-              iconAfter={<IconArrowRight size={18} />}
-            >
-              <span>
-                {next.begun ? "Continue" : "Start"} <span className={detail}>{next.lesson.title}</span>
-              </span>
-            </ButtonLink>
-          ) : first && !progress ? (
+          {signedOut ? (
+            <>
+              <ButtonLink native href="/api/auth/login" variant="primary" size="lg" className="max-sm:px-4">
+                Sign in to go on
+              </ButtonLink>
+              <p className="min-w-0 flex-1 basis-32 self-center pl-1 text-xs text-muted sm:text-sm">
+                You are signed out. Your progress is kept.
+              </p>
+            </>
+          ) : first && (!progress || waiting) ? (
             <ButtonLink
               href={`/lessons/${encodeURIComponent(first.slug)}`}
               variant="primary"
@@ -88,21 +104,21 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
             </ButtonLink>
           ) : (
             <ButtonLink
-              href="#lessons"
-              variant={due > 0 ? "secondary" : "primary"}
+              href={way.href}
+              variant={due > 0 && !newFirst ? "secondary" : "primary"}
               size="lg"
               className="max-sm:px-4"
               iconAfter={<IconArrowRight size={18} />}
             >
               <span>
-                Browse <span className={detail}>lessons</span>
+                {way.label} <span className={detail}>{way.more}</span>
               </span>
             </ButtonLink>
           )}
           {due > 0 && (
             <ButtonLink
               href="/review"
-              variant={next && !reviewFirst ? "secondary" : "primary"}
+              variant={newFirst ? "secondary" : "primary"}
               size="lg"
               className="max-sm:px-4"
               icon={<IconClock size={20} className="max-sm:hidden" />}

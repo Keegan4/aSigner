@@ -9,6 +9,9 @@ export type StoredFlag = {
   subscribe(onChange: () => void): () => void;
 };
 
+/** Somebody with an account has used this browser. Only that is kept, not who. */
+export const SIGNED_IN_BEFORE = "signed-in-before";
+
 const flags = new Map<string, StoredFlag>();
 
 /** The one flag for `name`, so every place that shows it changes together. */
