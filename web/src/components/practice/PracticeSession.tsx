@@ -90,6 +90,7 @@ export type NextStep = {
 export function PracticeSession({
   sign,
   onBegin,
+  onSent,
   onResult,
   next,
   retryMisses = true,
@@ -101,6 +102,8 @@ export function PracticeSession({
   sign: Pick<Sign, "id" | "gloss" | "demo_path" | "can_score">;
   /** Told of each attempt as its countdown begins. */
   onBegin?: () => void;
+  /** Told of each attempt as it is sent to be scored: from then on it may be stored. */
+  onSent?: () => void;
   onResult?: (result: PracticeResult) => void;
   next?: NextStep;
   /** Set false where only the first try counts: "Keep going" then moves on after a miss too. */
@@ -130,7 +133,7 @@ export function PracticeSession({
   const awaitingResult = useRef<number>(undefined);
   const sawHand = useRef(false);
   const misses = useRef(0);
-  const latest = useRef({ onBegin, onResult, next, extra });
+  const latest = useRef({ onBegin, onSent, onResult, next, extra });
   const [status, setStatus] = useState<Link_>("connecting");
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [model, setModel] = useState<ModelInfo | null>(null);
@@ -199,7 +202,7 @@ export function PracticeSession({
   }, [setPhase, signId]);
 
   useEffect(() => {
-    latest.current = { onBegin, onResult, next, extra };
+    latest.current = { onBegin, onSent, onResult, next, extra };
   });
 
   const handlers = useRef<(event: PracticeEvent) => void>(() => {});
@@ -237,6 +240,7 @@ export function PracticeSession({
             seconds.current = (performance.now() - startedAt) / 1000;
             awaitingResult.current = signId;
             link.current?.score();
+            latest.current.onSent?.();
             setPhase({ name: "scoring" });
           }, RECORD_MS);
           break;

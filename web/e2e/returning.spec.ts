@@ -140,6 +140,72 @@ test("a link of another site cannot choose where signing in leads", async ({ pag
   await expect(page.getByRole("link", { name: "Your account: Local developer" })).toBeVisible();
 });
 
+test("a quiz goes on when a phone loads the page again", async ({ page, api }) => {
+  await realPractice(page);
+  await page.goto("/lessons/alphabet/quiz");
+  await page.getByRole("button", { name: "Start" }).first().click();
+  const target = page.getByRole("main").getByText("Sign", { exact: true }).locator("xpath=following-sibling::p");
+  await page.getByRole("button", { name: "Skip" }).click();
+  await expect(main(page)).toContainText("Question 2 of 5");
+  const second = await target.innerText();
+  await page.reload();
+  await expect(main(page)).toContainText("Question 2 of 5");
+  await expect(target).toHaveText(second);
+
+  await show(page, null);
+  await record(page).click();
+  await expect(result(page)).toContainText("Not recognised yet");
+  await page.reload();
+  await expect(main(page)).toContainText("Question 3 of 5"); // the second has its answer
+  expect(await attempts(page)).toBe(1);
+  for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Skip" }).click();
+  await expect(main(page).getByRole("region", { name: "Missed" })).toHaveText(`Missed${second}`);
+  await expect(main(page).getByRole("region", { name: "Skipped" }).getByRole("link")).toHaveCount(4);
+
+  await page.reload(); // it has ended
+  await expect(main(page).getByRole("button", { name: "Start" }).first()).toBeEnabled();
+  await page.getByRole("button", { name: "Start" }).first().click();
+  await page.getByRole("button", { name: "Skip" }).click();
+  await api.reset({ learnt: ["D"] }); // the lesson has changed
+  await page.reload();
+  await expect(main(page).getByRole("button", { name: "Start" }).first()).toBeEnabled();
+  await page.getByRole("button", { name: "Start" }).first().click();
+  await page.getByRole("button", { name: "Skip" }).click();
+  await signIn(page, "somebody else");
+  await page.reload();
+  await expect(main(page).getByRole("button", { name: "Start" }).first()).toBeEnabled();
+});
+
+test("an answer of a quiz that a reload cut off moves the review once", async ({ page }) => {
+  await realPractice(page);
+  // The lesson has this one sign alone that can be scored, so it is the question.
+  await page.route("**/api/lessons/alphabet", async (route) => {
+    const response = await route.fetch();
+    const lesson = await response.json();
+    await route.fulfill({ json: { ...lesson, signs: lesson.signs.map((s: { gloss: string }) => ({ ...s, can_score: s.gloss === "A" })) } });
+  });
+  let lose = true;
+  await page.routeWebSocket(/\/ws\/practice/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((message) => {
+      if (!lose || !String(message).includes('"type":"result"')) ws.send(message);
+    });
+  });
+  await page.goto("/lessons/alphabet/quiz");
+  await page.getByRole("button", { name: "Start" }).first().click();
+  await record(page).click();
+  await expect.poll(() => attempts(page)).toBe(1);
+  const once = await schedule(page, "A");
+  lose = false;
+  await page.reload();
+  await expect(main(page)).toContainText("Question 1 of 1");
+  await record(page).click();
+  await expect(result(page)).toContainText("Recognised");
+  expect(await attempts(page)).toBe(2);
+  expect(await schedule(page, "A")).toEqual(once);
+  await expect(main(page)).toContainText("1 right so far");
+});
+
 test("somebody whose sign-in has run out is asked to sign in again, and a newcomer is not", async ({ page, context, consoleErrors }) => {
   await context.clearCookies();
   await page.goto("/");

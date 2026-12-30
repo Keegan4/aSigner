@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { PracticeSession } from "@/components/practice/PracticeSession";
 import { Button, ButtonLink, OptionButton } from "@/components/ui/Button";
@@ -15,24 +15,16 @@ import { SignInPrompt } from "@/components/ui/States";
 import type { Lesson, Sign } from "@/lib/api";
 import { useLesson } from "@/hooks/useLesson";
 import { useCharacterKeys } from "@/hooks/useCharacterKeys";
+import { usePageUser } from "@/hooks/useSession";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useStepFocus } from "@/hooks/useStepFocus";
 import { cn } from "@/lib/cn";
 import { canScore } from "@/lib/guided";
+import { keepQuiz, keptQuiz, type Quiz } from "@/lib/keptQuiz";
 import { MOCK_PRACTICE } from "@/lib/practice";
 
 const QUESTIONS = 5;
 const CHOICES = 4;
-
-type Direction = "recognise" | "produce";
-type Question = { sign: Sign; choices: Sign[] };
-type Quiz = {
-  direction: Direction;
-  questions: Question[];
-  at: number;
-  /** Per question left behind or answered: whether it was right, or null when skipped. */
-  results: (boolean | null)[];
-};
 
 function shuffled<T>(items: T[]): T[] {
   const out = [...items];
@@ -44,7 +36,7 @@ function shuffled<T>(items: T[]): T[] {
 }
 
 /** A quiz on some of the lesson's signs, or on `pool` when given. */
-function makeQuiz(lesson: Lesson, direction: Direction, pool?: Sign[]): Quiz {
+function makeQuiz(lesson: Lesson, direction: Quiz["direction"], pool?: Sign[]): Quiz {
   pool ??= direction === "recognise" ? lesson.signs.filter((s) => s.demo_path) : lesson.signs.filter(canScore);
   const questions = shuffled(pool)
     .slice(0, QUESTIONS)
@@ -63,6 +55,16 @@ export function QuizView() {
   const state = useLesson(slug, { stay: true }); // with the quiz under way
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [chosen, setChosen] = useState<number | null>(null);
+  const user = usePageUser();
+  // As the quiz was made from it: what is loaded later may differ.
+  const [made, setMade] = useState<Lesson | null>(null);
+  if (!made && state.status === "ready" && user !== undefined) {
+    setMade(state.lesson);
+    setQuiz(keptQuiz({ user, lesson: state.lesson }));
+  }
+  useEffect(() => {
+    if (made && user !== undefined) keepQuiz(quiz, { user, lesson: made });
+  }, [quiz, made, user]);
 
   const question = quiz?.questions[quiz.at];
   const answered = quiz !== null && quiz.results.length > quiz.at;
@@ -89,7 +91,9 @@ export function QuizView() {
         : Object.fromEntries(question.choices.map((choice, i) => [String(i + 1), () => choose(choice)])),
   );
 
-  if (state.status !== "ready") return <LessonFallback state={state} />;
+  if (state.status !== "ready" || !made) {
+    return <LessonFallback state={state.status === "ready" ? { status: "loading" } : state} />;
+  }
 
   const { lesson } = state;
   // Signed out nothing is scored, so the camera is not asked for either.
@@ -218,7 +222,9 @@ export function QuizView() {
           {canSign ? (
             <PracticeSession
               sign={question.sign}
+              onSent={() => setQuiz((q) => q && { ...q, sent: q.at })}
               onResult={(r) => answer(r.passed)}
+              extra={quiz.lost === quiz.at}
               next={{ label: nextLabel, go: advance, primary: true }}
               retryMisses={false}
             />
