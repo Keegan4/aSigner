@@ -223,6 +223,33 @@ test("the home page fits a small phone with text at twice its size", async ({ pa
   expect(await page.evaluate(cutOff)).toEqual([]);
 });
 
+test("past translations take little room on a phone, with every button large enough to press", async ({ page, api, context }) => {
+  await context.grantPermissions(["clipboard-write"]);
+  await api.reset({ translations: 3 });
+  for (const [width, most] of [[390, 165], [360, 165], [320, 215]]) {
+    await page.setViewportSize({ width, height: 664 });
+    await page.goto("/translations");
+    const row = page.getByRole("main").getByRole("listitem").filter({ hasText: "Sentence 2." });
+    await expect(row.getByRole("button")).toHaveText(["Show large", "Correct", "Copy", "Speak", "Delete"]);
+    const height = async () => (await row.boundingBox())!.height;
+    const before = await height();
+    expect(before, `${width} wide`).toBeLessThan(most);
+    for (const button of await row.getByRole("button").all()) {
+      const box = (await button.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+    await row.getByRole("button", { name: "Copy translation: Sentence 2." }).click();
+    await expect(row.getByRole("button")).toHaveText(["Show large", "Correct", "Copied", "Speak", "Delete"]);
+    expect(await height()).toBe(before);
+    await row.getByRole("button", { name: "Delete translation: Sentence 2." }).click();
+    const asked = row.getByRole("group", { name: "Confirm delete" });
+    await expect(asked).toBeVisible();
+    if (width > 320) expect(await height()).toBe(before); // on the smallest it takes a second line
+    const [yes, no] = await Promise.all(["Yes, delete translation: Sentence 2.", "Cancel"].map((name) => asked.getByRole("button", { name }).boundingBox()));
+    expect(no!.x - yes!.x - yes!.width).toBeGreaterThanOrEqual(8);
+  }
+});
+
 for (const [where, viewport, fontSize] of [
   ["on a small phone with text at twice its size", { width: 320, height: 568 }, 32],
   ["on a phone with text at twice its size", { width: 390, height: 844 }, 32],

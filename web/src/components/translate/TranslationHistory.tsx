@@ -246,32 +246,37 @@ const Row = memo(function Row({
       data-row-id={row.id}
       tabIndex={-1}
       // Laid out only near the screen. Until then it counts as this high, about what it is on a phone.
-      className="flex flex-col gap-3 [contain-intrinsic-size:auto_15rem] [content-visibility:auto]"
+      className="flex flex-col gap-2 pb-2 [contain-intrinsic-size:auto_10rem] [content-visibility:auto] sm:pb-4"
     >
       <p className="text-lg font-medium text-foreground">{text}</p>
-      <SignsRead translation={row} />
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+        <div className="min-w-0 sm:w-full">
+          <SignsRead translation={row} />
+        </div>
         <time dateTime={row.created_at} className="inline-flex items-center gap-1.5 text-muted">
           <IconClock size={16} />
           {timeText(new Date(row.created_at))}
         </time>
-        <Deletable name={`translation: ${text}`} focusId={row.id} onDelete={() => onDelete(row)}>
-          <SentenceActions translation={row} user={user} onCorrected={onCorrected} />
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
-            onClick={async () => setCopied(await onCopy(text))}
-            aria-label={`${copied ? "Copied" : "Copy"} translation: ${text}`}
-          >
-            {copied ? "Copied" : "Copy"}
-          </Button>
-          {canSpeak && (
-            <Button size="sm" variant="ghost" icon={<IconSpeaker size={16} />} onClick={() => onSpeak(text)}>
-              Speak
+        {/* On a phone the words alone, so that all five fit in one line on most, also while one says "Copied". */}
+        <div className="-mr-4 -ml-1.5 max-sm:w-[calc(100%+1.375rem)] max-sm:[&>:not([role=group])]:gap-x-0 max-sm:[&>:not([role=group])>button]:px-1.5 max-sm:[&>div>button]:min-h-11 max-sm:[&>div>button>svg]:hidden [&>[role=group]]:mr-4 [&>[role=group]]:ml-1.5 max-sm:[&>[role=group]]:py-0">
+          <Deletable name={`translation: ${text}`} focusId={row.id} onDelete={() => onDelete(row)}>
+            <SentenceActions translation={row} user={user} onCorrected={onCorrected} />
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
+              onClick={async () => setCopied(await onCopy(text))}
+              aria-label={`${copied ? "Copied" : "Copy"} translation: ${text}`}
+            >
+              {copied ? "Copied" : "Copy"}
             </Button>
-          )}
-        </Deletable>
+            {canSpeak && (
+              <Button size="sm" variant="ghost" icon={<IconSpeaker size={16} />} onClick={() => onSpeak(text)}>
+                Speak
+              </Button>
+            )}
+          </Deletable>
+        </div>
       </div>
     </Card>
   );
