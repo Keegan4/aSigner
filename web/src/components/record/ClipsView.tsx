@@ -150,7 +150,7 @@ function SignClips({
   return (
     <Card as="li" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 className="flex items-baseline gap-3 font-semibold">
+        <h2 className="flex flex-wrap items-baseline gap-x-3 font-semibold">
           {name}
           <span className="text-sm font-normal text-muted tabular-nums">{clipsText(sign.count)}</span>
         </h2>

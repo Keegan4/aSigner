@@ -191,6 +191,11 @@ function cutOff(): string[] {
       break;
     }
   }
+  for (const box of document.querySelectorAll("dl > div")) {
+    const { right } = box.getBoundingClientRect();
+    const past = right - box.parentElement!.getBoundingClientRect().right;
+    if (past > 1) found.push(`the box "${box.textContent}" is ${Math.round(past)} px wider than its place`);
+  }
   const controls = [...document.querySelectorAll("header a:not(.sr-only), header button")].filter((c) => c.checkVisibility());
   const boxes = controls.map((c) => ({ name: c.textContent, box: c.getBoundingClientRect() }));
   boxes.forEach((a, i) => {
@@ -227,7 +232,7 @@ for (const [where, viewport, fontSize] of [
       due: ["A"],
       tried: ["B"],
       attempts: [["A", 0, true], ...Array.from({ length: 4 }, (): [string, number, boolean, string] => ["A", 1, false, "B"])],
-      clips: { A: 1 },
+      clips: { A: 1, UNDERSTAND: 1 },
     });
     const check = async (where: string) => {
       await expect(page.getByText("Loading…")).toHaveCount(0);
