@@ -128,6 +128,7 @@ for (const [who, seed, last] of [
   ["who has done nothing yet", {}, "Start Fingerspelling A-Z"],
   ["with progress", { tried: ["A", "B"] }, "Continue Fingerspelling A-Z"],
   ["with nothing left to do", { tried: [..."ABCEFGHIJ"], attempts: [0, 1, 2, 3, 4].map((i) => ["B", 1, i > 1]) }, "Practise what you missed most"],
+  ["with nothing at all to do", { tried: [..."ABCEFGHIJ"] }, "see your progress"],
   ["with signs due", { due: ["A", "B", "C"], tried: ["D"] }, "3 signs due for review"],
 ] as const) {
   test(`the home page does not jump for somebody ${who}`, async ({ page, api }) => {
@@ -232,6 +233,11 @@ for (const [where, viewport, fontSize] of [
 
   test(`nothing is cut off ${where}`, async ({ page, api, context, consoleErrors }) => {
     test.setTimeout(120_000);
+    await api.reset({ tried: [..."ABCEFGHIJ"] });
+    await page.goto("/");
+    await expect(page.getByRole("main").getByText("You can still translate or see your progress.")).toBeVisible();
+    await page.addStyleTag({ content: `html { font-size: ${fontSize}px }` });
+    expect.soft(await page.evaluate(cutOff), "home with nothing to do").toEqual([]);
     await api.reset({
       translations: 1,
       due: ["A"],

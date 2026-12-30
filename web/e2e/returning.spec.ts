@@ -67,6 +67,25 @@ test("with nothing new and nothing due, home leads to what was missed most", asy
   await expect(main(page).getByRole("link", { name: /^Practise what/ })).toHaveCount(0);
 });
 
+test("with nothing at all to do, home says so and pushes nobody to practise", async ({ page, api, consoleErrors }) => {
+  const newest = [0, 1, 2, 3, 4].map((): [string, number, boolean] => ["A", 1, true]);
+  for (const attempts of [[], newest]) {
+    await api.reset({ tried: [..."ABCEFGHIJ"], attempts });
+    await page.goto("/");
+    const said = main(page).getByRole("paragraph").filter({ hasText: "Nothing is due now." });
+    await expect(said).toHaveText(/^Nothing is due now\. 9 signs come back on \w+ \w+\. You can still translate or see your progress\.$/);
+    await expect(said.getByRole("link", { name: "translate" })).toHaveAttribute("href", "/translate");
+    await expect(said.getByRole("link", { name: "see your progress" })).toHaveAttribute("href", "/progress");
+    // Nothing there looks like the thing to do, and nothing leads to what could cost a sign its mastery.
+    await expect(page.locator("main a.bg-accent, main button.bg-accent").filter({ visible: true })).toHaveCount(0);
+    await expect(main(page).getByRole("link", { name: /^(Browse|Practise|Continue|Start)/ })).toHaveCount(0);
+  }
+  await page.route("**/api/progress/recent?*", (route) => route.fulfill({ status: 404, json: {} }));
+  await page.reload();
+  await expect(main(page)).toContainText("Nothing is due now. 9 signs come back"); // the same when that is not known
+  forgive(consoleErrors, /404 \(Not Found\)/);
+});
+
 test("signing in leads back to where one was", async ({ page, context, consoleErrors }) => {
   const signInHere = page.getByRole("banner").getByRole("link", { name: "Local sign-in" });
   for (const path of ["/review", "/lessons/alphabet", "/lessons/alphabet/practice?sign=2", "/translate", "/progress", "/", "/?sign-in=failed", "/account?deleted"]) {

@@ -6,7 +6,7 @@ import { Suspense, useEffect } from "react";
 import { FindSign } from "@/components/home/FindSign";
 import { SignInFailed } from "@/components/home/SignInFailed";
 import { Badge } from "@/components/ui/Badge";
-import { ButtonLink } from "@/components/ui/Button";
+import { ButtonLink, TextLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Card, cardLinkCover } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -72,7 +72,9 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
     ? { href: `/lessons/${encodeURIComponent(next.lesson.slug)}/learn`, label: next.begun ? "Continue" : "Start", more: next.lesson.title }
     : idle && recent.status === "ready" && recent.data?.lowest.some(canScore)
       ? { href: "/progress/practice", label: "Practise", more: "what you missed most" }
-      : { href: "#lessons", label: "Browse", more: "lessons" };
+      : lessons && progress
+        ? null
+        : { href: "#lessons", label: "Browse", more: "lessons" }; // until they have loaded, or when they do not
 
   return (
     <Shell
@@ -101,7 +103,7 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
             >
               Start with {first.title}
             </ButtonLink>
-          ) : (
+          ) : way ? (
             <ButtonLink
               href={way.href}
               variant={due > 0 && !newFirst ? "secondary" : "primary"}
@@ -113,6 +115,25 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
                 {way.label} <span className={detail}>{way.more}</span>
               </span>
             </ButtonLink>
+          ) : (
+            idle && (
+              // No main button: practice moves reviews now too, and a miss would take a sign's mastery away.
+              // As high as the button that was there, so that nothing moves.
+              <p className="flex min-h-12 flex-col justify-center text-xs text-muted min-[24rem]:text-sm">
+                <span className="text-foreground">Nothing is due now. {later}</span>{" "}
+                <span>
+                  You can still{" "}
+                  <TextLink href="/translate" className="py-1">
+                    translate
+                  </TextLink>{" "}
+                  or{" "}
+                  <TextLink href="/progress" className="py-1">
+                    see your progress
+                  </TextLink>
+                  .
+                </span>
+              </p>
+            )
           )}
           {due > 0 && (
             <ButtonLink
@@ -127,7 +148,7 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
               </span>
             </ButtonLink>
           )}
-          {later && (
+          {later && way && (
             <p className="min-w-0 flex-1 basis-32 self-center pl-1 text-xs text-muted sm:text-sm">
               <span className="max-sm:sr-only">Nothing is due now. </span>
               {later}
