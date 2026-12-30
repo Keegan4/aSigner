@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import Row, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.db import get_db, get_session_factory
@@ -30,15 +31,18 @@ def list_translations(
     never tie, and paging still works if that last row has been deleted since.
     """
     query = (
-        select(Translation)
+        select(
+            Translation.id, Translation.glosses, Translation.sentence, Translation.corrected, Translation.created_at
+        )
         .where(of_user(user.id, before=before or MAX_ID))
         .order_by(Translation.user_id.desc(), Translation.id.desc())
     )
-    rows = db.scalars(query.limit(limit)).all()
-    return [_shown(t) for t in rows]
+    rows = db.execute(query.limit(limit)).all()
+    # Columns and a finished response, as in routes/progress.py.
+    return JSONResponse([{**_shown(row), "created_at": row.created_at.isoformat()} for row in rows])
 
 
-def _shown(t: Translation) -> dict:
+def _shown(t: Translation | Row) -> dict:
     return {
         "id": t.id,
         "glosses": t.glosses,

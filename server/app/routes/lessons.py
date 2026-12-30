@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from sqlalchemy import case, func, null, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.models import Lesson, LessonSign, Sign
@@ -41,26 +42,20 @@ def read_lesson(
     learnt: frozenset[str] | None = Depends(learnt_signs),
 ):
     """`can_score` says whether the model has learnt the sign, null without a model."""
-    lesson = db.scalar(
-        select(Lesson)
-        .where(Lesson.slug == slug)
-        .options(selectinload(Lesson.items).joinedload(LessonSign.sign, innerjoin=True))
-    )
+    lesson = db.execute(select(Lesson.id, Lesson.slug, Lesson.title, Lesson.summary).where(Lesson.slug == slug)).first()
     if lesson is None:
         raise HTTPException(404, "Lesson not found")
-    return {
-        "slug": lesson.slug,
-        "title": lesson.title,
-        "summary": lesson.summary,
-        "signs": [
-            {
-                "id": item.sign.id,
-                "gloss": item.sign.gloss,
-                "description": item.sign.description,
-                "demo_path": item.sign.demo_path,
-                "sign_bank_url": item.sign.sign_bank_url,
-                "can_score": can_score(learnt, item.sign.gloss),
-            }
-            for item in lesson.items
-        ],
-    }
+    signs = db.execute(
+        select(Sign.id, Sign.gloss, Sign.description, Sign.demo_path, Sign.sign_bank_url)
+        .join(LessonSign, LessonSign.sign_id == Sign.id)
+        .where(LessonSign.lesson_id == lesson.id)
+        .order_by(LessonSign.position)
+    )
+    return JSONResponse(  # columns and a finished response, as in routes/progress.py
+        {
+            "slug": lesson.slug,
+            "title": lesson.title,
+            "summary": lesson.summary,
+            "signs": [{**sign._mapping, "can_score": can_score(learnt, sign.gloss)} for sign in signs],
+        }
+    )

@@ -41,9 +41,12 @@ engine = make_engine(get_settings().database_url)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 
-def get_session_factory() -> sessionmaker[Session]:
+async def get_session_factory() -> sessionmaker[Session]:
     """For code that outlives a request, such as a socket: it opens a session for
     each piece of work, in a thread, so no connection is held in between.
+
+    `async`, as every dependency that waits for nothing: FastAPI runs a plain one in
+    a thread, and handing it over costs more than the work (docs/capacity.md).
 
     Tests override this one dependency to point everything at their database."""
     return SessionLocal

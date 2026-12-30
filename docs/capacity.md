@@ -42,8 +42,26 @@ time that the lock was held, at N = 80 (py-spy; the load client used a quarter o
 
 Receiving looks small there, but around each message are calls to the system and the event loop that py-spy counts elsewhere.
 
+The 23% at N = 80, which is 20 requests a second and 7 attempts, are made up of: storing an attempt 8%, FastAPI and uvicorn 5%,
+the routes themselves 5%, handing work to threads 4%, the session check 2%, the cookie's signature 0.5%.
+Milliseconds of processor time for one request, medians of seven parts with the range, both servers side by side:
+
+| | Before | Now |
+|---|---|---|
+| `/api/me` | 2.4 (2.3-2.6) | 2.1 (2.0-2.5) |
+| `/api/progress` | 3.6 (3.5-3.8) | 3.3 (3.1-3.5) |
+| `/api/progress/recent` | 5.4 (5.0-5.8) | 4.7 (4.2-5.0) |
+| `/api/lessons` | 3.2 (3.1-3.4) | 3.0 (2.7-3.1) |
+| `/api/lessons/alphabet` | 4.1 (3.9-4.9) | 3.0 (2.8-3.1) |
+| `/api/translations?limit=50` | 4.4 (4.2-4.6) | 3.6 (3.4-4.1) |
+
+With people signing beside it (seven runs each at N = 80) none of that shows: 115% and 117% of a core, and the same backlog,
+scores and pages. It does not change how many people a server holds. What is left is spread thinly over FastAPI and SQLAlchemy.
+
 What was tried:
 
+- **Kept:** what only looks something up for a route is `async`, so that it is not handed to a thread; lessons and translations are read
+  as columns and answered as they are, without FastAPI going through each value; the ids of all signs are not read for `recent`.
 - **Kept:** a frame is normalised with fewer calls to numpy (25 instead of 68 µs, the same numbers to the last bit).
   Alone, one process kept up at 96 in three runs of five instead of none.
 - **Kept:** the browser sends three frames in a message, which took 10% to 17% off the CPU and made it five of five.

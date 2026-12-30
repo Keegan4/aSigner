@@ -19,7 +19,7 @@ from app.services.sessions import signed_in_user
 TakeId = Annotated[str, Query(pattern="^[0-9a-f]{32}$")]
 
 
-def session_user_id(
+async def session_user_id(
     request: Request, x_user_id: Annotated[int | None, Header()] = None
 ) -> int:
     """The id in the session cookie, whose session may have ended and whose account may be gone.
@@ -47,7 +47,7 @@ def current_user(
     return user
 
 
-def learnt_signs(
+async def learnt_signs(
     recogniser: Recogniser | UnusableModel | None = Depends(get_recogniser),
 ) -> frozenset[str] | None:
     """The glosses the installed model can score, or None without a usable model."""

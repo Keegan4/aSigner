@@ -72,7 +72,6 @@ def list_recent(
     the model's own test of a sign that it often misreads (`weak_at`).
     """
     recent = recent_practice(db, user.id, zone_for(timezone), now())
-    ids = {gloss: sign_id for sign_id, gloss in db.execute(select(Sign.id, Sign.gloss))}  # at once, not one by one
     for sign in recent["lowest"]:
         gloss, readings = sign["gloss"], sign.pop("readings")
         sign["can_score"] = can_score(learnt, gloss)
@@ -83,6 +82,8 @@ def list_recent(
         others = [(n, label) for label, n in readings.items() if label not in (gloss, IDLE_LABEL) and label in learnt]
         times, other = max(others, default=(0, ""))
         if mixed_up(times, readings.total(), misread_share(recogniser, gloss)):
-            if other in ids:  # a model may know signs that no lesson has
-                sign["mixed_with"] = {"sign_id": ids[other], "gloss": other, "times": times}
+            # Rarely so, and never for more than SHOWN signs. A model may know signs that no lesson has.
+            other_id = db.scalar(select(Sign.id).where(Sign.gloss == other))
+            if other_id is not None:
+                sign["mixed_with"] = {"sign_id": other_id, "gloss": other, "times": times}
     return recent
