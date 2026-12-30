@@ -2,7 +2,7 @@ import contextlib
 import threading
 import time
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from types import SimpleNamespace
 
 import numpy as np
@@ -16,7 +16,7 @@ from app.recognition.features import FRAME_SIZE
 from app.recognition.recogniser import get_recogniser
 from app.routes import training as training_route
 from app.services import discarded
-from app.services.training import TrainingError, add_sign, contributor_id, discard_take, save_sample
+from app.services.training import TrainingError, add_sign, contributor_id, discard_take, remove_sign, save_sample
 from app.takes import report
 
 ME = {"X-Contributor": "a" * 32}
@@ -183,9 +183,16 @@ def test_the_owner_sees_who_sent_how_much_and_what_to_ask_for(client, db_factory
     post(client, take(), label="WAVE", headers=OTHER)
     me, other = (contributor_id(h["X-Contributor"]) for h in (ME, OTHER))
     assert said().startswith("21 takes from 2 browsers.")
-    assert f"{me}: 20 takes\n  A 10, WAVE 10\n\n{other}: 1 take\n  WAVE 1\n" in said()
+    assert f"{me}: 20 takes\n  A 10, WAVE 10\n\n{other}: 1 take\n  WAVE 1 of 10\n\n10 takes of a sign are enough" in said()
     assert "/train?signs=NO-SIGN&takes=10\n" in said()  # a second person has given enough of A
-    assert "WAVE&takes" in said()  # and one is not two
+    assert f"{unknown[-1]}&takes" in said()  # two people are needed
+    assert f"Ask somebody who is not {me}:\n  https://train.example.org/train?signs=WAVE&takes=10\n  (about a minute" in said()
+
+    for label in (*unknown, "WAVE", "_idle"):
+        for headers in (ME, OTHER):
+            for seed in range(10):
+                post(client, take(seed=seed), label=label, headers=headers)
+    assert said().endswith("Next: train the model (deploy/training-vm/README.md, 6).")
 
 
 def test_only_unrecorded_custom_signs_can_be_removed(client):
@@ -200,6 +207,36 @@ def test_only_unrecorded_custom_signs_can_be_removed(client):
 
 
 TAKE = "0123456789abcdef" * 2
+
+
+@pytest.mark.parametrize("first", ["take", "removal"])
+def test_a_sign_that_is_removed_as_its_first_take_is_saved_does_not_leave_the_take_behind(client, db_factory, first):
+    client.post("/api/training/signs", json={"label": "wave"})
+
+    def attempt(change, *args):
+        with db_factory() as db:
+            try:
+                change(db, *args)
+            except TrainingError as e:
+                return e.status
+
+    save, remove = (save_sample, "WAVE", 30, take(), "tme", TAKE), (remove_sign, "WAVE")
+    one, other = (save, remove) if first == "take" else (remove, save)
+    writes = "INSERT INTO training_samples" if first == "take" else "DELETE FROM training_signs"
+    with ThreadPoolExecutor(1) as pool:
+        second = []
+
+        def meanwhile(conn, cursor, statement, *_):
+            # The first has looked, and is about to write: time enough for the other, unless it has to wait.
+            if statement.startswith(writes) and not second:
+                second.append(pool.submit(attempt, *other))
+                wait(second, timeout=0.5)
+
+        event.listen(db_factory.kw["bind"], "before_cursor_execute", meanwhile)
+        assert attempt(*one) is None
+        assert second[0].result() == (409 if first == "take" else 404)
+    labels = {r["label"] for r in client.get("/api/training/signs").json()}
+    assert ("WAVE" in labels, counts(client)) == ((True, {"WAVE": (1, 0)}) if first == "take" else (False, {}))
 
 
 def send(client, headers=ME, label="A", seed=1):

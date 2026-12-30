@@ -12,7 +12,7 @@ import hmac
 import re
 from dataclasses import dataclass
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -119,12 +119,22 @@ def list_signs(
     ]
 
 
+def _always_there(db: Session, label: str) -> bool:
+    return label == IDLE_LABEL or db.scalar(select(Sign.id).where(Sign.gloss == label)) is not None
+
+
 def is_collectable(db: Session, label: str) -> bool:
-    if label == IDLE_LABEL:
-        return True
-    if db.scalar(select(Sign.id).where(Sign.gloss == label)) is not None:
+    if _always_there(db, label):
         return True
     return db.scalar(select(TrainingSign.id).where(TrainingSign.label == label)) is not None
+
+
+def _hold(db: Session, label: str) -> bool:
+    """False if no such sign was added here. Else nobody else can remove it, or save a take of it, before the
+    commit: a sign may be removed at the moment its first take is saved. An update that changes nothing, because
+    SQLite has no SELECT ... FOR UPDATE."""
+    same = update(TrainingSign).where(TrainingSign.label == label).values(description=TrainingSign.description)
+    return db.execute(same, execution_options={"synchronize_session": False}).rowcount > 0
 
 
 def add_sign(db: Session, raw_label: str, description: str) -> TrainingSign:
@@ -149,13 +159,12 @@ def add_sign(db: Session, raw_label: str, description: str) -> TrainingSign:
 def remove_sign(db: Session, label: str) -> None:
     """Only a sign added here, and only while nobody has recorded it, so a typo can
     be fixed without anyone being able to wipe out others' takes."""
-    sign = db.scalar(select(TrainingSign).where(TrainingSign.label == label))
-    if sign is None:
+    if not _hold(db, label):
         raise TrainingError(404, "Only signs added on this page can be removed.")
     taken = db.scalar(select(func.count()).where(TrainingSample.label == label))
     if taken:
         raise TrainingError(409, f"{label} already has {taken} takes, so it stays.")
-    db.delete(sign)
+    db.execute(delete(TrainingSign).where(TrainingSign.label == label))
     db.commit()
 
 
@@ -171,12 +180,12 @@ def save_sample(
         raise TrainingError(410, "This take was discarded.")
     if take and (sent := _find_take(db, contributor, take)):
         return sent
-    if not is_collectable(db, label):
-        raise TrainingError(404, "Unknown sign. Add it to the list first.")
     try:
         frames = decode_take(body)
     except ValueError as e:
         raise TrainingError(400, str(e)) from e
+    if not (_always_there(db, label) or _hold(db, label)):
+        raise TrainingError(404, "Unknown sign. Add it to the list first.")
     sample = TrainingSample(
         label=label,
         frames=frames.astype("<f4").tobytes(),
