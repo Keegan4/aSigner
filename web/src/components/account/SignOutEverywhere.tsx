@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Failed, type Failure } from "@/components/ui/States";
 import { actingAs, isOtherUser, problem, request } from "@/lib/request";
+import { SIGNED_IN_LATELY, storedFlag } from "@/lib/storedFlag";
 
 const UNSURE = "You may still be signed in. Trying again does no harm.";
 
@@ -20,6 +21,7 @@ export function SignOutEverywhere({ userId }: { userId: number }) {
       const { ok, status } = await request("/api/auth/logout-everywhere", { method: "POST", headers: actingAs(userId) });
       // 401: it was done already, and only the answer was lost, or it was done in another browser.
       if (ok || status === 401) {
+        storedFlag(SIGNED_IN_LATELY, false).set(false);
         window.location.assign(new URL("/", window.location.href)); // as in useSession, so that nothing personal stays
         return;
       }

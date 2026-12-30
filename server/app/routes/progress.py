@@ -25,7 +25,8 @@ def list_progress(
 
     `can_score` says whether the model has learnt the sign, null without a model. One that it
     has not learnt, as after a retraining on fewer signs, is never due: no attempt could clear
-    it. Its review date is kept for a model that knows it again.
+    it. Its review date is kept for a model that knows it again. `user_id` tells a page that asked
+    before it knew who is signed in whose this is.
     """
     rows = db.execute(
         select(Sign.id, Sign.gloss, Sign.category, Progress.mastery, Progress.streak, Progress.next_review_at)
@@ -39,6 +40,7 @@ def list_progress(
     # does not go through value by value first, are a third more of these a second.
     return JSONResponse(
         {
+            "user_id": user.id,
             "max_mastery": MAX_MASTERY,
             "signs": [
                 {

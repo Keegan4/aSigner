@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useEffect } from "react";
+import { type ReactNode, Suspense, useEffect, useState } from "react";
 
 import { FindSign } from "@/components/home/FindSign";
 import { SignInFailed } from "@/components/home/SignInFailed";
@@ -25,11 +25,11 @@ import { getJson, type LessonSummary, type Progress } from "@/lib/api";
 import { canScore, nextLesson, practised, reviewFirst } from "@/lib/guided";
 import { loadRecent } from "@/lib/recent";
 import { comeBack } from "@/lib/review";
-import { SIGNED_IN_BEFORE } from "@/lib/storedFlag";
+import { SIGNED_IN_BEFORE, SIGNED_IN_LATELY, storedFlag } from "@/lib/storedFlag";
 
 /** `ahead`: the lessons as they are in the HTML, until the browser has asked for itself. */
 export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
-  const { me, failed } = useSession();
+  const { me, openedFor, failed } = useSession();
   // Signing in lasts two weeks, and who comes back after that is not to think that their progress is gone.
   const [before, setBefore] = useStoredFlag(SIGNED_IN_BEFORE, false);
   useEffect(() => {
@@ -38,12 +38,16 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
   const signedOut = before && me === null && !failed;
   const { state, retry } = useLoad(() => getJson<LessonSummary[]>("/api/lessons"));
   const lessons = state.status === "ready" ? (state.data ?? []) : state.status === "loading" ? ahead : null;
+  // Asked for together with who is signed in where that is likely somebody, and after it where most are nobody.
+  const [together] = useState(() => me === undefined && storedFlag(SIGNED_IN_LATELY, false).get());
   // Read-only, for the per-lesson bars; without it the cards simply show no progress.
-  const mine = useLoad(async () => (me ? getJson<Progress>("/api/progress") : null), {
-    key: String(me?.id),
+  const mine = useLoad(async () => (me || (together && me === undefined) ? getJson<Progress>("/api/progress") : undefined), {
+    key: together && (me === undefined || me?.id === openedFor) ? "first" : String(me?.id), // the first need not ask twice
     fresh: () => true,
   });
-  const progress = me && mine.state.status === "ready" ? mine.state.data : null;
+  const asking = mine.state.status === "loading" || (mine.state.status === "ready" && mine.state.data === undefined);
+  const theirs = me && mine.state.status === "ready" ? mine.state.data : null;
+  const progress = theirs && (theirs.user_id ?? me!.id) === me!.id ? theirs : null;
 
   const first = lessons?.[0];
   const due = me ? (progress?.signs.filter((s) => s.due).length ?? 0) : 0;
@@ -51,7 +55,11 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
   // With nothing new and nothing due there is still what was missed most lately, which moves no review.
   const idle = Boolean(lessons && progress && !next && due === 0);
   const { state: recent } = useLoad(async () => (idle ? loadRecent() : null), { key: String(idle) });
-  const waiting = idle && (recent.status === "loading" || (recent.status === "ready" && !recent.data));
+  // Until it is known what is next for whom, neither a newcomer's button nor another is right.
+  const waiting =
+    me === undefined
+      ? before
+      : (me !== null && asking) || (idle && (recent.status === "loading" || (recent.status === "ready" && !recent.data)));
   const newFirst = next !== null && !reviewFirst(progress!);
   // Both buttons open the camera, but not for an attempt that can be scored where the model knows none
   // of the lesson's signs or there is no model. There is progress only for who is signed in.
@@ -93,16 +101,20 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
                 You are signed out. Your progress is kept.
               </p>
             </>
-          ) : first && (!progress || waiting) ? (
-            <ButtonLink
-              href={`/lessons/${encodeURIComponent(first.slug)}?start`} // the lesson goes on from there once signed in
-              variant="primary"
-              size="lg"
-              className="max-sm:px-4"
-              iconAfter={<IconArrowRight size={18} />}
-            >
-              Start with {first.title}
-            </ButtonLink>
+          ) : waiting ? (
+            <Skeleton className="h-12 w-56" />
+          ) : first && !me && !before ? (
+            <ForNewcomers>
+              <ButtonLink
+                href={`/lessons/${encodeURIComponent(first.slug)}?start`} // the lesson goes on from there once signed in
+                variant="primary"
+                size="lg"
+                className="max-sm:px-4"
+                iconAfter={<IconArrowRight size={18} />}
+              >
+                Start with {first.title}
+              </ButtonLink>
+            </ForNewcomers>
           ) : way ? (
             <ButtonLink
               href={way.href}
@@ -227,6 +239,27 @@ export function Home({ ahead }: { ahead: LessonSummary[] | null }) {
         </ul>
       </section>
     </Shell>
+  );
+}
+
+/**
+ * The home page's HTML is the same for everybody. This keeps out of sight what is not for whoever has been signed in
+ * here, from before the page's code is there until that puts something else in its place.
+ */
+function ForNewcomers({ children }: { children: ReactNode }) {
+  return (
+    <div className="contents" suppressHydrationWarning>
+      <script
+        // As in Next's guide to preventing a flash before hydration: it runs from the HTML alone. First, or the
+        // browser may show what is before it.
+        type={typeof window === "undefined" ? "text/javascript" : "text/plain"}
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{
+          __html: `try{if(localStorage.getItem("asigner.${SIGNED_IN_BEFORE}")==="1")document.currentScript.parentElement.style.visibility="hidden"}catch{}`,
+        }}
+      />
+      {children}
+    </div>
   );
 }
 

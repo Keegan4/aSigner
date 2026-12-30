@@ -7,6 +7,7 @@ import { useLoad } from "@/hooks/useLoad";
 import { getJson, type Me } from "@/lib/api";
 import { onOtherUser } from "@/lib/otherUser";
 import { request } from "@/lib/request";
+import { SIGNED_IN_LATELY, storedFlag } from "@/lib/storedFlag";
 
 export type Session = {
   /** undefined while loading, null when signed out or the server is not reachable. */
@@ -39,6 +40,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   if (me && openedFor === null) setOpenedFor(me.id);
 
   const failed = state.status === "error";
+  useEffect(() => {
+    if (state.status === "ready") storedFlag(SIGNED_IN_LATELY, false).set(state.data !== null);
+  }, [state]);
   // Nothing but the name changes here: what a page holds, such as takes not yet saved, is not to be lost.
   useEffect(() => {
     let asking = false;
@@ -83,6 +87,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const res = await request("/api/auth/logout", { method: "POST" }).catch(() => null);
     if (!res?.ok) return false;
     signedOut.current = true;
+    storedFlag(SIGNED_IN_LATELY, false).set(false);
     // A full page load of the home page (not a client-side navigation), so nothing personal stays on screen.
     window.location.assign(new URL("/", window.location.href));
     return true;

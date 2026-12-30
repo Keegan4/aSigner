@@ -11,6 +11,11 @@ export type StoredFlag = {
 
 /** Somebody with an account has used this browser. Only that is kept, not who. */
 export const SIGNED_IN_BEFORE = "signed-in-before";
+/**
+ * Somebody was signed in when this browser last heard. So a page may ask for what is theirs together with who they
+ * are, which for everybody else would only be refused.
+ */
+export const SIGNED_IN_LATELY = "signed-in-lately";
 
 const flags = new Map<string, StoredFlag>();
 

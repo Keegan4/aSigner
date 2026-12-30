@@ -52,7 +52,12 @@ export type Translation = {
   corrected?: string | null;
   created_at: string;
 };
-export type Progress = { max_mastery: number; signs: SignProgress[] };
+export type Progress = {
+  /** Whose it is. Older servers do not say. */
+  user_id?: number;
+  max_mastery: number;
+  signs: SignProgress[];
+};
 
 /**
  * WebSockets connect straight to the API server (Next rewrites only proxy HTTP).
