@@ -180,7 +180,8 @@ export function TakeRecorder({
   const minutes = minutesToGo(unlearnt);
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-[auto_1fr]">
+    // Beside the list the camera is only as large as leaves Record in view under it.
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[min(60%,max(24rem,calc((100svh-25rem)*4/3)))_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
       <div className="lg:col-start-2 lg:row-start-1">
         <CaptureSign
           label={name}
@@ -189,9 +190,6 @@ export function TakeRecorder({
           countText={countText(sign)}
           details={details?.(sign)}
         >
-          {sign.learnt === false && (
-            <p className="text-sm text-muted">The model has not learnt this sign yet, so its takes help most.</p>
-          )}
           {about?.(sign)}
         </CaptureSign>
       </div>
@@ -223,7 +221,7 @@ export function TakeRecorder({
         </div>
 
         <div className="flex flex-col gap-1">
-          <p ref={line} tabIndex={-1} role="status" className="text-lg font-medium text-foreground outline-none">
+          <p ref={line} tabIndex={-1} role="status" className="font-medium text-foreground outline-none">
             {prompt}
           </p>
           <CameraNote noHand={noHand} starting={!cameraRuns} />
@@ -293,11 +291,14 @@ export function TakeRecorder({
           }}
         />
 
-        <p className="text-sm text-muted">
-          Each take is {CLIP_SECONDS === 1 ? "one second" : `${CLIP_SECONDS} seconds`}. Between takes, change your
-          distance, position and hand angle a little, with your shoulders and hands always in the picture. Use the
-          hand you usually sign with. {privacy}
-        </p>
+        <div className="flex flex-col gap-2 text-sm text-muted">
+          <p>
+            Each take is {CLIP_SECONDS === 1 ? "one second" : `${CLIP_SECONDS} seconds`}. Between takes, change your
+            distance, position and hand angle a little, with your shoulders and hands always in the picture. Use the
+            hand you usually sign with.
+          </p>
+          <p>{privacy}</p>
+        </div>
       </div>
 
       <Card

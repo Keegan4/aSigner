@@ -117,6 +117,17 @@ test("a session ends with its score and what to do next in view", async ({ page 
   await whole(page.getByRole("button", { name: "Next 5 signs" }));
 });
 
+test("Record is in view on a small laptop where takes are made, without scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const path of ["/train", "/train?signs=A,B&takes=2", "/record"]) {
+    await page.goto(path);
+    const button = page.getByRole("button", { name: "Record", exact: true });
+    await expect(button).toBeEnabled(); // the page runs, and the camera with it
+    await expect(button).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  }
+});
+
 test("what sets the ways through a lesson apart is said without pushing its signs down", async ({ page }) => {
   for (const [width, height] of [[390, 664], [640, 400]]) {
     await page.setViewportSize({ width, height });

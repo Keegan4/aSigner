@@ -456,13 +456,12 @@ function AddSignForm({ onAdd }: { onAdd: (label: string, description: string) =>
 function CodeForm({ asked, onSubmit }: { asked: Asked | null; onSubmit: (code: string) => Promise<string | null> }) {
   return (
     <>
-      <div className="flex max-w-2xl flex-col gap-4 leading-relaxed">
+      <div className="flex max-w-2xl flex-col gap-3">
+        <p>You make signs to your camera, and a sign model learns from them to read Singapore Sign Language.</p>
         <p>
-          You make signs to your camera, and a sign model learns from them to read Singapore Sign Language. The page
-          shows which sign to make. Press Record, wait for 3, 2, 1, and make the sign. Each recording is one second and
-          is called a take. {asked ? "“Keep going” is switched on:" : "With “Keep going” switched on,"} the next one
-          starts by itself, so you need not touch the phone: stand it up, so that both hands are free, and step back
-          until your head, shoulders and hands are in the picture.
+          The page shows a sign. Press Record, wait for 3, 2, 1, and make it: one second, called a take.{" "}
+          {asked ? "“Keep going” is switched on:" : "With “Keep going” switched on,"} the next one starts by itself. So
+          stand the phone up, and step back until your head, shoulders and hands are in the picture.
         </p>
         {asked && (
           <p className="font-medium">
@@ -472,17 +471,19 @@ function CodeForm({ asked, onSubmit }: { asked: Asked | null; onSubmit: (code: s
           </p>
         )}
         <p>
-          You can stop at any time and go on another day, with the same link, phone and browser. There you can also
-          delete all your takes. A model that has learnt from them before stays as it is.
+          You can stop at any time, and go on another day or delete all your takes with the same link, phone and
+          browser. A model that has learnt from them before stays as it is.
         </p>
         <p>{PRIVACY}</p>
-        <p>If a chat app opened this page, open the link in Safari or Chrome instead. The camera works best there.</p>
       </div>
       <CodeCard onSubmit={onSubmit}>
         <p className="text-sm text-muted">
           If you agree to this, type the code. The person who sent you this page has it.
         </p>
       </CodeCard>
+      <p className="max-w-2xl text-sm text-muted">
+        If a chat app opened this page, open the link in Safari or Chrome, where the camera works best.
+      </p>
     </>
   );
 }
@@ -516,7 +517,6 @@ function CodeCard({ onSubmit, children }: { onSubmit: (code: string) => Promise<
   return (
     <Card
       as="form"
-      padding="lg"
       className="flex max-w-md flex-col gap-4"
       onSubmit={async (e) => {
         e.preventDefault();
@@ -526,6 +526,7 @@ function CodeCard({ onSubmit, children }: { onSubmit: (code: string) => Promise<
         setBusy(false);
       }}
     >
+      {children}
       <Field label="Access code" error={wrong ?? undefined}>
         <Input
           value={value}
@@ -539,7 +540,6 @@ function CodeCard({ onSubmit, children }: { onSubmit: (code: string) => Promise<
       <Button type="submit" variant="primary" loading={busy} className="self-start">
         Continue
       </Button>
-      {children}
     </Card>
   );
 }

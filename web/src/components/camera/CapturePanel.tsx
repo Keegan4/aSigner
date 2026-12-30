@@ -34,10 +34,10 @@ export function CaptureSign({
 }) {
   const done = count >= target;
   return (
-    <Card as="section" aria-label="Sign to record" className="flex flex-col gap-4">
+    <Card as="section" aria-label="Sign to record" className="flex flex-col gap-3 sm:gap-4">
       <div className="flex flex-col gap-1">
         <p className="text-sm font-medium text-muted">Sign to record</p>
-        <p className="font-mono text-6xl leading-none font-semibold tracking-tight break-all text-foreground sm:text-7xl">
+        <p className="font-mono text-5xl leading-none font-semibold tracking-tight break-all text-foreground sm:text-7xl">
           {label}
         </p>
       </div>
@@ -134,7 +134,7 @@ export function CaptureControls({
           checked={handsFree}
           onChange={(e) => onHandsFree(e.target.checked)}
           label="Keep going"
-          description="Take after take, then the next sign that needs them"
+          description="Take after take, sign after sign"
         />
         <Button
           size="sm"
@@ -144,6 +144,7 @@ export function CaptureControls({
           loading={undoing}
           {...(saving && { "aria-disabled": true })}
           icon={<IconTrash size={16} />}
+          className="-mr-3 ml-auto"
         >
           Delete last take
         </Button>
