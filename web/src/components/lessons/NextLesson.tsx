@@ -30,7 +30,7 @@ export function NextLesson({ main = true, otherwise }: { main?: boolean; otherwi
         </ButtonLink>
       ) : (
         state.status === "loading" && (
-          <Button {...look} disabled>
+          <Button {...look} loading>
             Continue
           </Button>
         )

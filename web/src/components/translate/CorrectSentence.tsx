@@ -14,6 +14,9 @@ import { shownText } from "@/lib/translation";
 /** MAX_SENTENCE_CHARS in server/app/services/sentence.py. */
 const MOST = 500;
 
+/** The last thing asked for each translation. One given up by closing this may be answered after the next. */
+const asked = new Map<number, symbol>();
+
 /** Why the server did not keep it. */
 const REFUSED: Record<number, string> = {
   401: "You are signed out. Sign in again to correct this sentence.",
@@ -45,6 +48,8 @@ export function CorrectSentence({
   async function keep(corrected: string | null) {
     setBusy(true);
     setError(null);
+    const mine = Symbol();
+    asked.set(translation.id, mine);
     try {
       const answer = await request(`/api/translations/${translation.id}`, {
         method: "PATCH",
@@ -52,13 +57,13 @@ export function CorrectSentence({
         body: JSON.stringify({ corrected }),
       });
       if (answer.ok) {
-        onCorrected(answer.json<Translation>());
+        if (asked.get(translation.id) === mine) onCorrected(answer.json<Translation>());
         return dialog.current?.close();
       }
       setError(REFUSED[answer.status] ?? "The correction could not be saved. Try again.");
     } catch (e) {
       if (isOtherUser(e)) setOtherUser(true);
-      else setError(`${problem(e)} The correction is not saved.`);
+      else setError(`${problem(e)} The correction may not have been saved. Try again.`);
     }
     setBusy(false);
   }

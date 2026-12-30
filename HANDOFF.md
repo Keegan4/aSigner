@@ -120,7 +120,7 @@ Another tab shares the cookie.
 
 ### Loading and connections
 
-- Requests end after 15 s (uploads after 60 s) with a sentence to show. `experimental.useOffline` in `next.config.ts` keeps links followed offline inside the app.
+- Requests end after 15 s (uploads after 60 s) with a sentence to show. The server may have done what was asked all the same, so do not say that it was not. `experimental.useOffline` in `next.config.ts` keeps links followed offline inside the app.
 - A page loads again whenever it is come back to inside the app. Coming back to the tab, or to the app on a phone, does it only for what says `fresh`: what is due, on home, progress and an empty review. After a failure there is "Try again". Being back online does the same, and so does coming back to the tab once the server answers again.
 - Change what is shown only through `setData`. An answer from before a change is dropped and asked for again: at once, and if that is overtaken too, when nothing has changed for 10 s, or a run on `/record` would ask after every take.
 - A page that holds more than it loaded (a session, a quiz, takes, a list with more loaded) says `stay`, and keeps it when a later load fails. Not after a 409: it is somebody else's then. Lists of one's own things to delete from share `useOwnList`.

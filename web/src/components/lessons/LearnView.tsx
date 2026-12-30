@@ -97,7 +97,7 @@ function Next({
   return (
     <Button
       variant="primary"
-      disabled={!queue}
+      loading={!queue}
       iconAfter={<IconArrowRight size={18} />}
       onClick={() => queue && go(queue)}
     >

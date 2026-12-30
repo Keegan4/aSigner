@@ -323,6 +323,7 @@ function Account({
 }) {
   const { me, failed, retry, devLogin, signOut } = session;
   const [stuck, setStuck] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   if (failed) {
     return (
       <>
@@ -352,7 +353,18 @@ function Account({
             {me.name || me.email}
           </Link>
         </span>
-        <Button size="sm" variant="ghost" icon={<IconSignOut size={16} />} onClick={async () => setStuck(!(await signOut()))}>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<IconSignOut size={16} />}
+          loading={leaving}
+          onClick={async () => {
+            setLeaving(true);
+            if (await signOut()) return; // the home page is on its way
+            setStuck(true);
+            setLeaving(false);
+          }}
+        >
           {stuck ? "Sign out failed. Try again" : "Sign out"}
         </Button>
       </>
