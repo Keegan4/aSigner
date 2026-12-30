@@ -56,7 +56,8 @@ test("a lesson that is done says so, and leaves the signs that cannot be scored"
   await expect(page.getByText("Nothing left to do here for now.")).toBeVisible();
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Lessons" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Browse lessons" })).toBeVisible();
+  await expect(page.getByRole("main").filter({ visible: true })).toContainText(/Nothing is due now\. 9 signs come back on \w+ \w+\. You can still translate/);
+  await expect(page.getByRole("main").filter({ visible: true }).getByRole("link", { name: /^(Browse|Start|Continue|Practise)/ })).toHaveCount(0);
 
   await api.reset({ tried: [..."ABCEFGHI"], due: ["J"] });
   await page.goto("/lessons/alphabet");
