@@ -89,8 +89,22 @@ function OtherUserNote() {
   );
 }
 
+/**
+ * Next also takes it for being offline when the browser breaks off a request, as Safari does with those under way when
+ * a download begins, and finds out within 0.7 s that it was not. Said at once, that would be wrong and move the page.
+ */
 function OfflineNote() {
-  const offline = useOffline();
+  const supposed = useOffline();
+  const [lasting, setLasting] = useState(false);
+  useEffect(() => {
+    if (!supposed) return;
+    const timer = setTimeout(() => setLasting(true), navigator.onLine ? 1000 : 0);
+    return () => {
+      clearTimeout(timer);
+      setLasting(false);
+    };
+  }, [supposed]);
+  const offline = supposed && lasting;
   return (
     <p
       role="status"
