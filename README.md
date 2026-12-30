@@ -39,7 +39,7 @@ Video never leaves the browser. Only landmark coordinates are sent. Progress and
 
 ## Run locally
 
-The commands are for Windows. On Linux and macOS it is `.venv/bin/python` instead of `.venv/Scripts/python`, here and below.
+You need Python 3.13 and Node.js 24, the versions it is tested with. The commands are for Windows. On Linux and macOS it is `python3 -m venv .venv` for the first, and `.venv/bin/python` instead of `.venv/Scripts/python`, here and below.
 
 Server (uses a local SQLite file, `server/asigner.db`, unless `DATABASE_URL` is set):
 
@@ -52,7 +52,7 @@ python -m venv .venv
 .venv/Scripts/python -m uvicorn app.main:app --port 8000
 ```
 
-Web:
+Web, in a second terminal:
 
 ```bash
 cd web
@@ -60,7 +60,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000. To practise you have to [sign in](#signing-in).
 
 Browser tests, with the server's Python environment active:
 
@@ -70,13 +70,15 @@ npx playwright install chromium   # once
 npm run e2e
 ```
 
-### Google sign-in
+### Signing in
+
+**Without Google**, on your own machine: copy `.env.example` to `.env`, set `DEV_LOGIN=true` in it, start the server again and press "Local sign-in" at the top of the page. It signs in a made-up user, and is there only while `FRONTEND_URL` is localhost.
+
+**With Google:**
 
 1. In Google Cloud Console, create an OAuth client of type "Web application".
 2. Add the redirect URI `http://localhost:3000/api/auth/callback`.
 3. Copy `.env.example` to `.env`, fill in `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and a long random `SESSION_SECRET`, and start the server again.
-
-To try the app on your own machine without Google, set `DEV_LOGIN=true` in `.env` instead: "Sign in" then signs in a made-up local user. It is ignored unless `FRONTEND_URL` is localhost.
 
 ### Docker
 
@@ -132,7 +134,7 @@ The clips belong to the same backup as the database, because a clip names its si
 
 4. http://localhost:3000/api/ready should say `true` twice. Then sign in and practise a sign.
 
-The server migrates the database when it starts (under a second with a million attempts), and the web app waits for it. Everybody stays signed in. Pages open meanwhile connect again by themselves, keep a take that could not be saved, and get the new version when they are reloaded. Not so those from versions before 27 December 2026: practice and translation have to be reloaded, the signs of a sentence that was not finished are gone, and so is a take recorded in those seconds (`/record` then stays at "Saving…").
+The server migrates the database when it starts (under a second with a million attempts), and the web app waits for it. Everybody stays signed in. Pages open meanwhile connect again by themselves, keep a take that could not be saved, and get the new version when they are reloaded. Not so those from versions before 27 December 2026: practice and translation have to be reloaded, the signs of a sentence that was not finished are gone, and so is a take recorded in those seconds (`/record` then stays at "Saving…" or says that it was not saved).
 
 - Each update leaves about 0.4 GB of the last build behind, more when packages have changed. Once the new version works: `docker image prune -f && docker builder prune -f`.
 - A model you trained shows up in git as a change. If `git pull` refuses because of it, move it away, run `git checkout -- server/models/signs.onnx`, pull, and move it back.
@@ -219,7 +221,7 @@ docker compose exec postgres createdb -U asigner asigner
 
 ## Training the sign model
 
-1. Sign in, with [Google or without](#google-sign-in).
+1. [Sign in](#signing-in).
 2. Open `/record` and record takes for each sign. The signs that need takes most come first, and "Keep going" records one take after another without touching the keyboard. Aim for 25 per sign, and vary distance, position and hand angle. Have your hand in view before the countdown ends: a take with no hand for more than half of it is not saved unless you ask for it. `/record/clips` marks such clips from before. Clips are saved under `server/data/clips/`.
 3. Train and export:
 
