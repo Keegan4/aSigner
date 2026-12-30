@@ -84,3 +84,38 @@ def test_neutral_face_is_ambiguous_but_valid_zero_hand_coordinates_are_not_missi
     assert out[COORDINATE_SIZE + 5] == 0
     assert out[COORDINATE_SIZE] == 1
     assert not out[:3].any()  # wrist-relative wrist is zero despite a valid hand
+
+
+def plainly_normalised(frame: np.ndarray) -> np.ndarray:
+    """`normalise` as it was first written, one part after the other: what the installed model was trained on."""
+    left, right = frame[LEFT_HAND:RIGHT_HAND].reshape(-1, 3), frame[RIGHT_HAND:POSE].reshape(-1, 3)
+    pose = frame[POSE:FACE].reshape(-1, 3)
+    centre = (pose[11] + pose[12]) / 2
+    width = float(np.linalg.norm(pose[11, :2] - pose[12, :2]))
+
+    def shape(hand):
+        palm = float(np.linalg.norm(hand[9] - hand[0]))
+        return (hand - hand[0]) / palm if palm >= 1e-6 else np.zeros_like(hand)
+
+    def placed(points):
+        return (points - centre) / width if width > 1e-6 and points.any() else np.zeros_like(points)
+
+    parts = [shape(left), shape(right), placed(left), placed(right), placed(pose), frame[FACE:]]
+    palms = [np.linalg.norm(hand[9] - hand[0]) >= 1e-6 for hand in (left, right)]
+    body = width > 1e-6
+    flags = [*palms, body and left.any(), body and right.any(), body, frame[FACE:].any()]
+    return np.concatenate([*(part.ravel() for part in parts), flags]).astype(np.float32)
+
+
+@pytest.mark.parametrize("collapsed", [False, True])
+@pytest.mark.parametrize("missing", range(16))
+def test_normalise_gives_exactly_the_numbers_the_model_was_trained_on(missing, collapsed):
+    parts = [slice(LEFT_HAND, RIGHT_HAND), slice(RIGHT_HAND, POSE), slice(POSE, FACE), slice(FACE, FRAME_SIZE)]
+    for seed in range(50):
+        frame = make_frame(seed)
+        if collapsed:  # every point of a part in one place
+            frame[LEFT_HAND:FACE] = np.repeat(frame[LEFT_HAND:FACE:63], 63)[: FACE - LEFT_HAND]
+        for i, part in enumerate(parts):
+            if missing & 1 << i:
+                frame[part] = 0
+        np.testing.assert_array_equal(normalise(frame), plainly_normalised(frame))

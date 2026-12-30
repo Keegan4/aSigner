@@ -4,6 +4,8 @@ This is the only normaliser: the live server and the training code in ml/
 both import it, so model inputs cannot drift between training and serving.
 The raw layout must match web/src/lib/tracking/features.ts.
 """
+import math
+
 import numpy as np
 
 HAND_POINTS = 21
@@ -93,46 +95,40 @@ def normalise(frame: np.ndarray) -> np.ndarray:
     palm length. Missing coordinates stay zero. Six appended flags distinguish
     usable parts from missing/degenerate observations before normalisation.
     An all-zero face/head cannot distinguish a neutral face from missing data.
+
+    Runs for every frame of everybody who signs, so it makes few calls to numpy:
+    written the obvious way it was the largest part of a busy server's work
+    (docs/capacity.md). tests/test_features.py has that version, to compare with.
     """
-    left = frame[LEFT_HAND:RIGHT_HAND].reshape(HAND_POINTS, 3)
-    right = frame[RIGHT_HAND:POSE].reshape(HAND_POINTS, 3)
-    pose = frame[POSE:FACE].reshape(POSE_POINTS, 3)
+    points = frame[:FACE].reshape(-1, 3)
+    hands = points[:HAND_POINTS], points[HAND_POINTS : 2 * HAND_POINTS]
+    pose = points[2 * HAND_POINTS :]
+    seen = [np.count_nonzero(hand) > 0 for hand in hands]
+    out = np.zeros(NORMALISED_SIZE, dtype=np.float32)
+    flags = out[PRESENCE]
 
-    has_pose = bool(pose.any())
-    centre = (pose[_L_SHOULDER] + pose[_R_SHOULDER]) / 2
-    width = float(np.linalg.norm(pose[_L_SHOULDER, :2] - pose[_R_SHOULDER, :2]))
-    has_body = has_pose and width > _EPS
-    flags = [
-        bool(left.any()) and np.linalg.norm(left[_MIDDLE_KNUCKLE] - left[_WRIST]) >= _EPS,
-        bool(right.any()) and np.linalg.norm(right[_MIDDLE_KNUCKLE] - right[_WRIST]) >= _EPS,
-        has_body and bool(left.any()),
-        has_body and bool(right.any()),
-        has_body,
-        bool(frame[FACE:].any()),
-    ]
+    for i, hand in enumerate(hands):
+        if seen[i] and (palm := _length(hand[_MIDDLE_KNUCKLE] - hand[_WRIST])) >= _EPS:
+            out[NORMALISED_PARTS[i]] = ((hand - hand[_WRIST]) / palm).ravel()
+            flags[i] = 1
 
-    def to_body(points: np.ndarray) -> np.ndarray:
-        if not has_body or not points.any():
-            return np.zeros_like(points)
-        return (points - centre) / width
+    width = _length(pose[_L_SHOULDER, :2] - pose[_R_SHOULDER, :2])
+    if width > _EPS:
+        body = (points - (pose[_L_SHOULDER] + pose[_R_SHOULDER]) / 2) / width
+        placed = body[:HAND_POINTS], body[HAND_POINTS : 2 * HAND_POINTS], body[2 * HAND_POINTS :]
+        for i, there in enumerate((*seen, True), start=2):
+            if there:
+                out[NORMALISED_PARTS[i]] = placed[i - 2].ravel()
+                flags[i] = 1
 
-    def hand_shape(points: np.ndarray) -> np.ndarray:
-        palm = float(np.linalg.norm(points[_MIDDLE_KNUCKLE] - points[_WRIST]))
-        if not points.any() or palm < _EPS:
-            return np.zeros_like(points)
-        return (points - points[_WRIST]) / palm
+    face = frame[FACE:]
+    out[NORMALISED_PARTS[5]] = face
+    flags[5] = np.count_nonzero(face) > 0
+    return out
 
-    return np.concatenate(
-        [
-            hand_shape(left).ravel(),
-            hand_shape(right).ravel(),
-            to_body(left).ravel(),
-            to_body(right).ravel(),
-            to_body(pose).ravel(),
-            frame[FACE:],
-            flags,
-        ]
-    ).astype(np.float32)
+
+def _length(vector: np.ndarray) -> float:
+    return math.sqrt(vector.dot(vector))
 
 
 def resample(frames: np.ndarray, count: int = CLIP_FRAMES) -> np.ndarray:
