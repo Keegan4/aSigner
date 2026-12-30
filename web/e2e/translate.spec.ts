@@ -176,10 +176,11 @@ for (const remembered of [true, false])
     }, remembered ? "1" : "0");
     await page.goto("/translate");
     const speaking = page.getByRole("switch", { name: "Speak sentences aloud" });
+    // Its text is there before its code, which until then hears no key.
+    await expect(page.getByRole("region", { name: "Signs so far" }).getByText("A", { exact: true })).toBeVisible();
     if (remembered) await page.getByRole("switch", { name: "Show debug panels" }).press("Space"); // any will do
     else await speaking.press("Space");
     await expect(speaking).toBeChecked();
-    await expect(page.getByRole("region", { name: "Signs so far" }).getByText("A", { exact: true })).toBeVisible();
     await show(page, null);
     await expect.poll(() => page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(["A sentence."]);
   });
