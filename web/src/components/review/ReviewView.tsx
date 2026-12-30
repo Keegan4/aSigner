@@ -5,7 +5,7 @@ import { useState } from "react";
 import { NextLesson } from "@/components/lessons/NextLesson";
 import { SignSession } from "@/components/practice/SignSession";
 import { ComeBack } from "@/components/review/ComeBack";
-import { ButtonLink } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconCircleCheck } from "@/components/ui/Icons";
 import { usePageUser } from "@/hooks/useSession";
@@ -35,8 +35,18 @@ export function ReviewView() {
       load={() => load(setNext)}
       recheck={() => progressOf(user)}
       signIn="review the signs you have practised"
-      header={({ queue }) =>
-        queue.length >= LONG && <p className="text-sm text-muted">Stop at any time. Each result is saved.</p>
+      header={({ queue }, stop) =>
+        queue.length >= LONG && (
+          <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm text-muted">
+            <p>Stop at any time. Each result is saved.</p>
+            {/* No higher than the line, so that nothing moves when it comes. */}
+            {stop && (
+              <Button variant="ghost" size="sm" onClick={stop} className="-my-2 -mr-3 ml-auto">
+                Stop here
+              </Button>
+            )}
+          </div>
+        )
       }
       leave={(main) => (
         <NextLesson

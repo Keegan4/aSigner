@@ -63,8 +63,11 @@ export function SignSession({
   after?: ReactNode;
   /** What one thing in the queue is called. */
   unit?: string;
-  /** Shown above each sign, for example the word it is part of. */
-  header?: (session: Session) => ReactNode;
+  /**
+   * Shown above each sign, for example the word it is part of. `stop` goes to the end with what has been done so far,
+   * once there is any.
+   */
+  header?: (session: Session, stop?: () => void) => ReactNode;
   /** Goes on by itself once a sign is recognised. */
   moveOn?: boolean;
   /** As in PracticeSession. */
@@ -105,7 +108,7 @@ export function SignSession({
   );
   const session = state.status === "ready" ? state.data : null;
   const Unit = unit[0].toUpperCase() + unit.slice(1);
-  const line = useStepFocus<HTMLParagraphElement>(session ? session.at : state.status);
+  const line = useStepFocus<HTMLParagraphElement>(session ? (underWay(session) ? session.at : "end") : state.status);
 
   const shell = (children: ReactNode, title = name, eyebrow?: string, wide = false) => (
     <Shell
@@ -177,6 +180,13 @@ export function SignSession({
 
   const last = at + 1 === queue.length;
   const advance = () => setData((r) => r && { ...r, at: r.at + 1 });
+  /** Leaves out what is still to come, and the sign it is at unless that was scored. */
+  const stop = () =>
+    setData((r) => {
+      if (!r) return r;
+      const done = r.queue.slice(0, r.at + (r.passed.has(r.at) ? 1 : 0));
+      return { ...r, queue: done, at: done.length };
+    });
   const record = (ok: boolean) =>
     setData((r) => r && { ...r, passed: new Map(r.passed).set(at, ok || r.passed.get(at) === true) });
 
@@ -198,7 +208,7 @@ export function SignSession({
           label={`${name} progress`}
           valueText={`${at} of ${queue.length} done`}
         />
-        {header?.(session)}
+        {header?.(session, at > 0 || passed.has(at) ? stop : undefined)}
       </div>
       <PracticeLayout
         sign={sign}

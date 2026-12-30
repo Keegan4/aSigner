@@ -440,3 +440,32 @@ test("the end of a lesson leads on to the next one", async ({ page, api }) => {
   await mainButton(page).click();
   await expect(page.getByRole("heading", { level: 1, name: "Learn: GOOD" })).toBeVisible();
 });
+
+test("a long review that is stopped sums up what was done", async ({ page, api }) => {
+  await api.reset({ due: [..."ABCEFGHIJK"], tried: ["GOOD"], learnt: ["K", "GOOD"] });
+  await realPractice(page);
+  await page.goto("/review");
+  const stop = main(page).getByRole("button", { name: "Stop here" });
+  await expect(main(page)).toContainText("Sign 1 of 10");
+  await expect(stop).toHaveCount(0); // nothing to sum up yet
+  const height = () => main(page).evaluate((e) => e.querySelector("section")!.getBoundingClientRect().top + scrollY);
+  const before = await height();
+  await record(page).click();
+  await expect(result(page)).toContainText("Recognised");
+  expect(await height()).toBe(before);
+  await page.getByRole("button", { name: "Next: B" }).click();
+  await record(page).click(); // still signing A
+  await expect(result(page)).toContainText("Not recognised yet");
+  await page.getByRole("button", { name: "Next: C" }).click();
+  await record(page).click(); // under way, and not to be waited for
+  await stop.focus();
+  await page.keyboard.press("Enter");
+  await expect(main(page)).toContainText("1 of 2 signs were recognised.");
+  await expect(main(page).getByRole("status").filter({ hasText: "1 of 2" })).toBeFocused();
+  await expect(main(page).getByRole("region", { name: "Missed" })).toContainText("B");
+  await expect(main(page)).toContainText("9 signs are due for review now.");
+  // So much is due that new signs wait, as on the home page.
+  await expect(mainButton(page)).toHaveText(["Go over it again"]);
+  await expect(main(page).getByRole("link", { name: /^Continue/ })).toHaveCount(0);
+  expect(await attempts(page)).toBe(2);
+});
