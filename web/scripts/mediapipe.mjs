@@ -1,7 +1,7 @@
 // Puts what the hand tracker needs into public/, so that it is served from here and not by others: MediaPipe's
 // WASM runtime from its package, and the models from Google. Compresses both. Runs on `npm install`.
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -42,27 +42,39 @@ const MODELS = {
     "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
 };
 const models = join(to, "models");
+// Moved to its place once all of it is there: next.config.ts looks only whether the folder is, and whoever
+// breaks off the installation would else have an app that asks for models it has not.
+const unfinished = `${models}.part`;
 const isRight = (file, sum) => createHash("sha256").update(file).digest("hex") === sum;
-
-async function model([name, sum]) {
+const isThere = ([name, sum]) => {
   const path = join(models, name);
-  if (existsSync(`${path}.br`) && existsSync(path) && isRight(readFileSync(path), sum)) return;
+  return existsSync(`${path}.br`) && existsSync(path) && isRight(readFileSync(path), sum);
+};
+
+async function fetchModel([name, sum]) {
   const answer = await fetch(`${GOOGLE}/${name}`, { signal: AbortSignal.timeout(120_000) });
   if (!answer.ok) throw new Error(`${name}: ${answer.status}`);
   const file = Buffer.from(await answer.arrayBuffer());
   if (!isRight(file, sum)) throw new Error(`${name} is not the file it should be`);
+  const path = join(unfinished, name);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, file);
   await compress(path, file);
 }
 
+const all = Object.entries(MODELS);
 try {
-  const tried = await Promise.allSettled(Object.entries(MODELS).map(model)); // so that none is written after a failure
-  for (const { status, reason } of tried) if (status === "rejected") throw reason;
+  if (!all.every(isThere)) {
+    rmSync(models, { recursive: true, force: true });
+    rmSync(unfinished, { recursive: true, force: true });
+    const tried = await Promise.allSettled(all.map(fetchModel)); // so that none is written after a failure
+    for (const { status, reason } of tried) if (status === "rejected") throw reason;
+    renameSync(unfinished, models);
+  }
   console.log("MediaPipe models are in public/mediapipe/models");
 } catch (error) {
-  // All or none, which is what next.config.ts looks for. Not a reason to fail: the app works with Google's too.
-  rmSync(models, { recursive: true, force: true });
+  // All or none. Not a reason to fail: the app works with Google's too.
+  rmSync(unfinished, { recursive: true, force: true });
   console.warn(`The MediaPipe models could not be fetched, so browsers will load them from Google: ${error.message}`);
   console.warn("To try again: node scripts/mediapipe.mjs, and then build the app again.");
 }
