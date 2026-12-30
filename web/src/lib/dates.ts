@@ -8,6 +8,8 @@ const DAY = { day: "numeric", month: "short", year: "numeric" } as const;
 function kept(options: Intl.DateTimeFormatOptions) {
   const formatters = new Map<string, Intl.DateTimeFormat>();
   return (at: Date, locale?: string) => {
+    // `format` throws for one, and a model's file may say anything of when it was trained.
+    if (Number.isNaN(at.getTime())) return "Invalid Date";
     const key = `${locale} ${at.getTimezoneOffset()}`;
     let formatter = formatters.get(key);
     if (!formatter) formatters.set(key, (formatter = new Intl.DateTimeFormat(locale, options)));

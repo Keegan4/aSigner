@@ -12,3 +12,7 @@ it.each([
   expect(timeText(at, locale)).toContain(day);
   expect(timeText(at, locale)).toMatch(/0?4:05:09/);
 });
+
+it("says of what is no date that it is none, and does not take the page down", () => {
+  expect(dayText(new Date("last week"))).toBe("Invalid Date");
+});
