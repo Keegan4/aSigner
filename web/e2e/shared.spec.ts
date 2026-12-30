@@ -30,7 +30,7 @@ test("practice is never stored for whoever signs in since", async ({ page, conso
   await expect(record).toBeEnabled();
   await signIn(page, "somebody else");
   await blip(page);
-  await expect(told(page).or(record.and(page.locator(":enabled")))).toBeVisible();
+  await expect(told(page).or(record.and(page.locator(":not([aria-disabled=true])")))).toBeVisible();
   if (await record.isVisible()) {
     await record.click();
     await expect(result(page)).toBeVisible();
@@ -47,7 +47,7 @@ test("live translations are never stored for whoever signs in since", async ({ p
   await signIn(page, "somebody else");
   await page.getByRole("link", { name: "Translate", exact: true }).first().click(); // no page load
   const end = page.getByRole("button", { name: "End sentence" });
-  await expect(told(page).or(end.and(page.locator(":enabled")))).toBeVisible();
+  await expect(told(page).or(end.and(page.locator(":not([aria-disabled=true])")))).toBeVisible();
   if (await end.isVisible()) {
     await end.click();
     await expect(page.getByText("A sentence.").first()).toBeVisible();
