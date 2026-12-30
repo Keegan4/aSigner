@@ -120,6 +120,8 @@ export function VideoTranslator() {
   const hand = useRef(false);
   /** Every frame has been sent, and the rest is up to the server. */
   const ended = useRef(false);
+  /** Why no more frames could be sent, to be said once the server has answered for those that were. */
+  const broke = useRef<Status | null>(null);
   const patience = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** Gives the connection up unless the server says something within this time. */
   const waitFor = useRef<(ms: number) => void>(() => {});
@@ -211,7 +213,8 @@ export function VideoTranslator() {
         if (!ready || socket.current !== ws) return;
         socket.current = null;
         run.current++;
-        setStatus(failure(message));
+        const why = failure(message);
+        setStatus(why.kind === "error" && broke.current ? broke.current : why);
       };
       waitFor.current = (ms) => {
         clearTimeout(patience.current);
@@ -223,7 +226,7 @@ export function VideoTranslator() {
       waitFor.current(CONNECT_MS);
       ws.onmessage = (e) => {
         const message: Message = JSON.parse(e.data);
-        if (ended.current) waitFor.current(SILENCE_MS);
+        if (ended.current && !broke.current) waitFor.current(SILENCE_MS);
         switch (message.type) {
           case "ready":
             ready = true;
@@ -242,7 +245,7 @@ export function VideoTranslator() {
             break;
           case "done":
             socket.current = null;
-            setStatus({ kind: "done", hand: hand.current });
+            setStatus(broke.current ?? { kind: "done", hand: hand.current });
             ws.close();
             break;
           case "error":
@@ -268,11 +271,19 @@ export function VideoTranslator() {
     if (!video || !url) return;
     const mine = ++run.current;
     ended.current = false;
+    broke.current = null;
     hand.current = false;
     setWindows([]);
     setGlosses([]);
     setSentences([]);
     setStatus({ kind: "running", progress: null });
+    /** Has the server read what it still has, and finish the sentence. */
+    const end = (ws: WebSocket) => {
+      ended.current = true;
+      ws.send(JSON.stringify({ type: "end" }));
+      waitFor.current(SILENCE_MS);
+    };
+    let sent = false;
     // iOS loads no video until something plays it, which must follow a tap straight away.
     const loaded = video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA ? null : video.play();
     try {
@@ -335,24 +346,29 @@ export function VideoTranslator() {
         new DataView(message).setFloat64(FRAME_SIZE * 4, t, true);
         if (ws.readyState !== WebSocket.OPEN) throw new Trouble(LOST);
         ws.send(message);
+        sent = true;
         // The page renders when the percentage moves on, not for every frame: that time is the tracker's.
         const now = video.duration ? Math.round((100 * t) / video.duration) / 100 : 1;
         if (now !== progress) setStatus({ kind: "running", progress: (progress = now) });
       }
-      ended.current = true;
-      ws.send(JSON.stringify({ type: "end" }));
-      waitFor.current(SILENCE_MS);
+      end(ws);
     } catch (err) {
       if (run.current !== mine) return;
+      if (!(err instanceof Trouble)) {
+        console.warn(err);
+        // MediaPipe is of no use after an error of its own.
+        if (trackers.current) closeTrackers.current?.(trackers.current);
+        trackers.current = null;
+      }
+      const why = failure(err instanceof Trouble ? err.message : TRACKER_BROKE);
       const ws = socket.current;
+      if (sent && ws?.readyState === WebSocket.OPEN) {
+        broke.current = why; // the server may be behind, and what it reads is kept; no longer than SILENCE_MS in all
+        return end(ws);
+      }
       socket.current = null; // or closing it would be taken for a lost connection
       ws?.close();
-      if (err instanceof Trouble) return setStatus(failure(err.message));
-      console.warn(err);
-      // MediaPipe is of no use after an error of its own.
-      if (trackers.current) closeTrackers.current?.(trackers.current);
-      trackers.current = null;
-      setStatus({ kind: "error", message: TRACKER_BROKE });
+      setStatus(why);
     }
   }
 

@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import type { Page } from "@playwright/test";
+import type { Page, WebSocketRoute } from "@playwright/test";
 
 import { POSE } from "../src/lib/tracking/features";
 import { alert, comeBack, expect, forgive, main, realPractice, show, test } from "./test";
@@ -479,7 +479,8 @@ test.describe("translating a video", () => {
     await expect(read(page)).toContainText("ended at 2.");
   });
 
-  test("says how far a video could be read, and keeps what was read in it", async ({ page }) => {
+  /** A video that can be read up to 1.7 s, and a server that answers as late as `late` says, in ms. */
+  async function damaged(page: Page, late = 0) {
     await page.addInitScript(() => {
       const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime")!;
       Object.defineProperty(HTMLMediaElement.prototype, "currentTime", {
@@ -490,13 +491,76 @@ test.describe("translating a video", () => {
         },
       });
     });
+    const sockets: { ws: WebSocketRoute; ended: boolean; closed: boolean }[] = [];
+    await page.routeWebSocket("**/ws/translate-video", (ws) => {
+      const server = ws.connectToServer();
+      const socket = { ws, ended: false, closed: false };
+      sockets.push(socket);
+      ws.onMessage((message) => {
+        socket.ended ||= String(message).includes('"end"');
+        server.send(message);
+      });
+      ws.onClose(() => {
+        socket.closed = true;
+        void server.close();
+      });
+      server.onMessage((message) => {
+        const send = () => socket.closed || ws.send(message);
+        if (String(message).includes('"ready"')) send();
+        else setTimeout(send, late);
+      });
+    });
     await choose(page);
     await start(page).click();
-    await expect(alert(page)).toContainText("The video could not be read any further than 1.73s.");
+    return sockets;
+  }
+  const BROKE = "The video could not be read any further than 1.73s.";
+
+  test("says how far a video could be read, and keeps what was read in it", async ({ page }) => {
+    await damaged(page);
+    await expect(alert(page)).toContainText(BROKE);
     await page.waitForTimeout(300); // for its connection to be closed as well
-    await expect(alert(page)).toContainText("The video could not be read any further than 1.73s.");
+    await expect(alert(page)).toContainText(BROKE);
     await expect(read(page)).toContainText("A");
     await expect(page.getByRole("button", { name: /Download/ })).toBeVisible();
+  });
+
+  test("keeps what the server had yet to read when a video broke off", async ({ page }) => {
+    const sockets = await damaged(page, 2000);
+    await expect(alert(page)).toContainText(BROKE);
+    await expect(read(page)).toContainText("A sentence.");
+    await expect(alert(page)).toHaveCount(1);
+    await expect.poll(() => sockets[0].closed).toBe(true);
+    await page.evaluate(() => Object.defineProperty(HTMLMediaElement.prototype, "duration", { get: () => 1.5 }));
+    await start(page).click();
+    await expect(read(page)).toContainText("A sentence.");
+    await expect(start(page)).toHaveText("Translate again"); // this one ran to the end
+    await expect(alert(page)).toHaveCount(0);
+  });
+
+  test("does not wait for it once the connection is lost, or it is stopped", async ({ page }) => {
+    const sockets = await damaged(page, 60_000);
+    await expect.poll(() => sockets[0]?.ended).toBe(true);
+    await expect(alert(page)).toHaveCount(0);
+    await sockets[0].ws.close({ code: 1011 });
+    await expect(alert(page)).toContainText(BROKE, { timeout: 2000 });
+    await start(page).click();
+    await expect.poll(() => sockets[1]?.ended).toBe(true);
+    await page.getByRole("button", { name: "Stop" }).click();
+    await expect(start(page)).toHaveText("Translate again", { timeout: 2000 });
+    await expect.poll(() => sockets[1].closed).toBe(true);
+    await expect(alert(page)).toHaveCount(0);
+  });
+
+  test("does not wait for ever for a server that says nothing more", async ({ page }) => {
+    await page.clock.install();
+    const sockets = await damaged(page, 600_000);
+    await expect.poll(() => sockets[0]?.ended).toBe(true);
+    await page.clock.runFor(20_000);
+    await expect(alert(page)).toHaveCount(0);
+    await page.clock.runFor(12_000);
+    await expect(alert(page)).toContainText(BROKE);
+    await expect.poll(() => sockets[0].closed).toBe(true);
   });
 
   test("says at once that the browser cannot play a file, or that it has no picture", async ({ page }) => {
