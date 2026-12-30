@@ -1,0 +1,309 @@
+diff --git a/HANDOFF.md b/HANDOFF.md
+index 5ce9382..2cb4dd2 100644
+--- a/HANDOFF.md
++++ b/HANDOFF.md
+@@ -312,11 +312,11 @@ The client names the target sign, the server buffers frames, runs the model, ans
+ The demo slot, the descriptions and the "Name the sign" quiz wait for demo clips and reviewed text (T7).
+ 
+ ### T5. Translator mode: built, untested with a real model
+-Segmentation (`server/app/services/segmentation.py`) shows the model the last second of frames every 0.2 s; its constants were chosen before there was a trained model and need tuning against real signing.
++Segmentation (`server/app/services/segmentation.py`) shows the model the last second of frames every 0.1 s (0.2 s before pull request 27); its constants were chosen before there was a trained model and need tuning against real signing.
+ Measured on 29 Dec 2026 with the installed model and the recorded clips (one signer, nearly all of them clips it was trained on, so better than anyone else will get) through `/ws/translate`:
+ - A clip alone is read exactly once in 531 of 550. I is read as I and J in 11 of 17.
+ - In a row, moving from one sign to the next, it is nearly never read wrongly but left out: 28 of 270 letters held for 1 s, 68 held for 0.7 s, 131 held for 0.5 s. A doubled letter always comes once (COFFEE is COFE).
+-- Guessing every 0.1 s instead, as pull request 27 does (30 Dec 2026, the clips and 27 rows of ten letters at 30 frames a second, straight through the segmenter): of clips alone 527 instead of 524 are read exactly once and 2 instead of 19 not at all, but 19 instead of 7 have another sign in them. In a row 267, 260 and 229 of 270 letters are read at 1, 0.7 and 0.5 s each, instead of 263, 230 and 164, with 2, 3 and 6 wrong ones instead of 0, 0 and 2. A sign is told 0.3 s sooner.
++- Guessing every 0.1 s instead of 0.2, since pull request 27 (30 Dec 2026, the clips and 27 rows of ten letters at 30 frames a second, straight through the segmenter): of clips alone 527 instead of 524 are read exactly once and 2 instead of 19 not at all, but 19 instead of 7 have another sign in them. In a row 267, 260 and 229 of 270 letters are read at 1, 0.7 and 0.5 s each, instead of 263, 230 and 164, with 2, 3 and 6 wrong ones instead of 0, 0 and 2. A sign is told 0.3 s sooner.
+ - A sentence ends 2.8 s after the hands go down. A pause of 2.5 s inside one cut it in two in 1 of 30, one of 3 s in 26 of 30.
+ 
+ ### T6. Infrastructure: done
+diff --git a/server/app/services/segmentation.py b/server/app/services/segmentation.py
+index 7147ec5..f9302e8 100644
+--- a/server/app/services/segmentation.py
++++ b/server/app/services/segmentation.py
+@@ -16,7 +16,10 @@ from app.recognition.features import IDLE_LABEL, POSE, WINDOW_SECONDS, normalise
+ from app.recognition.recogniser import Recogniser
+ from app.services.practice import pass_score
+ 
+-STRIDE_SECONDS = 0.2
++# Asked twice as often as before, so the STABLE_PREDICTIONS check passes in
++# 0.2 s instead of 0.4 s once a sign is clear. The model is small; this costs
++# the server little.
++STRIDE_SECONDS = 0.1
+ # No guesses until the window is full, so the model is only asked about the
+ # length it was trained on. The oldest frame kept is up to one frame gap younger
+ # than the window, hence not quite all of it.
+diff --git a/web/src/components/translate/DebugPanels.tsx b/web/src/components/translate/DebugPanels.tsx
+index 185e9d7..926be2f 100644
+--- a/web/src/components/translate/DebugPanels.tsx
++++ b/web/src/components/translate/DebugPanels.tsx
+@@ -2,6 +2,7 @@
+ 
+ import { useEffect, useState } from "react";
+ 
++import type { TrackingStats } from "@/components/camera/CameraTracker";
+ import { Badge } from "@/components/ui/Badge";
+ import { Card } from "@/components/ui/Card";
+ import { IconEye, IconEyeOff } from "@/components/ui/Icons";
+@@ -202,11 +203,11 @@ export function LandmarksPanel({ feed }: { feed: React.RefObject<FrameFeed> }) {
+             <dd>{rates ? `${rates.points.toFixed(0)} points/s` : "–"}</dd>
+             <dt className="text-muted">This frame</dt>
+             <dd>{landmarkCount(frame)} points</dd>
+-            <dt className="opacity-70">Tracking</dt>
++            <dt className="text-muted">Tracking</dt>
+             <dd>{tracking ? `${tracking.mode}, ${tracking.delegate}` : "–"}</dd>
+-            <dt className="opacity-70">Latency</dt>
++            <dt className="text-muted">Latency</dt>
+             <dd>{tracking ? `${tracking.latency.toFixed(1)} ms` : "–"}</dd>
+-            <dt className="opacity-70">Models</dt>
++            <dt className="text-muted">Models</dt>
+             <dd>{tracking ? modelTimes(tracking) : "–"}</dd>
+           </dl>
+           <Part title="Head" present={seen(frame, HEAD, 3)}>
+diff --git a/web/src/components/translate/Translator.tsx b/web/src/components/translate/Translator.tsx
+index 8054bc8..48b00b3 100644
+--- a/web/src/components/translate/Translator.tsx
++++ b/web/src/components/translate/Translator.tsx
+@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
+ 
+ import { CameraStage, StagePill } from "@/components/camera/CameraStage";
+ import { CameraTracker } from "@/components/camera/Camera";
++import type { TrackingStats } from "@/components/camera/CameraTracker";
+ import {
+   emptyFeed,
+   type FrameFeed,
+@@ -219,7 +220,7 @@ export function Translator() {
+               </StagePill>
+             }
+           >
+-            <CameraTracker onFrame={onFrame} onVideoFrame={onVideoFrame} onCamera={onCamera} />
++            <CameraTracker onFrame={onFrame} onVideoFrame={onVideoFrame} onCamera={onCamera} onStats={onStats} />
+           </CameraStage>
+ 
+           {unavailable ? (
+diff --git a/web/src/lib/tracking/landmarkers.ts b/web/src/lib/tracking/landmarkers.ts
+index 2682415..f7645ef 100644
+--- a/web/src/lib/tracking/landmarkers.ts
++++ b/web/src/lib/tracking/landmarkers.ts
+@@ -82,28 +82,57 @@ async function allOrNone<T extends ({ close(): void } | undefined)[]>(models: {
+   }
+ }
+ 
+-export async function loadTrackers(): Promise<Trackers> {
+-  quietenMediaPipeInfo();
+-  const fileset = await FilesetResolver.forVisionTasks("/mediapipe/wasm");
++const WASM = "/mediapipe/wasm";
++
++/** Not exported by @mediapipe/tasks-vision, but accepted wherever it takes one. */
++type WasmFileset = Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>;
++
++/**
++ * The MediaPipe runtime files. In a module Web Worker, MediaPipe's own loader
++ * fails: it tries importScripts, which module workers reject with an error it
++ * does not expect. Importing the ES module build here sets the global
++ * ModuleFactory it is looking for, and an empty loader path tells MediaPipe the
++ * loader has already run.
++ */
++async function wasmFiles(useModule: boolean): Promise<WasmFileset> {
++  if (!useModule) return FilesetResolver.forVisionTasks(WASM);
++  const loader = new URL(`${WASM}/vision_wasm_module_internal.js`, self.location.origin).href;
++  await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ loader);
++  return { wasmLoaderPath: "", wasmBinaryPath: `${WASM}/vision_wasm_module_internal.wasm` };
++}
++
++async function create(
++  parts: readonly Part[],
++  delegate: "GPU" | "CPU",
++  useModule: boolean,
++): Promise<Omit<Trackers, "every">> {
++  const fileset = await wasmFiles(useModule);
+   const base = (path: string) => ({
+     baseOptions: { modelAssetPath: `${MODELS}/${path}`, delegate },
+     runningMode: "VIDEO" as const,
+   });
+   const [hands, pose, face] = await allOrNone([
+-    HandLandmarker.createFromOptions(fileset, {
+-      ...base("hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"),
+-      numHands: 2,
+-    }),
+-    PoseLandmarker.createFromOptions(fileset, {
+-      ...base("pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"),
+-      numPoses: 1,
+-    }),
+-    FaceLandmarker.createFromOptions(fileset, {
+-      ...base("face_landmarker/face_landmarker/float16/1/face_landmarker.task"),
+-      numFaces: 1,
+-      outputFaceBlendshapes: true,
+-      outputFacialTransformationMatrixes: true,
+-    }),
++    parts.includes("hands")
++      ? HandLandmarker.createFromOptions(fileset, {
++          ...base("hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"),
++          numHands: 2,
++          ...HAND_TRACKING,
++        })
++      : undefined,
++    parts.includes("pose")
++      ? PoseLandmarker.createFromOptions(fileset, {
++          ...base("pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"),
++          numPoses: 1,
++        })
++      : undefined,
++    parts.includes("face")
++      ? FaceLandmarker.createFromOptions(fileset, {
++          ...base("face_landmarker/face_landmarker/float16/1/face_landmarker.task"),
++          numFaces: 1,
++          outputFaceBlendshapes: true,
++          outputFacialTransformationMatrixes: true,
++        })
++      : undefined,
+   ]);
+   return { hands, pose, face, delegate };
+ }
+diff --git a/web/src/lib/tracking/parallel.ts b/web/src/lib/tracking/parallel.ts
+index febc3d3..485a944 100644
+--- a/web/src/lib/tracking/parallel.ts
++++ b/web/src/lib/tracking/parallel.ts
+@@ -11,6 +11,8 @@
+  */
+ import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
+ 
++import { cameInWorker } from "@/lib/trackingAhead";
++
+ import type { Detection, Part, Timings, Trackers } from "./landmarkers";
+ import type { FromWorker, ToWorker } from "./tracker.worker";
+ 
+@@ -46,6 +48,7 @@ class Lane {
+         const message = e.data;
+         if (message.type === "ready") resolve({ lane, delegate: message.delegate });
+         else if (message.type === "result") lane.settle(message.result);
++        else if (message.type === "fetched") cameInWorker(message.files);
+         else if (message.type === "error") {
+           reject(new Error(message.message));
+           lane.fail(new Error(message.message));
+@@ -97,7 +100,8 @@ export class ParallelTracker {
+   readonly delegate: string;
+   private hands: Lane;
+   private body: Lane;
+-  private latestBody: Body = {};
++  /** None until the body worker has looked at a frame, which takes longer than the hands do. */
++  private latestBody?: Body;
+   private bodyTimings: Timings = {};
+   private closed = false;
+   private handsFrame = NaN;
+@@ -160,13 +164,15 @@ export class ParallelTracker {
+         })
+         .catch((err) => {
+           this.body.busy = false;
++          this.latestBody = {}; // said to be missing (ShouldersHint), and not where it was last
+           if (!this.closed) console.warn("Body tracking failed on a frame", err);
+         });
+     }
+     if (!takeHands) return null;
+     try {
+       const result = await this.hands.run(await createImageBitmap(video), timeMs);
+-      if (this.closed) return null;
++      // Signs are often misread without a body, so the first frame waits for it, as on the main thread.
++      if (this.closed || !this.latestBody) return null;
+       return {
+         ...result,
+         ...this.latestBody,
+diff --git a/web/src/lib/tracking/tracker.worker.ts b/web/src/lib/tracking/tracker.worker.ts
+index 65b7d0b..bf684ba 100644
+--- a/web/src/lib/tracking/tracker.worker.ts
++++ b/web/src/lib/tracking/tracker.worker.ts
+@@ -4,6 +4,7 @@
+  * parallel.ts, which starts one worker for the hands and one for the body.
+  */
+ import { closeTrackers, detect, loadTrackers, type Part, type Trackers } from "./landmarkers";
++import type { Fetched } from "@/lib/trackingAhead";
+ 
+ export type ToWorker =
+   | { type: "init"; parts: Part[]; every: Trackers["every"] }
+@@ -13,6 +14,7 @@ export type ToWorker =
+ export type FromWorker =
+   | { type: "ready"; delegate: Trackers["delegate"] }
+   | { type: "result"; result: ReturnType<typeof detect> }
++  | { type: "fetched"; files: Fetched[] }
+   | { type: "error"; message: string };
+ 
+ const scope = self as unknown as DedicatedWorkerGlobalScope;
+@@ -20,6 +22,12 @@ let trackers: Trackers | undefined;
+ 
+ const reply = (message: FromWorker) => scope.postMessage(message);
+ 
++// The page is not told what its workers fetch, and shows how much of the tracker has come.
++new PerformanceObserver((list) => {
++  const entries = list.getEntries() as PerformanceResourceTiming[];
++  reply({ type: "fetched", files: entries.map(({ name, responseStatus }) => ({ name, responseStatus })) });
++}).observe({ type: "resource", buffered: true });
++
+ scope.onmessage = async (event: MessageEvent<ToWorker>) => {
+   const message = event.data;
+   try {
+diff --git a/web/src/lib/trackingAhead.test.ts b/web/src/lib/trackingAhead.test.ts
+index b8cfedb..d7435ee 100644
+--- a/web/src/lib/trackingAhead.test.ts
++++ b/web/src/lib/trackingAhead.test.ts
+@@ -26,8 +26,13 @@ vi.mock("@mediapipe/tasks-vision", async (original) => {
+   return { FilesetResolver, HandLandmarker: landmarker, PoseLandmarker: landmarker, FaceLandmarker: landmarker };
+ });
+ 
++vi.mock("http://localhost/mediapipe/wasm/vision_wasm_module_internal.js", () => ({}));
++
+ it("fetches ahead exactly what the tracker then loads", async () => {
+-  await loadTrackers();
++  vi.stubGlobal("self", { location: { origin: "http://localhost" } });
++  await loadTrackers({ useModule: true });
++  runtime.delete(""); // it loads the script itself, from the address above
++  runtime.add("/mediapipe/wasm/vision_wasm_module_internal.js");
+   expect([...runtime, ...models].sort()).toEqual([...TRACKING_FILES].sort());
+ });
+ 
+diff --git a/web/src/lib/trackingAhead.ts b/web/src/lib/trackingAhead.ts
+index 0cfb581..58f2ef1 100644
+--- a/web/src/lib/trackingAhead.ts
++++ b/web/src/lib/trackingAhead.ts
+@@ -12,8 +12,8 @@ import { MODELS, OWN_MODELS } from "@/lib/trackingModels";
+  * file that large, so that fetching it ahead is for nothing there.
+  */
+ const FILES: [url: string, mb: number][] = [
+-  ["/mediapipe/wasm/vision_wasm_internal.js", 0.1],
+-  ["/mediapipe/wasm/vision_wasm_internal.wasm", 3.3],
++  ["/mediapipe/wasm/vision_wasm_module_internal.js", 0.1],
++  ["/mediapipe/wasm/vision_wasm_module_internal.wasm", 3.3],
+   [`${MODELS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`, OWN_MODELS ? 3.3 : 3.8],
+   [`${MODELS}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`, OWN_MODELS ? 4.9 : 5.8],
+   [`${MODELS}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`, OWN_MODELS ? 5.8 : 7.8],
+@@ -112,18 +112,28 @@ function preload(href: string) {
+   return new Promise((resolve) => link.addEventListener("load", resolve, { once: true }));
+ }
+ 
++export type Fetched = Pick<PerformanceResourceTiming, "name"> & { responseStatus?: number };
++const watchers = new Set<(files: Fetched[]) => void>();
++/** The browser tells the page nothing of what its workers fetch, so they say it (lib/tracking/tracker.worker.ts). */
++export const cameInWorker = (files: Fetched[]) => watchers.forEach((count) => count(files));
++
+ /**
+  * Calls `told` with how many MB of the tracker have come, now and as each file is there, the cache included. By whole
+  * files, because the browser does not say how much of one on its way it has. Returns what ends it.
+  */
+ export function watchTracking(told: (mb: number) => void): () => void {
+   const there = new Set<string>();
+-  const observer = new PerformanceObserver((list) => {
+-    for (const { name, responseStatus = 200 } of list.getEntries() as PerformanceResourceTiming[]) {
++  const count = (files: Fetched[]) => {
++    for (const { name, responseStatus = 200 } of files) {
+       if (responseStatus >= 200 && responseStatus < 400) there.add(name); // 0 when it never came
+     }
+     told(sum(FILES.filter(([url]) => there.has(new URL(url, window.location.href).href))));
+-  });
++  };
++  const observer = new PerformanceObserver((list) => count(list.getEntries()));
++  watchers.add(count);
+   observer.observe({ type: "resource", buffered: true });
+-  return () => observer.disconnect();
++  return () => {
++    observer.disconnect();
++    watchers.delete(count);
++  };
+ }

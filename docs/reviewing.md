@@ -57,4 +57,4 @@ Check: what goes into the HTML is asked for without a cookie, and holds nothing 
 
 Not covered by any test: a real camera, MediaPipe's tracking, a real Google sign-in and a real sentence model.
 
-Then [merging.md](merging.md) for the order with pull requests 33 and 27.
+Then [merging.md](merging.md) for how to merge it and the other open pull requests.

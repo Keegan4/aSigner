@@ -1,0 +1,32 @@
+diff --git a/web/src/components/demo/Mannequin.tsx b/web/src/components/demo/Mannequin.tsx
+index 3cc6b94..1aca64e 100644
+--- a/web/src/components/demo/Mannequin.tsx
++++ b/web/src/components/demo/Mannequin.tsx
+@@ -1,6 +1,6 @@
+ "use client";
+ 
+-import { useEffect, useRef, useState } from "react";
++import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+ import { type DemoClip, duration, figureAt, frameBox, loadDemo } from "@/lib/demo/clip";
+ import { drawFigure } from "@/lib/demo/draw";
+ 
+@@ -20,7 +20,9 @@ export function Mannequin({ src, gloss }: { src: string; gloss: string }) {
+   const canvasRef = useRef<HTMLCanvasElement>(null);
+   const [clip, setClip] = useState<DemoClip | null>(null);
+   const [failed, setFailed] = useState(false);
+-  const [playing, setPlaying] = useState(() => !prefersStillness());
++  const still = useSyncExternalStore(() => () => {}, prefersStillness, () => false);
++  const [asked, setPlaying] = useState<boolean | null>(null);
++  const playing = asked ?? !still;
+   const [slow, setSlow] = useState(false);
+   const [mirror, setMirror] = useState(false);
+   const settings = useRef({ playing, slow, mirror });
+@@ -121,7 +123,7 @@ export function Mannequin({ src, gloss }: { src: string; gloss: string }) {
+         aria-label={`Demonstration of ${gloss}`}
+         className="aspect-video w-full rounded-lg bg-neutral-900"
+       />
+-      <div className="flex gap-1.5 text-xs">
++      <div className="flex flex-wrap gap-1.5 text-xs">
+         <Toggle on={playing} onChange={setPlaying} label={playing ? "Pause" : "Play"} />
+         <Toggle on={slow} onChange={setSlow} label="Slow" />
+         <Toggle on={mirror} onChange={setMirror} label="Mirror" />
