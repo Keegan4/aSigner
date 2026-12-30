@@ -1,6 +1,6 @@
 # Reviewing pull request 38
 
-For the owner, before merging. Pull request 38 stands on 37: 37 is about 11,000 new lines on `main`, 38 about 18,500 on 37, and nearly half of each is tests. Read them apart, with 37 as the base of 38, and by file: later commits often change what earlier ones added.
+For the owner, before merging. Pull request 38 stands on 37: 37 is about 11,000 new lines on `main`, 38 about 18,800 on 37, and nearly half of each is tests. Read them apart, with 37 as the base of 38, and by file: later commits often change what earlier ones added.
 
 ## In which order
 

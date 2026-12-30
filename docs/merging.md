@@ -1,6 +1,6 @@
 # Bringing the open pull requests together
 
-Tried on 30 December 2026 in this order, last with commit `6cd7fa4`. What has to be changed by hand is in the patches in
+Tried on 30 December 2026 in this order, last with commit `188f07a`. What has to be changed by hand is in the patches in
 [`merging/`](merging). Delete this file and that folder once all are in.
 
 | Order | Pull request | What it brings | What it touches | Conflicts | Afterwards |
