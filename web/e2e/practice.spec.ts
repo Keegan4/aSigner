@@ -115,7 +115,7 @@ test.describe("on a phone", () => {
     await page.addInitScript(() => {
       window.e2ePaused = true; // as while the browser asks for the camera
     });
-    const said = page.getByText("Your video stays in this browser. The server gets only the points tracked in it.");
+    const said = page.getByRole("main").getByText("Your video stays in this browser. The server gets only the points tracked in it.");
     for (const path of ["/lessons/alphabet/practice", "/record", "/train", "/translate", "/check"]) {
       await page.goto(path);
       await said.scrollIntoViewIfNeeded();
