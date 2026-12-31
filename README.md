@@ -80,6 +80,8 @@ npm run e2e
 2. Add the redirect URI `http://localhost:3000/api/auth/callback`.
 3. Copy `.env.example` to `.env`, fill in `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and a long random `SESSION_SECRET`, and start the server again.
 
+Before a class uses it, sign in once with an account of theirs: a school can block apps for its Google accounts. If Google refuses others than you, look at "Audience" in the Cloud Console: an app in testing may let in only the test users listed there. What else a class needs is in [docs/capacity.md](docs/capacity.md#a-class-on-one-wi-fi).
+
 ### Docker
 
 Copy `.env.example` to `.env` first; Compose does not start without it. `docker compose up -d --build` starts Postgres, Ollama, the server and the web app at http://localhost:3000.

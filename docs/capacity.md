@@ -83,6 +83,21 @@ What was tried:
   in turns (30 December), at 64, 80, 96 and 112 people the frames waited 20 ms or less in 4, 2, 0 and 0, without it in 5, 5, 5 and 3.
   At 64 it took 1.45 cores instead of 1, at 80 2.0 instead of 1.25.
 
+## A class on one Wi-Fi
+
+Measured on 31 December 2026: 30 people who open the app within one minute, sign in, practise, take the quiz (its last answer in the same
+second) and ten of them translate, over one line of 20 Mbit/s and 40 ms there and back. Six were browsers with a stand-in for the
+tracker that downloads the same files, the others scripts. One process with real `signs.onnx`, behind Caddy.
+
+- **The line gives out first, not the server.** Each phone downloads 17 MB on its first visit, 530 MB in all. From the camera page to Record
+  took nearly three minutes for everybody (median 165 s; alone on the line 8 s). Afterwards almost nothing is loaded.
+- About how long until thirty first visits are loaded: 14 minutes at 5 Mbit/s, 3.5 at 20, 1.5 at 50, under one at 100. Worked out, not measured, but for 20.
+- A score took 55 ms (95%: about 100), thirty at once 184 (207). Pages took under half a second, the server 22% of a core in its busiest second and 178 MB.
+- Nothing is limited by internet address. An account shared by a class is: it may have 10 connections (`MAX_SOCKETS_PER_USER`).
+
+For a class: have everybody open the camera check (`/check`) at home or in the days before, signed in, in the browser they will use and not in a private window.
+Otherwise let one row begin after another: the last is ready no later, and the others sooner.
+
 ## Restarting
 
 Measured on 28 December 2026 on the same machine: 75 people translating and 25 practising, a slow
