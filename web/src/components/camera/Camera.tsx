@@ -6,10 +6,11 @@ import { Button } from "@/components/ui/Button";
 import { useCameraEnd } from "@/hooks/useCameraEnd";
 import { useCameraRuns } from "@/hooks/useCameraRuns";
 import { useLoad } from "@/hooks/useLoad";
-import { type CameraTrouble, cameraTrouble, KEEPS_STOPPING, STOPPED } from "@/lib/cameraTrouble";
+import { type CameraTrouble, cameraTrouble, KEEPS_STOPPING, NOT_COMING, STOPPED } from "@/lib/cameraTrouble";
 import { visibleMain } from "@/lib/focusMain";
-import { RequestError } from "@/lib/request";
-import { TRACKING_MB, trackingAsked, watchTracking } from "@/lib/trackingAhead";
+import { retryDelay } from "@/lib/reconnect";
+import { request, RequestError } from "@/lib/request";
+import { TRACKING_FILES, TRACKING_MB, trackingAsked, watchTracking } from "@/lib/trackingAhead";
 import { inCameraShape } from "@/lib/videoShape";
 
 type Tracker = typeof import("@/components/camera/CameraTracker").CameraTracker;
@@ -17,8 +18,11 @@ type Tracker = typeof import("@/components/camera/CameraTracker").CameraTracker;
 /** The code alone; the tracking models come later. */
 const TIMEOUT_MS = 30_000;
 
-/** How long the camera may take before starting it again is offered. The models may still be on their way. */
+/** How long the camera may take before something is said, and starting it again is offered if the hand tracker is there. */
 const LONG_MS = 60_000;
+
+/** The same while the tracker is on its way, from the last file of it that came. Thirty on one line wait this long for one. */
+const STUCK_MS = 180_000;
 
 /** After this it is said how much of the hand tracker has come. From the browser's cache it is there sooner. */
 const SHOW_LOADED_MS = 3000;
@@ -26,6 +30,8 @@ const SHOW_LOADED_MS = 3000;
 /** A camera that ends this soon after it last did has not come back for good, and is started so often by itself. */
 const SOON_MS = 20_000;
 const MOST_STARTS = 3;
+/** So often a download that failed is begun again by itself. */
+const MOST_DOWNLOADS = 5;
 
 const NO_WEBGL =
   "Hand tracking needs WebGL, which this browser does not offer. Turn on graphics or hardware acceleration in its settings, or use another browser.";
@@ -87,13 +93,18 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
   const latestStart = useRef(0);
   const [trouble, setTrouble] = useState<CameraTrouble | null>(null);
   const [long, setLong] = useState(false);
+  const [stuck, setStuck] = useState(false);
+  /** How much of the hand tracker has come. */
+  const [mb, setMb] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const endedAt = useRef(-Infinity);
   const soon = useRef(0);
+  const downloads = useRef(0);
 
   const startAgain = useCallback(() => {
     setTrouble(null);
     setLong(false);
+    setStuck(false);
     setStart((latestStart.current += 1));
   }, []);
   const [tracked, shown, stopped] = useCameraEnd(box, () => {
@@ -108,7 +119,7 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
   });
   const ask = () => {
     leaveButton();
-    soon.current = 0;
+    soon.current = downloads.current = 0;
     startAgain();
   };
   const latestStopped = useRef(stopped);
@@ -132,8 +143,39 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
       document.removeEventListener("visibilitychange", back);
       setTrouble(null); // the page is left, and the camera begins afresh when it is shown again
       setLong(false);
+      setStuck(false);
     };
   }, []);
+
+  // A class that loses its Wi-Fi is not to press thirty buttons. The camera is asked for only once the server answers, or
+  // it would go on and off meanwhile.
+  const lost = trouble?.lost ?? false;
+  useEffect(() => {
+    if (!lost) return;
+    let left = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let tried = 1 + downloads.current;
+    const look = async () => {
+      clearTimeout(timer);
+      const there = { method: "HEAD", cache: "no-store" } as const;
+      const answer = document.visibilityState === "hidden" ? null : await request(TRACKING_FILES[0], there).catch(() => null);
+      if (left) return;
+      if (!answer?.ok) wait();
+      else if (downloads.current++ < MOST_DOWNLOADS) startAgain();
+      else setTrouble(NOT_COMING);
+    };
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(look, retryDelay(tried++));
+    };
+    wait();
+    window.addEventListener("online", look);
+    return () => {
+      left = true;
+      clearTimeout(timer);
+      window.removeEventListener("online", look);
+    };
+  }, [lost, startAgain]);
 
   const waits = !runs && !trouble;
   useEffect(() => {
@@ -142,12 +184,19 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
     const timer = setTimeout(() => setLong(!box.current?.querySelector('[role="alert"]')), LONG_MS);
     return () => clearTimeout(timer);
   }, [waits, start]);
+  useEffect(() => (waits ? watchTracking(setMb) : undefined), [waits]);
+  useEffect(() => {
+    if (!waits) return;
+    const timer = setTimeout(() => setStuck(true), mb === TRACKING_MB ? LONG_MS : STUCK_MS);
+    return () => clearTimeout(timer);
+  }, [waits, start, mb]);
 
   const seen = useCallback(
     (frame: Float32Array) => {
       if (start !== latestStart.current) return;
       running();
       tracked();
+      downloads.current = 0;
       // Asked each time: a phone that is turned changes the picture's shape while the camera runs.
       const video = box.current?.querySelector("video");
       onFrame?.(video ? inCameraShape(frame, video.videoWidth, video.videoHeight) : frame);
@@ -177,7 +226,7 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
         {waits && (
           // On the picture, so that nothing moves when it goes; below it where the text is too large for that.
           <p className="mt-2 text-xs text-muted @min-[17rem]:absolute @min-[17rem]:inset-x-2 @min-[17rem]:bottom-2 @min-[17rem]:mt-0 @min-[17rem]:text-center @min-[17rem]:text-balance @min-[17rem]:text-on-stage">
-            <Loaded key={start} />
+            <Loaded key={start} mb={mb} />
             Your video stays in this browser. The server gets only the points tracked in it.
           </p>
         )}
@@ -186,12 +235,19 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
         {waits && long && (
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
             <p className="flex-1 basis-60">
-              This is taking long. Allow the camera if the browser asks. On a slow connection the first download takes
-              some minutes. If nothing happens, start again.
+              {stuck
+                ? "This is taking long. Allow the camera if the browser asks. If nothing happens, start again."
+                : `Allow the camera if the browser asks. ${
+                    mb === TRACKING_MB
+                      ? "The hand tracker is loaded and takes a moment to start."
+                      : "The first time, the hand tracker takes some minutes on a slow connection, or when many load it over one Wi-Fi. Keep this page open."
+                  }`}
             </p>
-            <Button size="sm" onClick={ask}>
-              Start again
-            </Button>
+            {stuck && (
+              <Button size="sm" onClick={ask}>
+                Start again
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -200,22 +256,18 @@ export function CameraTracker({ onFrame, onVideoFrame, onEnd, ...props }: Compon
 }
 
 /** How much of the hand tracker has come. Not on a picture that is too small for it, where it would move what is below. */
-function Loaded() {
+function Loaded({ mb }: { mb: number }) {
   const [shown, setShown] = useState(false);
-  const [mb, setMb] = useState(0);
   useEffect(() => {
     const timer = setTimeout(() => setShown(true), SHOW_LOADED_MS);
     return () => clearTimeout(timer);
   }, []);
-  useEffect(() => watchTracking(setMb), []);
   if (!shown) return null;
-  const all = Math.round(TRACKING_MB);
-  const some = Math.round(mb); // 0 for long on a slow connection, until the first large file is there
   return (
     <span className="mb-1 hidden tabular-nums @min-[17rem]:block">
       {mb === TRACKING_MB
         ? "The hand tracker is loaded."
-        : `Hand tracker: ${some ? `${some} of ${all} MB loaded` : `${all} MB to load`}.`}
+        : `Hand tracker: ${Math.round(mb)} of ${Math.round(TRACKING_MB)} MB loaded.`}
     </span>
   );
 }

@@ -18,8 +18,11 @@ const START = /^Start/; // the link to the guided lesson, on both pages
 /** The build knows whether the models are our own or Google's (lib/trackingModels.ts), and these tests do not. */
 const within = (file: string) => file.split("mediapipe-models").at(-1)!;
 
-/** Notes what is asked for, answers with next to nothing, and can keep one file on its way. */
-async function trackingFiles(page: Page, held?: string) {
+/** As large as the largest: a file with much less in it than it has is one that broke off. */
+const LARGE = Buffer.alloc(6e6);
+
+/** Notes what is asked for, answers with next to nothing unless told, and can keep one file on its way. */
+async function trackingFiles(page: Page, held?: string, body: string | Buffer = "x") {
   await page.clock.install();
   const asked: string[] = [];
   const { promise: released, resolve: release } = Promise.withResolvers<void>();
@@ -29,7 +32,7 @@ async function trackingFiles(page: Page, held?: string) {
       const url = new URL(route.request().url());
       asked.push(TRACKING_FILES.find((file) => url.pathname.endsWith(within(file))) ?? url.href);
       if (asked.at(-1) === held) await released;
-      await route.fulfill({ body: "x", headers: { "Access-Control-Allow-Origin": "*" } });
+      await route.fulfill({ body, headers: { "Access-Control-Allow-Origin": "*" } });
     },
   );
   return { asked, release };
@@ -140,13 +143,31 @@ const inAnyOrder = (files: string[]) => [...files].sort();
 
 test("a page with a camera asks for all of it at once, and says how much has come", async ({ page }) => {
   await hasCamera(page, "prompt");
-  const { asked, release } = await trackingFiles(page, TRACKING_FILES[4]);
+  const { asked, release } = await trackingFiles(page, TRACKING_FILES[4], LARGE);
   await page.goto("/check");
   await expect.poll(() => inAnyOrder(asked)).toEqual(inAnyOrder(TRACKING_FILES));
   await expect(page.getByText(/^Hand tracker: (12 of 17|13 of 21) MB loaded\./)).toBeVisible();
+  // The program comes before the models, or on a slow line nothing would be there for long.
+  await expect(page.locator('link[rel="preload"][fetchpriority="low"][href*="landmarker"]')).toHaveCount(3);
   release();
   await expect(page.getByText("The hand tracker is loaded.")).toBeVisible();
   await expect(page.getByText("The server gets only the points tracked in it.")).toBeVisible();
+});
+
+test("a camera that does not start once the hand tracker is there can be started again after a minute", async ({ page }) => {
+  await page.clock.install();
+  await hasCamera(page, "prompt");
+  const { release } = await trackingFiles(page, TRACKING_FILES[4], LARGE);
+  await page.goto("/check");
+  await expect(page.getByText(/^Hand tracker: (12 of 17|13 of 21) MB loaded\./)).toBeVisible({ timeout: 10_000 });
+  await page.clock.fastForward(100_000);
+  const again = page.getByRole("main").getByRole("button", { name: "Start again" });
+  await expect(page.getByText("Keep this page open.")).toBeVisible();
+  await expect(again).toHaveCount(0);
+  release();
+  await expect(page.getByText("The hand tracker is loaded and takes a moment to start.")).toBeVisible();
+  await page.clock.fastForward(61_000);
+  await expect(again).toBeVisible();
 });
 
 test("whoever types the code of the training page gets it meanwhile, and whoever only reads does not", async ({ page, consoleErrors }) => {
@@ -188,7 +209,7 @@ test.describe("with data saver on", () => {
     await hasCamera(page, "prompt");
     const { asked } = await trackingFiles(page);
     await page.goto("/check");
-    await expect(page.getByText(/^Hand tracker: (17|21) MB to load\./)).toBeVisible();
+    await expect(page.getByText(/^Hand tracker: 0 of (17|21) MB loaded\./)).toBeVisible();
     expect(asked).toEqual([]);
     await page.evaluate(() => window.e2eAllow!());
     await expect.poll(() => inAnyOrder(asked)).toEqual(inAnyOrder(TRACKING_FILES));

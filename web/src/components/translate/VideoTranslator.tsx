@@ -23,6 +23,7 @@ import { otherUserSeen } from "@/lib/otherUser";
 import { forUser, OTHER_USER, TOO_MANY, TOO_MANY_TEXT } from "@/lib/reconnect";
 import { FRAME_SIZE, packFrame } from "@/lib/tracking/features";
 import type { Trackers } from "@/lib/tracking/landmarkers";
+import { TRACKING_MB } from "@/lib/trackingAhead";
 import { inCameraShape } from "@/lib/videoShape";
 
 /** Messages of the server's /ws/translate-video endpoint (server/app/ws/translate.py). */
@@ -476,7 +477,7 @@ export function VideoTranslator() {
             <p role="status" className="text-xs text-muted empty:-mt-3">
               {running &&
                 status.progress === null &&
-                "Getting the hand tracker ready. The first time, about 20 MB is downloaded."}
+                `Getting the hand tracker ready. The first time, ${Math.round(TRACKING_MB)} MB is downloaded.`}
               {status.kind === "done" && "Done."}
             </p>
             {!url && <p className="text-xs text-muted">Choose a video first.</p>}

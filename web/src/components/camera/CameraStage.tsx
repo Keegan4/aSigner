@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { IconAlert, IconCircleCheck } from "@/components/ui/Icons";
 import { cn } from "@/lib/cn";
+import { TRACKING_MB } from "@/lib/trackingAhead";
 
 /** What the camera view shows on top of the video. */
 export type StageOverlay =
@@ -118,7 +119,8 @@ export function CameraNote({ noHand, starting }: { noHand: boolean; starting: bo
   return (
     <p role="status" className="text-sm text-muted">
       {noHand && "No hand in view yet. Hold it up where the camera can see it."}
-      {starting && "The first time, about 20 MB is downloaded to track your hands, body and face."}
+      {starting &&
+        `The first time, ${Math.round(TRACKING_MB)} MB is downloaded to track your hands, body and face. That can take some minutes.`}
     </p>
   );
 }

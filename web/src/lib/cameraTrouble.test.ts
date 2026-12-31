@@ -37,3 +37,8 @@ it("tells a refusal, after which the browser is not to be asked again by itself"
   expect(cameraTrouble(DENIED).refused).toBe(true);
   expect(cameraTrouble(NONE_FOUND).refused).toBeFalsy();
 });
+
+it("tells a download that failed, which is begun again by itself, from a camera that is in use", () => {
+  expect(cameraTrouble(`!${NOT_STARTED}Failed to fetch`).lost).toBe(true);
+  expect(cameraTrouble(`!${NOT_STARTED}Could not start video source`).lost).toBeFalsy();
+});

@@ -12,7 +12,7 @@ import { MODELS, OWN_MODELS } from "@/lib/trackingModels";
  * file that large, so that fetching it ahead is for nothing there.
  */
 const FILES: [url: string, mb: number][] = [
-  ["/mediapipe/wasm/vision_wasm_internal.js", 0.1],
+  ["/mediapipe/wasm/vision_wasm_internal.js", 0.07],
   ["/mediapipe/wasm/vision_wasm_internal.wasm", 3.3],
   [`${MODELS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`, OWN_MODELS ? 3.3 : 3.8],
   [`${MODELS}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`, OWN_MODELS ? 4.9 : 5.8],
@@ -89,10 +89,11 @@ export async function trackingAsked() {
 /**
  * The small one first: when the browser had it, it has the others too, and reading them all at once would hold up the
  * camera. The others side by side: one that waits for the program is asked for late, as the page is busy starting that.
+ * But the program is to come first, or on a slow line nothing at all is there for minutes.
  */
 async function preloadAll([first, ...others]: string[]) {
   await preload(first);
-  if (first !== TRACKING_FILES[0] || !hadAlready(first)) others.forEach(preload);
+  if (first !== TRACKING_FILES[0] || !hadAlready(first)) others.forEach((href, i) => preload(href, i > 0));
 }
 
 /** Whether the last answer about a file of our own was less than the file itself: from the cache, or that it still holds. */
@@ -105,12 +106,20 @@ function hadAlready(url: string) {
  * Resolves once the file is there. If it never is, the tracker will ask again and say so. Not `fetch`: a preload is
  * handed on from memory, while a private window would fetch the hand model again.
  */
-function preload(href: string) {
+function preload(href: string, later = false) {
   const link = document.createElement("link");
-  Object.assign(link, { rel: "preload", as: href.endsWith(".js") ? "script" : "fetch", crossOrigin: "anonymous", href });
+  const fetchPriority = later ? "low" : "auto";
+  Object.assign(link, { rel: "preload", as: href.endsWith(".js") ? "script" : "fetch", crossOrigin: "anonymous", fetchPriority, href });
   document.head.append(link);
   return new Promise((resolve) => link.addEventListener("load", resolve, { once: true }));
 }
+
+/**
+ * Whether all of a file has come. One that broke off halfway is reported just the same, with what there was of it.
+ * Of Google's the browser does not say how much came: 0.
+ */
+const isWhole = ({ encodedBodySize = 0 }: { encodedBodySize?: number }, mb: number) =>
+  encodedBodySize === 0 || encodedBodySize > 0.8e6 * mb; // the Docker image has them smaller
 
 /**
  * Calls `told` with how many MB of the tracker have come, now and as each file is there, the cache included. By whole
@@ -119,10 +128,12 @@ function preload(href: string) {
 export function watchTracking(told: (mb: number) => void): () => void {
   const there = new Set<string>();
   const observer = new PerformanceObserver((list) => {
-    for (const { name, responseStatus = 200 } of list.getEntries() as PerformanceResourceTiming[]) {
-      if (responseStatus >= 200 && responseStatus < 400) there.add(name); // 0 when it never came
+    for (const file of list.getEntries() as PerformanceResourceTiming[]) {
+      const known = FILES.find(([url]) => new URL(url, window.location.href).href === file.name);
+      const { responseStatus = 200 } = file;
+      if (known && responseStatus >= 200 && responseStatus < 400 && isWhole(file, known[1])) there.add(known[0]); // 0 when it never came
     }
-    told(sum(FILES.filter(([url]) => there.has(new URL(url, window.location.href).href))));
+    told(sum(FILES.filter(([url]) => there.has(url))));
   });
   observer.observe({ type: "resource", buffered: true });
   return () => observer.disconnect();

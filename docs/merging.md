@@ -100,7 +100,7 @@ git apply --exclude=server/app/services/segmentation.py --exclude=HANDOFF.md doc
 ```
 
 What is worse: a tracker that breaks is started again after 4 s and not at once, and before the first
-frame only "This is taking long" says so, after a minute.
+frame only "This is taking long" says so, a minute after its files are there.
 
 ## The branch `palm-frame-x-units`: not a pull request, and one silent trap
 

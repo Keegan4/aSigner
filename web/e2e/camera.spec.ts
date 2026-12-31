@@ -6,6 +6,7 @@ import { comeBack, expect, forgive, leave, main, record, test } from "./test";
 
 const PAGES = ["/record", "/train", "/lessons/alphabet/practice", "/translate", "/check"];
 const IN_USE = "!Could not start tracking: Could not start video source";
+const NOT_LOADED = "!Could not start tracking: Failed to fetch";
 const REFUSED = "!Camera permission was denied. Allow camera access for this site and reload.";
 
 const camera = (page: Page) => main(page).getByTestId("fake-camera");
@@ -113,6 +114,36 @@ test("a tracker that breaks is started again at once, and what it was recording 
   await expect(page.getByRole("region", { name: "Sign to record" })).toContainText("0 of 25");
 });
 
+test("a hand tracker that did not come is loaded by itself once the connection is back", async ({ page, context, consoleErrors }) => {
+  await page.addInitScript((words) => void (window.e2eTrouble = words), NOT_LOADED);
+  await page.goto("/check");
+  await expect(said(page, "starts again by itself")).toBeVisible();
+  await context.setOffline(true);
+  await nextStart(page);
+  const before = await starts(page);
+  await page.waitForTimeout(3000); // the first waits are shorter, but the camera is not asked for with no connection
+  expect(await starts(page)).toBe(before);
+  await context.setOffline(false);
+  await expect(camera(page)).toBeVisible();
+  forgive(consoleErrors, /ERR_INTERNET_DISCONNECTED/);
+});
+
+test("a hand tracker that never comes is not asked for for ever", async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript((words) => void (window.e2eTrouble = words), NOT_LOADED);
+  await page.goto("/check");
+  await expect(async () => {
+    await page.clock.fastForward(4000);
+    await expect(said(page, "Try again, or on another connection.")).toBeVisible({ timeout: 100 });
+  }).toPass({ timeout: 25_000 });
+  expect(await starts(page)).toBe(6);
+  await page.clock.fastForward(60_000);
+  expect(await starts(page)).toBe(6);
+  await nextStart(page);
+  await again(page).click();
+  await expect(camera(page)).toBeVisible();
+});
+
 test("the last picture of a camera that has ended is not taken for the first of the next", async ({ page }) => {
   await page.clock.install();
   await page.goto("/record");
@@ -157,10 +188,15 @@ test("a camera that takes very long can be started again", async ({ page }) => {
   await page.addInitScript(() => void (window.e2ePaused = true));
   await page.goto("/check");
   await expect(camera(page)).toBeVisible();
+  const patience = main(page).getByRole("status").filter({ hasText: "when many load it over one Wi-Fi" });
   const offer = main(page).getByRole("status").filter({ hasText: "This is taking long." });
   await page.clock.runFor(55_000);
-  await expect(offer).toHaveCount(0);
+  await expect(patience).toHaveCount(0);
   await page.clock.runFor(6000);
+  // The tracker is still on its way. To start again would only make it wait longer.
+  await expect(patience).toBeVisible();
+  await expect(main(page).getByRole("button", { name: "Start again" })).toHaveCount(0);
+  await page.clock.fastForward(120_000);
   await expect(offer).toBeVisible();
   await main(page).getByRole("button", { name: "Start again" }).click();
   await expect(offer).toHaveCount(0);

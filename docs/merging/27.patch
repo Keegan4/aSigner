@@ -1,8 +1,8 @@
 diff --git a/HANDOFF.md b/HANDOFF.md
-index 5ce9382..2cb4dd2 100644
+index 73cb613..83054f5 100644
 --- a/HANDOFF.md
 +++ b/HANDOFF.md
-@@ -312,11 +312,11 @@ The client names the target sign, the server buffers frames, runs the model, ans
+@@ -321,11 +321,11 @@ The client names the target sign, the server buffers frames, runs the model, ans
  The demo slot, the descriptions and the "Name the sign" quiz wait for demo clips and reviewed text (T7).
  
  ### T5. Translator mode: built, untested with a real model
@@ -60,7 +60,7 @@ index 185e9d7..926be2f 100644
            </dl>
            <Part title="Head" present={seen(frame, HEAD, 3)}>
 diff --git a/web/src/components/translate/Translator.tsx b/web/src/components/translate/Translator.tsx
-index 8054bc8..48b00b3 100644
+index ca21225..98e12fd 100644
 --- a/web/src/components/translate/Translator.tsx
 +++ b/web/src/components/translate/Translator.tsx
 @@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
@@ -71,7 +71,7 @@ index 8054bc8..48b00b3 100644
  import {
    emptyFeed,
    type FrameFeed,
-@@ -219,7 +220,7 @@ export function Translator() {
+@@ -217,7 +218,7 @@ export function Translator() {
                </StagePill>
              }
            >
@@ -208,7 +208,7 @@ index febc3d3..485a944 100644
          ...result,
          ...this.latestBody,
 diff --git a/web/src/lib/tracking/tracker.worker.ts b/web/src/lib/tracking/tracker.worker.ts
-index 65b7d0b..bf684ba 100644
+index 65b7d0b..97ee509 100644
 --- a/web/src/lib/tracking/tracker.worker.ts
 +++ b/web/src/lib/tracking/tracker.worker.ts
 @@ -4,6 +4,7 @@
@@ -234,14 +234,14 @@ index 65b7d0b..bf684ba 100644
 +// The page is not told what its workers fetch, and shows how much of the tracker has come.
 +new PerformanceObserver((list) => {
 +  const entries = list.getEntries() as PerformanceResourceTiming[];
-+  reply({ type: "fetched", files: entries.map(({ name, responseStatus }) => ({ name, responseStatus })) });
++  reply({ type: "fetched", files: entries.map(({ name, responseStatus, encodedBodySize }) => ({ name, responseStatus, encodedBodySize })) });
 +}).observe({ type: "resource", buffered: true });
 +
  scope.onmessage = async (event: MessageEvent<ToWorker>) => {
    const message = event.data;
    try {
 diff --git a/web/src/lib/trackingAhead.test.ts b/web/src/lib/trackingAhead.test.ts
-index b8cfedb..d7435ee 100644
+index 5db2eb4..028bce0 100644
 --- a/web/src/lib/trackingAhead.test.ts
 +++ b/web/src/lib/trackingAhead.test.ts
 @@ -26,8 +26,13 @@ vi.mock("@mediapipe/tasks-vision", async (original) => {
@@ -260,42 +260,45 @@ index b8cfedb..d7435ee 100644
  });
  
 diff --git a/web/src/lib/trackingAhead.ts b/web/src/lib/trackingAhead.ts
-index 0cfb581..58f2ef1 100644
+index 951e86d..0e2d859 100644
 --- a/web/src/lib/trackingAhead.ts
 +++ b/web/src/lib/trackingAhead.ts
 @@ -12,8 +12,8 @@ import { MODELS, OWN_MODELS } from "@/lib/trackingModels";
   * file that large, so that fetching it ahead is for nothing there.
   */
  const FILES: [url: string, mb: number][] = [
--  ["/mediapipe/wasm/vision_wasm_internal.js", 0.1],
+-  ["/mediapipe/wasm/vision_wasm_internal.js", 0.07],
 -  ["/mediapipe/wasm/vision_wasm_internal.wasm", 3.3],
-+  ["/mediapipe/wasm/vision_wasm_module_internal.js", 0.1],
++  ["/mediapipe/wasm/vision_wasm_module_internal.js", 0.07],
 +  ["/mediapipe/wasm/vision_wasm_module_internal.wasm", 3.3],
    [`${MODELS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`, OWN_MODELS ? 3.3 : 3.8],
    [`${MODELS}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`, OWN_MODELS ? 4.9 : 5.8],
    [`${MODELS}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`, OWN_MODELS ? 5.8 : 7.8],
-@@ -112,18 +112,28 @@ function preload(href: string) {
+@@ -114,6 +114,11 @@ function preload(href: string, later = false) {
    return new Promise((resolve) => link.addEventListener("load", resolve, { once: true }));
  }
  
-+export type Fetched = Pick<PerformanceResourceTiming, "name"> & { responseStatus?: number };
++export type Fetched = Pick<PerformanceResourceTiming, "name"> & { responseStatus?: number; encodedBodySize?: number };
 +const watchers = new Set<(files: Fetched[]) => void>();
 +/** The browser tells the page nothing of what its workers fetch, so they say it (lib/tracking/tracker.worker.ts). */
 +export const cameInWorker = (files: Fetched[]) => watchers.forEach((count) => count(files));
 +
  /**
-  * Calls `told` with how many MB of the tracker have come, now and as each file is there, the cache included. By whole
-  * files, because the browser does not say how much of one on its way it has. Returns what ends it.
+  * Whether all of a file has come. One that broke off halfway is reported just the same, with what there was of it.
+  * Of Google's the browser does not say how much came: 0.
+@@ -127,14 +132,19 @@ const isWhole = ({ encodedBodySize = 0 }: { encodedBodySize?: number }, mb: numb
   */
  export function watchTracking(told: (mb: number) => void): () => void {
    const there = new Set<string>();
 -  const observer = new PerformanceObserver((list) => {
--    for (const { name, responseStatus = 200 } of list.getEntries() as PerformanceResourceTiming[]) {
+-    for (const file of list.getEntries() as PerformanceResourceTiming[]) {
 +  const count = (files: Fetched[]) => {
-+    for (const { name, responseStatus = 200 } of files) {
-       if (responseStatus >= 200 && responseStatus < 400) there.add(name); // 0 when it never came
++    for (const file of files) {
+       const known = FILES.find(([url]) => new URL(url, window.location.href).href === file.name);
+       const { responseStatus = 200 } = file;
+       if (known && responseStatus >= 200 && responseStatus < 400 && isWhole(file, known[1])) there.add(known[0]); // 0 when it never came
      }
-     told(sum(FILES.filter(([url]) => there.has(new URL(url, window.location.href).href))));
+     told(sum(FILES.filter(([url]) => there.has(url))));
 -  });
 +  };
 +  const observer = new PerformanceObserver((list) => count(list.getEntries()));

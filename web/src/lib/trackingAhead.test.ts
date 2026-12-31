@@ -4,7 +4,7 @@ import { basename } from "node:path";
 import { expect, it, vi } from "vitest";
 
 import { loadTrackers } from "./tracking/landmarkers";
-import { mayFetchAhead, TRACKING_FILES } from "./trackingAhead";
+import { mayFetchAhead, TRACKING_FILES, watchTracking } from "./trackingAhead";
 
 const models = vi.hoisted(() => [] as string[]);
 const runtime = vi.hoisted(() => new Set<string>());
@@ -49,4 +49,27 @@ it.each([
   ["a phone whose browser does not say", undefined, true, false],
 ])("on %s", (_, connection, touch, may) => {
   expect(mayFetchAhead(connection, touch)).toBe(may);
+});
+
+it("does not count a file that broke off halfway", () => {
+  let tell: (files: object[]) => void = () => {};
+  vi.stubGlobal("window", { location: { href: "https://example.org/check" } });
+  vi.stubGlobal(
+    "PerformanceObserver",
+    class {
+      constructor(told: (list: { getEntries: () => object[] }) => void) {
+        tell = (files) => told({ getEntries: () => files });
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const told: number[] = [];
+  const stop = watchTracking((mb) => told.push(mb));
+  const wasm = { name: `https://example.org${TRACKING_FILES[1]}`, responseStatus: 200 };
+  tell([{ ...wasm, encodedBodySize: 1_900_000 }]);
+  tell([{ ...wasm, encodedBodySize: 3_290_101 }]);
+  stop();
+  vi.unstubAllGlobals();
+  expect(told).toEqual([0, 3.3]);
 });

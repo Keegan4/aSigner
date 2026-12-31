@@ -1,8 +1,16 @@
-/** Why there is no picture, in words that say what to do, and whether the browser was told not to give one. */
-export type CameraTrouble = { text: string; refused?: boolean };
+/**
+ * Why there is no picture, in words that say what to do, and whether the browser was told not to give one, or only the
+ * connection was `lost`, which comes back by itself.
+ */
+export type CameraTrouble = { text: string; refused?: boolean; lost?: boolean };
 
 export const KEEPS_STOPPING: CameraTrouble = {
   text: "The camera keeps stopping. Check its cable, and close other programs that use it. Then try again.",
+};
+
+/** The server answers, and the hand tracker still does not come, as where models of Google's are blocked. */
+export const NOT_COMING: CameraTrouble = {
+  text: "The hand tracker could not be downloaded. Try again, or on another connection.",
 };
 
 // How CameraTracker.tsx begins what it says; a unit test looks there for each of them.
@@ -34,7 +42,10 @@ export function cameraTrouble(said: string): CameraTrouble {
   const reason = said.split(NOT_STARTED)[1]?.trim() ?? "";
   // The names that Chromium, Firefox and Safari have for a download that failed. "[object Event]" is a script's.
   if (/fetch|network|load failed|object event/i.test(reason))
-    return { text: "The hand tracker could not be downloaded. Check your connection and try again." };
+    return {
+      text: "The hand tracker could not be downloaded. Check your connection. The download starts again by itself once that is back.",
+      lost: true,
+    };
   // The same for a camera that is there and gives no picture.
   if (/source|device|in use|videoinput|hardware|i\/o/i.test(reason))
     return {
