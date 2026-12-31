@@ -72,7 +72,7 @@ export function TrackingCheck() {
     reconnecting: "Reconnecting…",
     open: `Connected, ${acked} frames received`,
     "signed-out": "Not checked, because you are signed out",
-    "too-many": "Not connected: aSigner is open in too many tabs",
+    "too-many": "Not connected: this account is open in too many tabs or on too many devices",
     "other-user": "Not connected",
     closed: "Not connected",
   }[link];

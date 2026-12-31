@@ -49,7 +49,7 @@ const FINAL_CODES = new Set([1000, 1009, 4401, 4403, TOO_MANY, OTHER_USER]);
 export const forUser = (user: number | null) => (user === null ? [] : [`asigner.user.${user}`]);
 
 export const TOO_MANY_TEXT =
-  "aSigner is open in too many tabs. Close some that are practising or translating, then try again.";
+  "This account is open in too many tabs or on too many devices. Close some that are practising or translating, then try again.";
 
 /**
  * How long to wait before try number `tried` (from 0). It doubles up to a limit,
