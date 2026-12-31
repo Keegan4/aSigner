@@ -1,5 +1,6 @@
 """What the account page (/account) asks of the server: counts, the download and deleting the account."""
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -10,7 +11,7 @@ from app.models import Attempt, Progress, Sign, TrainingSample, Translation, Use
 from app.recognition.features import TAKE_MAX_BYTES
 from app.routes import clips as clips_route
 from app.services import account
-from app.services.clips import get_clips_dir
+from app.services.clips import delete_clips_for, get_clips_dir, signer_id
 from tests.test_clips import clip_bytes, post
 
 START = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -37,7 +38,7 @@ def fill(db_factory, user, rows: int, sentence="Hello."):
     with db_factory() as db:
         signs = db.scalars(select(Sign.id).order_by(Sign.id).limit(2)).all()
         db.execute(insert(Attempt), [
-            {"user_id": user.id, "sign_id": signs[i % 2], "score": i / rows, "passed": i % 2 == 0,
+            {"user_id": user.id, "sign_id": signs[i % 2], "score": i / rows, "passed": i % 2 == 0, "read_as": "A" if i % 2 == 0 else None,
              "created_at": START + timedelta(seconds=i // 3)}
             for i in range(rows)
         ])
@@ -47,15 +48,6 @@ def fill(db_factory, user, rows: int, sentence="Hello."):
         ])
         db.add_all(Progress(user_id=user.id, sign_id=s, mastery=2, streak=1, next_review_at=START) for s in signs)
         db.commit()
-
-
-@pytest.mark.parametrize("path", ["/api/me/stored", "/api/me/export"])
-def test_needs_a_session(client, path):
-    assert client.get(path).status_code == 401
-
-
-def test_a_named_download_needs_a_session(client, user):
-    assert client.post("/api/me/export", data={"user": user.id}).status_code == 401
 
 
 def test_counts_are_of_the_user_alone(signed_in, user, other, db_factory, clips_dir):
@@ -90,7 +82,7 @@ def test_the_download_has_everything_of_the_user_and_nothing_else(
     assert data["recorded_clips"] == {"count": 1, "by_sign": {"A": 1}}
     assert [a["score"] for a in data["attempts"]] == [i / 12 for i in range(12)]
     assert data["attempts"][4] == {
-        "sign": "A", "score": 4 / 12, "passed": True, "created_at": "2026-01-01T00:00:01+00:00"}
+        "sign": "A", "score": 4 / 12, "passed": True, "read_as": "A", "created_at": "2026-01-01T00:00:01+00:00"}
     assert [t["sentence"] for t in data["translations"]] == [f'Zoë said "hi"\n {i}' for i in range(12)]
     assert data["translations"][0]["glosses"] == ["A", "B"]
     assert data["progress"][1] == {
@@ -136,7 +128,7 @@ def test_a_long_download_is_read_in_pages_and_holds_no_connection(
     data = json.loads(text)
     assert len(data["attempts"]) == len(data["translations"]) == 3000
     assert max(sizes) < 200 * account.PAGE < len(text)
-    assert len([q for q in queries if q.startswith("SELECT")]) == 1 + 2 * (3000 // account.PAGE + 1)
+    assert len([q for q in queries if q.startswith("SELECT")]) == 2 + 2 * (3000 // account.PAGE + 1)
 
 
 def test_a_page_of_translations_does_not_go_through_everybody_s(signed_in, user, other, db_factory):
@@ -167,6 +159,7 @@ def test_deleting_removes_rows_and_clips_and_the_cookie(signed_in, user, other, 
         fill(db_factory, owner, 3)
         signed_in.post(f"/test/login/{owner.id}")
         post(signed_in, clip_bytes())
+        post(signed_in, clip_bytes(), label="B")
     with db_factory() as db:  # anonymous, so it stays
         db.add(TrainingSample(label="A", frames=b"", frame_count=0, fps=30, contributor="t"))
         db.commit()
@@ -180,7 +173,7 @@ def test_deleting_removes_rows_and_clips_and_the_cookie(signed_in, user, other, 
         for table in (Attempt, Progress, Translation):
             assert set(db.scalars(select(table.user_id))) == {other.id}
         assert len(db.scalars(select(TrainingSample)).all()) == 1
-    assert [p.name.split("_")[0] for p in clips_dir.glob("*/*")] == [f"u{other.id}"]
+    assert [p.name.split("_")[0] for p in clips_dir.glob("*/*")] == [f"u{other.id}"] * 2
 
 
 def test_asking_again_after_a_lost_answer_says_the_same(signed_in, user, other, clips_dir):
@@ -208,7 +201,7 @@ def test_a_page_of_somebody_else_changes_nothing(signed_in, user, other, clips_d
     assert signed_in.get("/api/clips/counts").json() == {"A": 1}
 
 
-@pytest.mark.parametrize("deleted", ["before it is written", "after it is written"])
+@pytest.mark.parametrize("deleted", ["before it is written", "while it is written", "but for the account itself", "after it is written"])
 def test_a_clip_saved_while_the_account_goes_is_not_left_behind(
     signed_in, user, clips_dir, monkeypatch, deleted
 ):
@@ -221,7 +214,18 @@ def test_a_clip_saved_while_the_account_goes_is_not_left_behind(
         if deleted == "before it is written":
             write_clip(*args)
 
-    monkeypatch.setattr(clips_route, "write_clip", write)
+    def move(*args):
+        if deleted == "while it is written":
+            assert signed_in.delete("/api/me").status_code == 204
+        else:
+            delete_clips_for(signer_id(user.id), clips_dir)
+        replace(*args)
+
+    if deleted in ("while it is written", "but for the account itself"):
+        replace = os.replace
+        monkeypatch.setattr(os, "replace", move)
+    else:
+        monkeypatch.setattr(clips_route, "write_clip", write)
     assert post(signed_in, clip_bytes()).status_code == 401
     assert list(clips_dir.glob("*/*")) == []
 

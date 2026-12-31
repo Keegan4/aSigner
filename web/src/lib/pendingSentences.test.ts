@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPending, losePending, type PendingSentence, settlePending } from "./pendingSentences";
+import { addFinished, addPending, losePending, MOST_LOST, MOST_SHOWN, type PendingSentence, settlePending } from "./pendingSentences";
 
 const show = (list: PendingSentence[]) => list.map((p) => `${p.glosses.join(" ")}${p.lost ? " (lost)" : ""}`);
 
@@ -20,8 +20,22 @@ describe("pending sentences", () => {
     expect(show(settlePending(list, 1))).toEqual(["A (lost)"]);
   });
 
+  it("keeps the newest lost ones and no more, however often the connection drops", () => {
+    let list: PendingSentence[] = [];
+    for (let n = 1; n <= 4 * MOST_LOST; n++) list = losePending(addPending(list, 1, [`${n}`]));
+    expect(list).toHaveLength(MOST_LOST);
+    expect(show(list)[0]).toBe(`${4 * MOST_LOST} (lost)`);
+  });
+
   it("changes nothing when nothing is lost, so React has nothing to do", () => {
     const list: PendingSentence[] = [];
     expect(losePending(list)).toBe(list);
   });
+});
+
+it("keeps the newest finished sentences and no more, however long the page is open", () => {
+  let list: number[] = [];
+  for (let n = 1; n <= 3 * MOST_SHOWN; n++) list = addFinished(list, n);
+  expect(list).toHaveLength(MOST_SHOWN);
+  expect(list[0]).toBe(3 * MOST_SHOWN);
 });

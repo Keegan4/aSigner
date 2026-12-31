@@ -114,6 +114,9 @@
   }
 }
 
+/* A phone on its side, or a zoomed-in window: too short for the camera and its buttons above one another. */
+@custom-variant short (@media ((max-height: 480px) and (min-width: 640px) and (max-width: 1023px)) or ((max-height: 360px) and (min-width: 560px) and (max-width: 639px)));
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -211,6 +214,8 @@
     background: var(--background);
     color: var(--foreground);
     font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+    /* A word wider than its line, as with large text on a phone, would make the page scroll sideways. */
+    overflow-wrap: break-word;
   }
 
   :focus-visible {

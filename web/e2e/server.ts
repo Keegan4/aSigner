@@ -11,10 +11,12 @@ export type Seed = {
   due?: string[];
   /** Glosses practised and not due yet. */
   tried?: string[];
-  /** Sign, days ago, passed. */
-  attempts?: [string, number, boolean][];
+  /** Sign, days ago, passed, and what it was read as; without that, as one from before it was kept. */
+  attempts?: [sign: string, daysAgo: number, passed: boolean, readAs?: string][];
   /** Takes on /record by sign; "*" is for every sign not named. */
   clips?: Record<string, number>;
+  /** Signs the model knows besides A to C and E to J. It never sees them. */
+  learnt?: string[];
 };
 
 /** The Python server (server.py), which a test may stop and start again. */
@@ -29,6 +31,8 @@ export class ApiServer {
         ...process.env,
         DATABASE_URL: `sqlite:///${join(this.dir, "e2e.db")}`,
         FRONTEND_URL: WEB,
+        GOOGLE_CLIENT_ID: "e2e", // offered, and never reached
+        GOOGLE_CLIENT_SECRET: "e2e",
         DEV_LOGIN: "true",
         TRAINING_ACCESS_CODE: "e2e",
         CLIPS_DIR: join(this.dir, "clips"),

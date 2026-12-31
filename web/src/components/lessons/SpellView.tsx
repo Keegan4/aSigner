@@ -3,18 +3,18 @@
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
-import { type Session, SignSession } from "@/components/practice/SignSession";
+import { SignSession } from "@/components/practice/SignSession";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Chip } from "@/components/ui/Chip";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, Input } from "@/components/ui/Field";
 import { IconCheck, IconHand } from "@/components/ui/Icons";
-import { LessonFallback, Shell } from "@/components/ui/Shell";
+import { Shell, lessonFallback } from "@/components/ui/Shell";
 import { SignInPrompt } from "@/components/ui/States";
 import { useLesson } from "@/hooks/useLesson";
 import { cn } from "@/lib/cn";
-import { outcomeOf, type ReviewSign } from "@/lib/review";
+import { outcomeOf, type ReviewSign, type Session } from "@/lib/review";
 import { MAX_WORD, scoredLetters, spell, wordsFrom } from "@/lib/spelling";
 
 /**
@@ -23,12 +23,13 @@ import { MAX_WORD, scoredLetters, spell, wordsFrom } from "@/lib/spelling";
  */
 export function SpellView() {
   const { slug } = useParams<{ slug: string }>();
-  const state = useLesson(slug);
+  const state = useLesson(slug, { stay: true }); // with the word being typed
   // Held apart from the lesson, which is loaded again whenever the page is shown.
   const [word, setWord] = useState<{ slug: string; queue: ReviewSign[] } | null>(null);
   const lessonPage = `/lessons/${encodeURIComponent(slug)}`;
 
-  if (word?.slug === slug) {
+  // A page that is left is only hidden, but has no slug any more. Its word is to be there on coming back.
+  if (word && (!slug || word.slug === slug)) {
     const another = () => setWord(null);
     return (
       <SignSession
@@ -37,6 +38,7 @@ export function SpellView() {
         back={lessonPage}
         backLabel="Back to lesson"
         load={async () => word.queue}
+        keepDone
         signIn="spell words and keep your progress"
         empty={null}
         moveOn
@@ -50,7 +52,7 @@ export function SpellView() {
     );
   }
 
-  if (state.status !== "ready") return <LessonFallback state={state} />;
+  if (state.status !== "ready") return lessonFallback(state);
   const letters = scoredLetters(state.lesson);
   return (
     <Shell

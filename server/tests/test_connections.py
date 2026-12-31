@@ -80,13 +80,6 @@ def test_translate_holds_no_connection_while_the_sentence_is_made(
     assert held_while_thinking == [0]
 
 
-def test_posting_a_translation_holds_no_connection_while_the_sentence_is_made(
-    signed_in, held_while_thinking
-):
-    assert signed_in.post("/api/translations", json={"glosses": ["A"]}).status_code == 201
-    assert held_while_thinking == [0]
-
-
 @pytest.mark.parametrize(
     "module, path", [(clips, "/api/clips"), (training, "/api/training/samples")]
 )
@@ -152,10 +145,14 @@ def test_attempts_finished_at_once_all_count(client, user, db_factory):
         with contextlib.suppress(threading.BrokenBarrierError):
             both.wait(timeout=0.5)
 
+    def store():
+        with db_factory() as db:
+            store_attempt(db, user.id, a, 0.9, True)
+
     event.listen(Progress, "before_insert", meet)
     try:
         with ThreadPoolExecutor(2) as pool:
-            for done in [pool.submit(store_attempt, db_factory, user.id, a, 0.9, True) for _ in range(2)]:
+            for done in [pool.submit(store) for _ in range(2)]:
                 done.result()
     finally:
         event.remove(Progress, "before_insert", meet)
@@ -168,6 +165,27 @@ def test_a_failed_save_gives_its_connection_back(client, user, db_factory, conne
     with db_factory() as db:
         db.execute(text("DROP TABLE attempts"))
         db.commit()
-    with pytest.raises(Exception, match="attempts"):
-        store_attempt(db_factory, user.id, 1, 0.9, True)
+    with pytest.raises(Exception, match="attempts"), db_factory() as db:
+        store_attempt(db, user.id, 1, 0.9, True)
     assert connections_held() == 0
+
+
+def test_a_score_takes_few_connections_and_queries(signed_in, db_factory, queries):
+    """Everybody who signs waits for this. When it fails, see whether what is new can be part of a query that is there
+    already, or of a session that is open already (`keep` in ws/practice.py), and only then raise the figure."""
+    app.dependency_overrides[get_recogniser] = lambda: test_practice.FakeRecogniser()
+    taken = []
+    event.listen(db_factory.kw["bind"], "checkout", lambda *_: taken.append(1))
+    with signed_in.websocket_connect("/ws/practice", headers=ORIGIN) as ws:
+        for _ in range(3):
+            ws.send_json({"type": "start", "sign_id": sign_id(db_factory, "A")})
+            assert ws.receive_json()["type"] == "ready"
+            for _ in range(10):
+                ws.send_bytes(recorded_frame(1))
+            queries.clear()
+            taken.clear()
+            ws.send_json({"type": "score"})
+            assert ws.receive_json()["closest"] == "B"
+    assert len(taken) <= 2  # storing the attempt gives the first one back
+    # Who it is; the attempt; the sign's progress, read and changed; the tries before; the sign it was read as.
+    assert 0 < len(queries) <= 6

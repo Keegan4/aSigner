@@ -1,7 +1,15 @@
-# SITE_ADDRESS is a domain name (Caddy gets a Let's Encrypt certificate, which
-# needs ports 80 and 443 reachable from the internet) or the VM's IP address
-# (Caddy signs its own certificate, and browsers warn once until it is trusted).
+{
+	servers {
+		timeouts {
+			# For the whole of a request, or one that stops halfway is kept for good. The page gives
+			# up on a take after 1 minute. Downloads and WebSockets are not requests being read.
+			read_body 2m
+		}
+	}
+}
 
+# Caddy keeps idle connections for 2 minutes. The server hangs up after 30 s and the web app after 5 s,
+# and a take sent at that very moment was answered 502. So Caddy has to be the first to hang up.
 (routes) {
 	encode gzip
 
@@ -9,13 +17,24 @@
 	redir / /train
 
 	handle /api/* {
-		reverse_proxy server:8000
+		reverse_proxy server:8000 {
+			transport http {
+				keepalive 20s
+			}
+		}
 	}
 	handle {
-		reverse_proxy web:3000
+		reverse_proxy web:3000 {
+			transport http {
+				keepalive 3s
+			}
+		}
 	}
 }
 
+# SITE_ADDRESS is a domain name (Caddy gets a Let's Encrypt certificate, which
+# needs ports 80 and 443 reachable from the internet) or the VM's IP address
+# (Caddy signs its own certificate, and browsers warn once until it is trusted).
 {$SITE_ADDRESS} {
 	import routes
 }

@@ -1,0 +1,58 @@
+diff --git a/web/e2e/failures.spec.ts b/web/e2e/failures.spec.ts
+index 42e3a81..73d92f4 100644
+--- a/web/e2e/failures.spec.ts
++++ b/web/e2e/failures.spec.ts
+@@ -84,6 +84,8 @@ test("a lesson that is gone does not take the others along, but signs that could
+ });
+ 
+ test("no page waits forever for a server that does not answer", async ({ page }) => {
++  // The demonstrations stand still: they would be drawn for every moment that the clock is moved on by.
++  await page.emulateMedia({ reducedMotion: "reduce" });
+   await page.clock.install();
+   for (const [path, content] of PAGES) {
+     await test.step(path, async () => {
+diff --git a/web/e2e/layout.spec.ts b/web/e2e/layout.spec.ts
+index 0173189..85a7580 100644
+--- a/web/e2e/layout.spec.ts
++++ b/web/e2e/layout.spec.ts
+@@ -65,7 +65,7 @@ for (const [name, viewport] of [
+       for (const path of ["/lessons/alphabet/practice", "/lessons/alphabet/learn", "/lessons/alphabet/quiz", "/lessons/alphabet/spell", "/review"]) {
+         await test.step(path, async () => {
+           await page.goto(path);
+-          if (path.endsWith("quiz")) await page.getByRole("button", { name: "Start" }).click();
++          if (path.endsWith("quiz")) await page.getByRole("button", { name: "Start" }).first().click();
+           if (path.endsWith("spell")) {
+             await page.getByRole("main").getByRole("textbox").fill("AB");
+             await page.keyboard.press("Enter");
+diff --git a/web/src/components/demo/Mannequin.tsx b/web/src/components/demo/Mannequin.tsx
+index 3cc6b94..1aca64e 100644
+--- a/web/src/components/demo/Mannequin.tsx
++++ b/web/src/components/demo/Mannequin.tsx
+@@ -1,6 +1,6 @@
+ "use client";
+ 
+-import { useEffect, useRef, useState } from "react";
++import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+ import { type DemoClip, duration, figureAt, frameBox, loadDemo } from "@/lib/demo/clip";
+ import { drawFigure } from "@/lib/demo/draw";
+ 
+@@ -20,7 +20,9 @@ export function Mannequin({ src, gloss }: { src: string; gloss: string }) {
+   const canvasRef = useRef<HTMLCanvasElement>(null);
+   const [clip, setClip] = useState<DemoClip | null>(null);
+   const [failed, setFailed] = useState(false);
+-  const [playing, setPlaying] = useState(() => !prefersStillness());
++  const still = useSyncExternalStore(() => () => {}, prefersStillness, () => false);
++  const [asked, setPlaying] = useState<boolean | null>(null);
++  const playing = asked ?? !still;
+   const [slow, setSlow] = useState(false);
+   const [mirror, setMirror] = useState(false);
+   const settings = useRef({ playing, slow, mirror });
+@@ -121,7 +123,7 @@ export function Mannequin({ src, gloss }: { src: string; gloss: string }) {
+         aria-label={`Demonstration of ${gloss}`}
+         className="aspect-video w-full rounded-lg bg-neutral-900"
+       />
+-      <div className="flex gap-1.5 text-xs">
++      <div className="flex flex-wrap gap-1.5 text-xs">
+         <Toggle on={playing} onChange={setPlaying} label={playing ? "Pause" : "Play"} />
+         <Toggle on={slow} onChange={setSlow} label="Slow" />
+         <Toggle on={mirror} onChange={setMirror} label="Mirror" />

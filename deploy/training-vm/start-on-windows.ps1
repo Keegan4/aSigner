@@ -115,5 +115,6 @@ Write-Host "Share this with your friend:" -ForegroundColor Green
 Write-Host "  Link:        $link   (copied to the clipboard)"
 Write-Host "  Access code: $code"
 Write-Host ""
+Write-Host "To ask for certain signs, and to see what has come in: README.md, step 5."
 Write-Host "The link changes whenever the tunnel restarts. To take it offline:"
 Write-Host "  .\start-on-windows.ps1 -StopTunnel"

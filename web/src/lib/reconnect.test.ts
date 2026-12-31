@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ANSWER_MS, CONNECT_MS, MAX_TRIES, openReconnecting, retryDelay, type ConnectionState } from "./reconnect";
+import { ANSWER_MS, CONNECT_MS, GROUP, HOLD_MS, MAX_TRIES, openReconnecting, retryDelay, type ConnectionState } from "./reconnect";
 
 /** The test plays the server; every socket opened is kept. */
 class FakeSocket {
@@ -15,7 +15,10 @@ class FakeSocket {
   onmessage: ((e: { data: string }) => void) | null = null;
   onclose: ((e: { code: number }) => void) | null = null;
   close = vi.fn();
-  constructor() {
+  constructor(
+    readonly url: string,
+    readonly protocols: string[],
+  ) {
     FakeSocket.all.push(this);
   }
   send(data: unknown) {
@@ -79,6 +82,25 @@ describe("openReconnecting", () => {
     expect(states).toEqual(["open", "reconnecting", "open"]);
     expect(FakeSocket.all.map((s) => s.sent)).toEqual([[], ["hello"]]);
     expect(messages).toEqual(["hi"]);
+  });
+
+  it("names the user it is for each time, and nobody else's session is tried again", () => {
+    const states: ConnectionState[] = [];
+    openReconnecting("ws://test", { state: (s) => states.push(s), message: () => {} }, 7);
+    FakeSocket.last.drops();
+    vi.advanceTimersByTime(1000);
+    expect(FakeSocket.all.map((s) => [s.url, s.protocols])).toEqual([
+      ["ws://test", ["asigner.user.7"]],
+      ["ws://test", ["asigner.user.7"]],
+    ]);
+    FakeSocket.last.opens();
+    FakeSocket.last.drops(4409);
+    vi.advanceTimersByTime(600_000);
+    globalThis.dispatchEvent?.(new Event("online"));
+    expect(FakeSocket.all).toHaveLength(2);
+    expect(states).toEqual(["reconnecting", "open", "other-user"]);
+    open();
+    expect(FakeSocket.last.protocols).toEqual([]);
   });
 
   it("gives up after its tries, then starts afresh when asked", () => {
@@ -208,5 +230,59 @@ describe("a network that goes away without a word", () => {
     expect(FakeSocket.all).toHaveLength(2); // still signed out
     socket.close();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe("frames", () => {
+    /** Two numbers for a frame, to tell them apart. */
+    const frame = (n: number) => new Float32Array([n, n + 0.5]);
+    const sent = () => FakeSocket.last.sent.map((m) => (m instanceof Float32Array ? Array.from(m) : m));
+
+    it("go a few in a message, oldest first", () => {
+      const { socket } = open();
+      FakeSocket.last.opens();
+      for (let n = 1; n < GROUP; n++) socket.send(frame(n));
+      expect(sent()).toEqual([]);
+      socket.send(frame(GROUP));
+      expect(sent()).toEqual([Array.from({ length: GROUP }, (_, i) => [i + 1, i + 1.5]).flat()]);
+      vi.advanceTimersByTime(HOLD_MS);
+      expect(sent()).toHaveLength(1);
+    });
+
+    it("do not wait longer than a moment for others, whether or not more come", () => {
+      const { socket } = open();
+      FakeSocket.last.opens();
+      socket.send(frame(1));
+      vi.advanceTimersByTime(HOLD_MS - 1);
+      socket.send(frame(2));
+      expect(sent()).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(sent()).toEqual([[1, 1.5, 2, 2.5]]);
+      vi.advanceTimersByTime(1000);
+      expect(sent()).toHaveLength(1);
+    });
+
+    it("go before a text that is sent after them, and before the connection is closed", () => {
+      const { socket } = open();
+      FakeSocket.last.opens();
+      socket.send(frame(1));
+      socket.send("score");
+      socket.send(frame(2));
+      FakeSocket.last.close.mockImplementation(() => FakeSocket.last.sent.push("closed"));
+      socket.close();
+      expect(sent()).toEqual([[1, 1.5], "score", [2, 2.5], "closed"]);
+    });
+
+    it("are not kept for the next connection", () => {
+      const { socket } = open();
+      FakeSocket.last.opens();
+      socket.send(frame(1));
+      FakeSocket.last.drops();
+      vi.advanceTimersByTime(1000);
+      FakeSocket.last.opens();
+      socket.send(frame(2));
+      vi.advanceTimersByTime(HOLD_MS);
+      expect(FakeSocket.all).toHaveLength(2);
+      expect(sent()).toEqual([[2, 2.5]]);
+    });
   });
 });

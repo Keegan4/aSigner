@@ -9,7 +9,7 @@ from starlette.websockets import WebSocketDisconnect
 from app.core.config import get_settings
 from app.core.db import Base, get_session_factory, make_engine
 from app.main import app
-from app.models import Attempt, Lesson, Progress, Sign, Translation, User, now
+from app.models import Attempt, Lesson, LessonSign, Progress, Sign, Translation, User, UserSession, now
 from app.recognition.recogniser import UnusableModel, get_recogniser
 from app.routes import auth
 from app.routes.auth import upsert_user
@@ -45,14 +45,22 @@ def test_pool_settings_apply_to_postgres_only(monkeypatch):
         assert connection.scalar(text("SELECT 1")) == 1
 
 
-def test_protected_routes_need_a_session(client):
-    assert client.get("/api/me").status_code == 401
-    assert client.get("/api/translations").status_code == 401
-    assert client.delete("/api/me").status_code == 401
+@pytest.mark.parametrize("method, path", [
+    ("GET", "/api/me"), ("DELETE", "/api/me"), ("GET", "/api/me/stored"), ("GET", "/api/me/export"), ("POST", "/api/me/export"),
+    ("GET", "/api/progress"), ("GET", "/api/progress/recent"), ("GET", "/api/translations"),
+    ("POST", "/api/clips?label=A&fps=30"), ("GET", "/api/clips/counts"),
+])
+def test_needs_a_session(client, method, path):
+    assert client.request(method, path).status_code == 401
 
 
-def test_login_reports_missing_google_config(client):
-    assert client.get("/api/auth/login", follow_redirects=False).status_code == 503
+@pytest.mark.parametrize("given", [None, "google_client_id", "google_client_secret"])
+def test_without_all_that_google_needs_its_sign_in_is_not_offered_and_leads_back(client, monkeypatch, given):
+    if given:
+        monkeypatch.setattr(get_settings(), given, "x")
+    assert client.get("/api/auth/methods").json()["google"] is False
+    answer = client.get("/api/auth/login", follow_redirects=False)
+    assert answer.headers["location"] == "http://localhost:3000/?sign-in=failed"
 
 
 def test_me_and_logout(signed_in):
@@ -92,11 +100,40 @@ def test_lessons_say_which_signs_the_model_can_score(client):
     class Model:
         labels = ["B", "A", "_idle"]
 
-    for model, count, learnt in [(Model(), 2, ["A", "B"]), (UnusableModel("old"), None, [])]:
+    for model, count, learnt in [(Model(), 2, ["A", "B"]), (UnusableModel(), None, [])]:
         app.dependency_overrides[get_recogniser] = lambda: model
         assert [l["can_score_count"] for l in client.get("/api/lessons").json()] == [count, count and 0]
         signs = client.get("/api/lessons/alphabet").json()["signs"]
         assert [s["gloss"] for s in signs if s["can_score"]] == learnt
+
+
+def test_every_sign_is_listed_once_to_find_it_by_name(client, db_factory, queries):
+    with db_factory() as db:
+        again = db.scalar(select(Sign).where(Sign.gloss == "A"))
+        db.add(Lesson(slug="mixed", title="Mixed", position=99, items=[LessonSign(sign_id=again.id)]))
+        db.add(Sign(gloss="NOWHERE", category="gone"))
+        db.commit()
+
+    class Model:
+        labels = ["B", "GOOD"]
+
+    queries.clear()
+    without = client.get("/api/signs").json()
+    assert len(queries) == 1
+    assert [(l["slug"], len(l["signs"])) for l in without] == [("alphabet", 26), ("basic-words", 24)]
+    assert without[0]["title"] == "Fingerspelling A-Z"
+    # As in its lesson, so that a review need not ask for the lessons of what is due.
+    assert without[0]["signs"] == client.get("/api/lessons/alphabet").json()["signs"]
+    assert without[1]["signs"] == client.get("/api/lessons/basic-words").json()["signs"]
+
+    app.dependency_overrides[get_recogniser] = lambda: Model()
+    signs = [s for l in client.get("/api/signs").json() for s in l["signs"]]
+    assert [s["gloss"] for s in signs if s["can_score"]] == ["B", "GOOD"]
+
+
+def test_every_letter_links_to_the_sign_banks_one_page_of_them(client):
+    signs = client.get("/api/lessons/alphabet").json()["signs"]
+    assert {sign["sign_bank_url"] for sign in signs} == {"https://blogs.ntu.edu.sg/sgslsignbank/alphabet/"}
 
 
 def test_basic_words_link_to_the_sign_bank_and_describe_nothing(client):
@@ -137,6 +174,47 @@ def test_translation_history_is_per_user(signed_in, user, db_factory):
     assert signed_in.get("/api/translations").json() == []
 
 
+def test_a_correction_is_kept_beside_what_was_read(signed_in, user, db_factory):
+    with db_factory() as db:
+        other = User(google_sub="sub-2", email="other@example.com")
+        db.add(other)
+        db.flush()
+        mine = Translation(user_id=user.id, glosses=["C", "O", "F", "E"], sentence="COFE")
+        theirs = Translation(user_id=other.id, glosses=["A"], sentence="A")
+        db.add_all([mine, theirs])
+        db.commit()
+        mine_id, theirs_id = mine.id, theirs.id
+
+    def correct(words, translation_id=mine_id, **kwargs):
+        return signed_in.patch(f"/api/translations/{translation_id}", json={"corrected": words}, **kwargs)
+
+    before = signed_in.get("/api/translations").json()
+    assert before[0]["corrected"] is None
+    answer = correct("  I want\n coffee ☕ ")
+    assert answer.status_code == 200
+    assert answer.json() == {**before[0], "corrected": "I want coffee ☕"}
+    assert signed_in.get("/api/translations").json() == [answer.json()]
+    [exported] = signed_in.get("/api/me/export").json()["translations"]
+    assert (exported["glosses"], exported["sentence"], exported["corrected"]) == (
+        ["C", "O", "F", "E"], "COFE", "I want coffee ☕")
+
+    # What was written, or nothing, is no correction.
+    for words in ("COFE", None, "", "  "):
+        correct("COFFEE")
+        assert correct(words).json()["corrected"] is None
+
+    assert correct("x" * 500).status_code == 200
+    assert correct("x" * 501).status_code == 422
+    assert signed_in.patch(f"/api/translations/{mine_id}", json={}).status_code == 422
+    assert correct("Mine now", theirs_id).status_code == 404
+    assert correct("Not mine", headers={"X-User-Id": str(user.id + 1000)}).status_code == 409
+    with db_factory() as db:
+        assert db.get(Translation, theirs_id).corrected is None
+        assert db.get(Translation, mine_id).corrected == "x" * 500
+    signed_in.delete(f"/api/translations/{mine_id}")
+    assert correct("Too late").status_code == 404
+
+
 def test_translation_history_pages_through_everything_once(signed_in, user, db_factory):
     at = now()  # all at the same moment, so only the id can order them
     with db_factory() as db:
@@ -171,26 +249,11 @@ def test_translation_history_refuses_bad_pages(signed_in, params):
     assert signed_in.get("/api/translations", params=params).status_code == 422
 
 
-def test_delete_me_removes_all_user_rows(signed_in, user, db_factory):
-    with db_factory() as db:
-        sign = db.scalars(select(Sign)).first()
-        db.add(Translation(user_id=user.id, glosses=[], sentence="x"))
-        db.add(Attempt(user_id=user.id, sign_id=sign.id, score=0.9, passed=True))
-        db.commit()
-
-    assert signed_in.delete("/api/me").status_code == 204
-    assert signed_in.get("/api/me").status_code == 401
-    with db_factory() as db:
-        assert db.scalars(select(User)).all() == []
-        assert db.scalars(select(Translation)).all() == []
-        assert db.scalars(select(Attempt)).all() == []
-
-
 def test_deleting_an_account_leaves_nothing_behind_and_loads_no_history(
     signed_in, user, db_factory, queries
 ):
     owned = [t for t in Base.metadata.sorted_tables if "user_id" in t.c]
-    assert {t.name for t in owned} == {"attempts", "progress", "translations"}
+    assert {t.name for t in owned} == {"attempts", "progress", "translations", "user_sessions"}
     with db_factory() as db:
         other = User(google_sub="sub-2", email="other@example.com")
         db.add(other)
@@ -201,6 +264,7 @@ def test_deleting_an_account_leaves_nothing_behind_and_loads_no_history(
                 db.add(Attempt(user_id=owner, sign_id=sign.id, score=0.9, passed=True))
                 db.add(Progress(user_id=owner, sign_id=sign.id))
                 db.add(Translation(user_id=owner, glosses=[], sentence="x"))
+                db.add(UserSession(id=f"{owner}-{sign.id}", user_id=owner))
         db.commit()
 
     queries.clear()
@@ -258,10 +322,12 @@ def test_ws_rejects_other_origins(signed_in):
 
 def test_ws_echo_counts_frames(signed_in):
     with signed_in.websocket_connect("/ws/echo", headers=ORIGIN) as ws:
-        ws.send_bytes(b"\x00" * 2048)
-        assert ws.receive_json() == {"frames": 1, "bytes": 2048}
+        ws.send_bytes(b"\x00" * 1024)
+        assert ws.receive_json() == {"frames": 1, "bytes": 1024}
+        ws.send_bytes(b"\x00" * 2048)  # two in one message
+        assert ws.receive_json() == {"frames": 3, "bytes": 2048}
         ws.send_bytes(b"\x00" * 10)
-        assert ws.receive_json() == {"frames": 2, "bytes": 10}
+        assert ws.receive_json() == {"frames": 4, "bytes": 10}
 
 
 def test_dev_login_is_off_by_default(client):
@@ -325,6 +391,7 @@ def test_so_does_one_while_google_cannot_be_reached(client, monkeypatch):
         raise httpx.ConnectError("no route")
 
     monkeypatch.setattr(get_settings(), "google_client_id", "id")
+    monkeypatch.setattr(get_settings(), "google_client_secret", "secret")
     monkeypatch.setattr(auth.oauth.google, "authorize_redirect", refuse)
     answer = client.get("/api/auth/login", follow_redirects=False)
     assert answer.headers["location"] == "http://localhost:3000/?sign-in=failed"
@@ -355,9 +422,8 @@ def test_a_long_name_or_picture_address_from_google_does_not_stop_a_sign_in(db_f
         assert (user.name, user.avatar_url) == ("N" * 200, None)
 
 
-@pytest.mark.parametrize("path", ["/api/translations", "/api/training/signs"])
 @pytest.mark.parametrize("declared", [True, False])
-def test_no_long_body_is_read_not_even_from_strangers(client, path, declared):
+def test_no_long_body_is_read_not_even_from_strangers(client, declared):
     """It would be held in memory and parsed before anyone asks who sent it."""
 
     def chunks():
@@ -365,5 +431,5 @@ def test_no_long_body_is_read_not_even_from_strangers(client, path, declared):
             yield b" " * 1024
 
     headers = {"Content-Type": "application/json", **({"Content-Length": str(100 * 1024)} if declared else {})}
-    assert client.post(path, content=chunks(), headers=headers).status_code == 413
-    assert client.post(path, json={}).status_code != 413
+    assert client.post("/api/training/signs", content=chunks(), headers=headers).status_code == 413
+    assert client.post("/api/training/signs", json={}).status_code != 413

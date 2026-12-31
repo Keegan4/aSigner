@@ -8,14 +8,15 @@ import { cn } from "@/lib/cn";
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "danger-ghost";
 export type ButtonSize = "sm" | "md" | "lg";
 
-// Full literal class strings so Tailwind can see them.
+// Full literal class strings so Tailwind can see them. Forced colours take backgrounds away, so
+// buttons that are only a background get a border there.
 const VARIANT: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent text-on-accent shadow-card hover:bg-accent-hover aria-disabled:hover:bg-accent disabled:hover:bg-accent",
+    "bg-accent text-on-accent shadow-card hover:bg-accent-hover aria-disabled:hover:bg-accent disabled:hover:bg-accent forced-colors:border",
   secondary:
     "border border-line-strong/60 bg-surface text-foreground shadow-card hover:bg-sunken hover:border-line-strong aria-disabled:hover:bg-surface disabled:hover:bg-surface",
   ghost: "text-foreground hover:bg-sunken aria-disabled:hover:bg-transparent disabled:hover:bg-transparent",
-  danger: "bg-danger text-on-danger shadow-card hover:bg-danger-hover aria-disabled:hover:bg-danger disabled:hover:bg-danger",
+  danger: "bg-danger text-on-danger shadow-card hover:bg-danger-hover aria-disabled:hover:bg-danger disabled:hover:bg-danger forced-colors:border",
   /** A quiet destructive action that asks for confirmation before it does anything. */
   "danger-ghost": "text-danger-fg hover:bg-danger-soft aria-disabled:hover:bg-transparent disabled:hover:bg-transparent",
 };
@@ -28,17 +29,10 @@ const SIZE: Record<ButtonSize, string> = {
 };
 
 const BASE =
-  "inline-flex shrink-0 items-center justify-center rounded-control font-medium whitespace-nowrap transition-colors duration-150 ease-standard select-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+  "inline-flex max-w-full shrink-0 items-center justify-center rounded-control py-1 text-center font-medium text-balance transition-colors duration-150 ease-standard select-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
-/** The class string of a button, for the rare element that must look like one. */
-export function buttonClasses({
-  variant = "secondary",
-  size = "md",
-  block = false,
-  className,
-}: { variant?: ButtonVariant; size?: ButtonSize; block?: boolean; className?: string } = {}) {
-  return cn(BASE, VARIANT[variant], SIZE[size], block && "w-full", className);
-}
+const buttonClasses = (variant: ButtonVariant, size: ButtonSize, className?: string) =>
+  cn(BASE, VARIANT[variant], SIZE[size], className);
 
 type Common = {
   variant?: ButtonVariant;
@@ -47,8 +41,6 @@ type Common = {
   icon?: ReactNode;
   /** An icon shown after the label. */
   iconAfter?: ReactNode;
-  /** Full width. */
-  block?: boolean;
 };
 
 export function Button({
@@ -56,7 +48,6 @@ export function Button({
   size = "md",
   icon,
   iconAfter,
-  block,
   loading = false,
   type = "button",
   className,
@@ -77,7 +68,7 @@ export function Button({
       aria-disabled={loading || undefined}
       aria-busy={loading || undefined}
       onClick={loading ? (e) => e.preventDefault() : onClick}
-      className={buttonClasses({ variant, size, block, className })}
+      className={buttonClasses(variant, size, className)}
       {...rest}
     >
       {loading ? <span className="spinner size-4" aria-hidden /> : icon}
@@ -110,12 +101,11 @@ export function ButtonLink({
   size = "md",
   icon,
   iconAfter,
-  block,
   className,
   children,
   ...rest
 }: LinkProps) {
-  const classes = buttonClasses({ variant, size, block, className });
+  const classes = buttonClasses(variant, size, className);
   const inner = (
     <>
       {icon}
@@ -162,7 +152,8 @@ export function TextLink({
     return (
       <a href={href} target="_blank" rel="noreferrer" className={cn(classes, "inline-flex items-center gap-1")} {...rest}>
         {children}
-        <ExternalMark />
+        <IconExternal size={14} />
+        <span className="sr-only">(opens in a new tab)</span>
       </a>
     );
   }
@@ -177,16 +168,6 @@ export function TextLink({
     <Link href={href} className={classes} {...rest}>
       {children}
     </Link>
-  );
-}
-
-/** The "opens in a new tab" mark for external links, with a text equivalent. */
-export function ExternalMark() {
-  return (
-    <>
-      <IconExternal size={14} />
-      <span className="sr-only">(opens in a new tab)</span>
-    </>
   );
 }
 
@@ -206,7 +187,6 @@ const OPTION: Record<OptionState, string> = {
 export function OptionButton({
   state = "idle",
   shortcut,
-  className,
   children,
   ...rest
 }: {
@@ -220,7 +200,6 @@ export function OptionButton({
       className={cn(
         "flex min-h-16 w-full items-center justify-between gap-3 rounded-card border-2 px-4 py-3 text-left font-mono text-xl font-semibold transition-colors duration-150 ease-standard disabled:cursor-default",
         OPTION[state],
-        className,
       )}
       {...rest}
     >
@@ -251,7 +230,6 @@ export function OptionButton({
 /** A column header's sort control. Put aria-sort on the <th> around it. */
 export function SortButton({
   direction,
-  className,
   children,
   ...rest
 }: { direction: "ascending" | "descending" | null } & ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -261,7 +239,6 @@ export function SortButton({
       className={cn(
         "inline-flex min-h-7 items-center gap-0.5 rounded-sm font-medium transition-colors hover:text-foreground",
         direction ? "text-foreground" : "text-muted",
-        className,
       )}
       {...rest}
     >

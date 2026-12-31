@@ -44,6 +44,16 @@ class User(Base):
     translations: Mapped[list["Translation"]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
 
 
+class UserSession(Base):
+    """A browser that is signed in, until it signs out (app/services/sessions.py)."""
+
+    __tablename__ = "user_sessions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # random; the cookie holds it
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class Sign(Base):
     __tablename__ = "signs"
 
@@ -93,6 +103,9 @@ class Attempt(Base):
     sign_id: Mapped[int] = mapped_column(ForeignKey("signs.id", ondelete="CASCADE"))
     score: Mapped[float] = mapped_column(Float)
     passed: Mapped[bool]
+    # The label the model found likeliest: a gloss, this sign's own included, or IDLE_LABEL for no sign.
+    # Null for attempts from before it was kept.
+    read_as: Mapped[str | None] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -118,6 +131,8 @@ class Translation(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     glosses: Mapped[list] = mapped_column(Json, default=list)
     sentence: Mapped[str] = mapped_column(Text)
+    # What the user says was meant instead. Beside the sentence, so that it stays clear what was read.
+    corrected: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

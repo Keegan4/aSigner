@@ -7,6 +7,8 @@ __pycache__/
 node_modules/
 .next/
 *.db
+# Backups of the database: they hold names and email addresses.
+*.sql
 ml/data/
 ml/runs/*
 # The shared pretraining checkpoint, its per-epoch history and chart are committed.

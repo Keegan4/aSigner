@@ -30,6 +30,7 @@ from app.routes.auth import upsert_user  # noqa: E402
 from app.seed import load_seed  # noqa: E402
 from app.services import sentence  # noqa: E402
 from app.services.clips import get_clips_dir, signer_id  # noqa: E402
+from app.services.sessions import sign_in  # noqa: E402
 from tests.test_translate import FakeRecogniser  # noqa: E402
 
 
@@ -37,10 +38,15 @@ class StandIn(FakeRecogniser):
     """Reads the frames e2e/FakeTracker.tsx makes: A, B, C or nothing. It has learnt
     E to J as well but never sees them, and has not learnt D."""
 
-    labels = [*FakeRecogniser.labels, *"EFGHIJ"]
+    letters = [*FakeRecogniser.labels, *"EFGHIJ"]
+    labels = letters
+    # Its own test: good at A and B, weak at C.
+    info = {"signs": {"A": {"test_clips": 100, "top1": 0.96}, "B": {"test_clips": 100, "top1": 0.96},
+                      "C": {"test_clips": 20, "top1": 0.6}}}
 
     def predict(self, frames):
-        return np.append(super().predict(frames), np.zeros(6))
+        seen = super().predict(frames)
+        return np.append(seen, np.zeros(len(self.labels) - len(seen)))
 
 
 recogniser = StandIn()
@@ -64,13 +70,16 @@ def reset(
     translations: int = Body(0),
     due: list[str] = Body([]),
     tried: list[str] = Body([]),
-    attempts: list[tuple[str, float, bool]] = Body([]),
+    attempts: list[tuple[str, float, bool] | tuple[str, float, bool, str]] = Body([]),
     clips: dict[str, int] = Body({}),
+    learnt: list[str] = Body([]),
 ):
     """Leave the dev user with exactly this: so many translations, these signs
-    due, these practised but not due, these attempts (sign, days ago, passed) and
-    so many takes by sign, "*" being every other sign."""
+    due, these practised but not due, these attempts (sign, days ago, passed and
+    maybe what it was read as) and so many takes by sign, "*" being every other
+    sign. The model has learnt the signs in `learnt` as well, which it never sees."""
     write.set()
+    recogniser.labels = [*StandIn.letters, *learnt]
     shutil.rmtree(get_clips_dir(), ignore_errors=True)
     with SessionLocal() as db:
         # Not the user: the test is signed in as them, and a new one would have another id.
@@ -88,15 +97,17 @@ def reset(
         for gloss in tried:
             at = now() + timedelta(days=3)
             db.add(Progress(user_id=user.id, sign_id=sign_ids[gloss], mastery=2, streak=2, next_review_at=at))
-        for gloss, days_ago, passed in attempts:
+        for gloss, days_ago, passed, *read_as in attempts:
             at = now() - timedelta(days=days_ago)
             db.add(Attempt(user_id=user.id, sign_id=sign_ids[gloss], score=0.9 if passed else 0.1,
-                           passed=passed, created_at=at))
+                           passed=passed, read_as=read_as[0] if read_as else None, created_at=at))
         for label in [*sign_ids, IDLE_LABEL]:
             folder = get_clips_dir() / label
             folder.mkdir(parents=True)
             for i in range(clips.get(label, clips.get("*", 0))):
-                (folder / f"{signer_id(user.id)}_{i}.npz").touch()
+                clip = folder / f"{signer_id(user.id)}_{i}.npz"
+                clip.touch()
+                os.utime(clip, (1_700_000_000 + i, 1_700_000_000 + i))  # a second apart
         db.commit()
 
 
@@ -105,8 +116,7 @@ def other_user(request: Request):
     """Signs the browser in as somebody else, until the next reset."""
     with SessionLocal() as db:
         user = upsert_user(db, {"sub": "other", "email": "other@localhost", "name": "Somebody else"})
-    request.session.clear()
-    request.session["user_id"] = user.id
+        sign_in(db, user.id, request.session)
 
 
 @app.post("/e2e/sentences/{state}", status_code=204)

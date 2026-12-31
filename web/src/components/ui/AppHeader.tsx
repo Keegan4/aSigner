@@ -20,6 +20,7 @@ function match(href: string, pathname: string | null): "page" | "section" | null
   if (!pathname) return null;
   if (pathname === href) return "page";
   if (href === "/" && pathname.startsWith("/lessons/")) return "section";
+  if (href === "/progress" && (pathname === "/review" || pathname.startsWith("/progress/"))) return "section";
   return null;
 }
 
@@ -34,7 +35,8 @@ function skipToMain(e: React.MouseEvent<HTMLAnchorElement>) {
 
 export function AppHeader() {
   return (
-    <header className="relative z-30 border-b border-line bg-surface">
+    // By the room there is for the text, which a screen's width does not say: text alone may be enlarged.
+    <header className="@container relative z-30 border-b border-line bg-surface">
       <a
         href="#main"
         onClick={skipToMain}
@@ -42,7 +44,7 @@ export function AppHeader() {
       >
         Skip to content
       </a>
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-3 px-4 sm:px-6">
+      <div className="mx-auto flex min-h-16 w-full max-w-6xl flex-wrap items-center gap-x-2 px-4 @max-5xl:py-2 sm:px-6 @5xl:gap-x-3">
         <Link
           href="/"
           className="-ml-1 flex min-h-11 shrink-0 items-center gap-2.5 rounded-control px-1 text-foreground"
@@ -56,17 +58,59 @@ export function AppHeader() {
         </Suspense>
       </div>
       <OfflineNote />
+      <OtherUserNote />
     </header>
   );
 }
 
-/** Always in the document, so that a screen reader hears it change. */
+// The status of each note is always there, empty and without a height, so that a screen reader hears it
+// change: one that is hidden meanwhile (`display: none`) is new to it when it comes with its text.
+
+/** The page itself is left as it is, because it may hold something not saved yet. */
+function OtherUserNote() {
+  const { me, openedFor } = useSession();
+  const other = Boolean(me && openedFor !== null && me.id !== openedFor);
+  return (
+    <div
+      className={cn(
+        other &&
+          "flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-warning-line bg-warning-soft px-4 py-2 text-sm text-warning-fg",
+      )}
+    >
+      <p role="status">
+        {other && "Somebody else is signed in now. This page was opened for another person and may show their data."}
+      </p>
+      {other && (
+        <Button size="sm" onClick={() => window.location.reload()}>
+          Reload
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Next also takes it for being offline when the browser breaks off a request, as Safari does with those under way when
+ * a download begins, and finds out within 0.7 s that it was not. Said at once, that would be wrong and move the page.
+ */
 function OfflineNote() {
-  const offline = useOffline();
+  const supposed = useOffline();
+  const [lasting, setLasting] = useState(false);
+  useEffect(() => {
+    if (!supposed) return;
+    const timer = setTimeout(() => setLasting(true), navigator.onLine ? 1000 : 0);
+    return () => {
+      clearTimeout(timer);
+      setLasting(false);
+    };
+  }, [supposed]);
+  const offline = supposed && lasting;
   return (
     <p
       role="status"
-      className="border-t border-warning-line bg-warning-soft px-4 py-2 text-center text-sm text-warning-fg empty:hidden"
+      className={cn(
+        offline && "border-t border-warning-line bg-warning-soft px-4 py-2 text-center text-sm text-warning-fg",
+      )}
     >
       {offline && "You are offline. Pages you open will load once you are connected again."}
     </p>
@@ -146,7 +190,7 @@ function Nav({ pathname }: { pathname: string | null }) {
 
   return (
     <>
-      <nav aria-label="Main" className="hidden min-w-0 flex-1 items-center gap-1 lg:flex">
+      <nav aria-label="Main" className="hidden min-w-0 flex-1 items-center gap-1 @5xl:flex">
         <ul className="flex items-center gap-1">
           {primary.map((item) => (
             <li key={item.href}>
@@ -189,13 +233,13 @@ function Nav({ pathname }: { pathname: string | null }) {
         )}
       </nav>
 
-      <div className="ml-auto flex items-center gap-2">
-        <div className="hidden items-center gap-2 lg:flex">
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        <div className="hidden items-center gap-2 @5xl:flex">
           <Account session={session} pathname={pathname} />
         </div>
-        {me === null && !session.failed && (
-          <ButtonLink native href="/api/auth/login" variant="primary" size="sm" className="lg:hidden">
-            Sign in<span className="sr-only"> with Google</span>
+        {me === null && !session.failed && session.waysIn[0] && (
+          <ButtonLink native href={session.waysIn[0].href} variant="primary" size="sm" className="@5xl:hidden">
+            Sign in<span className="sr-only"> {session.waysIn[0].how}</span>
           </ButtonLink>
         )}
         <button
@@ -204,7 +248,7 @@ function Nav({ pathname }: { pathname: string | null }) {
           aria-expanded={open === "mobile"}
           aria-controls="nav-mobile"
           onClick={() => toggle("mobile")}
-          className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-control border border-line px-3 text-sm font-medium text-foreground hover:bg-sunken lg:hidden"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-control border border-line px-3 text-sm font-medium text-foreground hover:bg-sunken @5xl:hidden"
         >
           {open === "mobile" ? <IconClose size={20} /> : <IconMenu size={20} />}
           <span>Menu</span>
@@ -215,7 +259,7 @@ function Nav({ pathname }: { pathname: string | null }) {
         ref={mobileMenu}
         id="nav-mobile"
         hidden={open !== "mobile"}
-        className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-line bg-surface shadow-raised lg:hidden"
+        className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-line bg-surface shadow-raised @5xl:hidden"
       >
         <nav aria-label="Main" className="mx-auto max-w-7xl px-4 py-3 sm:px-6">
           <ul className="grid gap-0.5 sm:grid-cols-2">
@@ -291,13 +335,20 @@ function Account({
   stacked?: boolean;
   onNavigate?: () => void;
 }) {
-  const { me, failed, retry, devLogin, signOut } = session;
+  const { me, failed, retry, waysIn, signOut } = session;
   const [stuck, setStuck] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   if (failed) {
     return (
       <>
         <span className={cn("text-sm text-muted", stacked && "mr-auto")}>Not connected</span>
-        <Button size="sm" onClick={retry}>
+        <Button
+          size="sm"
+          onClick={() => {
+            visibleMain()?.focus({ preventScroll: true }); // this button is about to go
+            retry();
+          }}
+        >
           Try again<span className="sr-only"> to connect to the server</span>
         </Button>
       </>
@@ -308,7 +359,7 @@ function Account({
     return (
       <>
         <span
-          className={cn("truncate text-sm text-muted", stacked ? "mr-auto" : "max-w-48")}
+          className={cn("text-sm text-muted", stacked ? "mr-auto min-w-0 break-words" : "max-w-48 truncate")}
           title={me.email}
         >
           {stacked ? "Signed in as " : ""}
@@ -322,7 +373,17 @@ function Account({
             {me.name || me.email}
           </Link>
         </span>
-        <Button size="sm" variant="ghost" icon={<IconSignOut size={16} />} onClick={async () => setStuck(!(await signOut()))}>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<IconSignOut size={16} />}
+          loading={leaving}
+          onClick={async () => {
+            setLeaving(true);
+            setStuck(!(await signOut()));
+            setLeaving(false); // also when it worked: a page with unsaved takes asks first, and may be stayed on
+          }}
+        >
           {stuck ? "Sign out failed. Try again" : "Sign out"}
         </Button>
       </>
@@ -331,14 +392,11 @@ function Account({
   // Plain links: the server redirects the whole page.
   return (
     <>
-      {devLogin && (
-        <ButtonLink native href="/api/auth/dev-login" size="sm">
-          Local sign-in
+      {waysIn.toReversed().map((way) => (
+        <ButtonLink key={way.href} native href={way.href} variant={way === waysIn[0] ? "primary" : "secondary"} size="sm">
+          {way.label}
         </ButtonLink>
-      )}
-      <ButtonLink native href="/api/auth/login" variant="primary" size="sm">
-        Sign in with Google
-      </ButtonLink>
+      ))}
     </>
   );
 }

@@ -12,14 +12,14 @@ import hmac
 import re
 from dataclasses import dataclass
 
-import numpy as np
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.models import Sign, TrainingSample, TrainingSign
 from app.recognition.features import IDLE_LABEL, decode_take
+from app.services import discarded
 
 MAX_LABEL = 40
 MAX_DESCRIPTION = 300
@@ -43,13 +43,13 @@ class TrainingError(Exception):
 
 
 def access_state(settings: Settings, code: str | None) -> str:
-    """"open", "closed" (no code configured off localhost) or "denied"."""
+    """"open", "closed" (no code configured off localhost), "missing" (none was given) or "denied"."""
     expected = settings.training_access_code
     if not expected:
         return "open" if settings.frontend_is_local else "closed"
-    if code and hmac.compare_digest(code.encode(), expected.encode()):
-        return "open"
-    return "denied"
+    if not code:
+        return "missing"
+    return "open" if hmac.compare_digest(code.encode(), expected.encode()) else "denied"
 
 
 def contributor_id(token: str | None) -> str:
@@ -80,6 +80,7 @@ def normalise_label(raw: str) -> str:
 class SignCount:
     label: str
     description: str
+    sign_bank_url: str | None
     source: str  # "lesson", "custom" or "idle"
     total: int
     mine: int
@@ -103,27 +104,37 @@ def list_signs(
             ).all()
         )
 
-    def row(label: str, description: str, source: str) -> SignCount:
+    def row(label: str, description: str, source: str, url: str | None = None) -> SignCount:
         can_score = None if learnt is None else label in learnt
         return SignCount(
-            label, description, source, totals.get(label, 0), mine.get(label, 0), can_score
+            label, description, url, source, totals.get(label, 0), mine.get(label, 0), can_score
         )
 
     lesson = db.scalars(select(Sign).order_by(Sign.id)).all()
     custom = db.scalars(select(TrainingSign).order_by(TrainingSign.label)).all()
     return [
-        *(row(s.gloss, s.description or "", "lesson") for s in lesson),
+        *(row(s.gloss, s.description or "", "lesson", s.sign_bank_url) for s in lesson),
         *(row(s.label, s.description, "custom") for s in custom),
         row(IDLE_LABEL, "", "idle"),
     ]
 
 
+def _always_there(db: Session, label: str) -> bool:
+    return label == IDLE_LABEL or db.scalar(select(Sign.id).where(Sign.gloss == label)) is not None
+
+
 def is_collectable(db: Session, label: str) -> bool:
-    if label == IDLE_LABEL:
-        return True
-    if db.scalar(select(Sign.id).where(Sign.gloss == label)) is not None:
+    if _always_there(db, label):
         return True
     return db.scalar(select(TrainingSign.id).where(TrainingSign.label == label)) is not None
+
+
+def _hold(db: Session, label: str) -> bool:
+    """False if no such sign was added here. Else nobody else can remove it, or save a take of it, before the
+    commit: a sign may be removed at the moment its first take is saved. An update that changes nothing, because
+    SQLite has no SELECT ... FOR UPDATE."""
+    same = update(TrainingSign).where(TrainingSign.label == label).values(description=TrainingSign.description)
+    return db.execute(same, execution_options={"synchronize_session": False}).rowcount > 0
 
 
 def add_sign(db: Session, raw_label: str, description: str) -> TrainingSign:
@@ -131,48 +142,50 @@ def add_sign(db: Session, raw_label: str, description: str) -> TrainingSign:
     description = description.strip()
     if len(description) > MAX_DESCRIPTION:
         raise TrainingError(400, f"Keep the description under {MAX_DESCRIPTION} characters.")
+    taken = TrainingError(409, f"{label} is already in the list.")
     if is_collectable(db, label):
-        raise TrainingError(409, f"{label} is already in the list.")
+        raise taken
     if db.scalar(select(func.count()).select_from(TrainingSign)) >= MAX_CUSTOM_SIGNS:
         raise TrainingError(409, "The sign list is full. Ask the owner to tidy it up.")
     sign = TrainingSign(label=label, description=description)
     db.add(sign)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:  # somebody else was adding it at the same moment
+        raise taken from exc
     return sign
 
 
 def remove_sign(db: Session, label: str) -> None:
     """Only a sign added here, and only while nobody has recorded it, so a typo can
     be fixed without anyone being able to wipe out others' takes."""
-    sign = db.scalar(select(TrainingSign).where(TrainingSign.label == label))
-    if sign is None:
+    if not _hold(db, label):
         raise TrainingError(404, "Only signs added on this page can be removed.")
     taken = db.scalar(select(func.count()).where(TrainingSample.label == label))
     if taken:
         raise TrainingError(409, f"{label} already has {taken} takes, so it stays.")
-    db.delete(sign)
+    db.execute(delete(TrainingSign).where(TrainingSign.label == label))
     db.commit()
 
 
 # --- Samples ----------------------------------------------------------------
 
 
-def decode_frames(body: bytes) -> np.ndarray:
-    try:
-        return decode_take(body)
-    except ValueError as e:
-        raise TrainingError(400, str(e)) from e
-
-
 def save_sample(
     db: Session, label: str, fps: float, body: bytes, contributor: str, take: str | None = None
 ) -> TrainingSample:
-    """Store a take, or return the one this contributor has already sent with the same `take` id."""
+    """Store a take, or return the one this contributor has already sent with the same `take` id.
+    One that was discarded is refused with 410, also when that happened while it was being stored."""
+    if discarded.was_discarded(contributor, take):
+        raise TrainingError(410, "This take was discarded.")
     if take and (sent := _find_take(db, contributor, take)):
         return sent
-    if not is_collectable(db, label):
+    try:
+        frames = decode_take(body)
+    except ValueError as e:
+        raise TrainingError(400, str(e)) from e
+    if not (_always_there(db, label) or _hold(db, label)):
         raise TrainingError(404, "Unknown sign. Add it to the list first.")
-    frames = decode_frames(body)
     sample = TrainingSample(
         label=label,
         frames=frames.astype("<f4").tobytes(),
@@ -189,7 +202,12 @@ def save_sample(
         # The same take arrived twice at once, and the other one was first.
         if take and (sent := _find_take(db, contributor, take)):
             return sent
+        if discarded.was_discarded(contributor, take):  # and that one is gone again already
+            raise TrainingError(410, "This take was discarded.") from None
         raise
+    if discarded.was_discarded(contributor, take):
+        discard_take(db, contributor, take)
+        raise TrainingError(410, "This take was discarded.")
     return sample
 
 
@@ -200,10 +218,29 @@ def _find_take(db: Session, contributor: str, take: str) -> TrainingSample | Non
 
 
 def discard_take(db: Session, contributor: str, take: str) -> None:
+    """Also one that has yet to arrive, or is being stored at this moment."""
+    discarded.note(contributor, take)
     db.execute(
         delete(TrainingSample).where(TrainingSample.contributor == contributor, TrainingSample.take == take)
     )
     db.commit()
+
+
+def delete_all(db: Session, contributor: str) -> None:
+    db.execute(delete(TrainingSample).where(TrainingSample.contributor == contributor))
+    db.commit()
+
+
+def takes_by_contributor(db: Session) -> dict[str, dict[str, int]]:
+    """How many takes of each sign every contributor has sent, whoever sent most first."""
+    sample = TrainingSample
+    rows = db.execute(
+        select(sample.contributor, sample.label, func.count()).group_by(sample.contributor, sample.label)
+    )
+    found: dict[str, dict[str, int]] = {}
+    for contributor, label, n in rows:
+        found.setdefault(contributor, {})[label] = n
+    return dict(sorted(found.items(), key=lambda item: (-sum(item[1].values()), item[0])))
 
 
 def delete_sample(db: Session, sample_id: int, contributor: str) -> None:

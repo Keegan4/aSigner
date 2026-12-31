@@ -2,24 +2,23 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
 
+// In rem, so that large text gets fewer columns rather than labels cut off. The first is for at most two.
 const COLUMNS = {
-  2: "grid-cols-2",
-  3: "grid-cols-2 sm:grid-cols-3",
-  "3-tight": "grid-cols-3",
-  4: "grid-cols-2 sm:grid-cols-4",
+  2: "grid-cols-[repeat(auto-fit,minmax(max(min(7rem,100%),calc(50%-0.75rem)),1fr))]",
+  3: "grid-cols-[repeat(auto-fit,minmax(max(min(7rem,100%),calc(50%-0.75rem)),1fr))] sm:grid-cols-3",
+  "3-tight": "grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]",
+  4: "grid-cols-[repeat(auto-fit,minmax(max(min(7rem,100%),calc(50%-0.75rem)),1fr))] sm:grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))]",
 } as const;
 
 /** A row of figures: a description list, so each label stays tied to its value. */
 export function StatGrid({
   columns = 3,
-  className,
   children,
 }: {
   columns?: keyof typeof COLUMNS;
-  className?: string;
   children: ReactNode;
 }) {
-  return <dl className={cn("grid gap-3", COLUMNS[columns], className)}>{children}</dl>;
+  return <dl className={cn("grid gap-3", COLUMNS[columns])}>{children}</dl>;
 }
 
 const TONE = {
@@ -45,7 +44,7 @@ export function Stat({
   hint?: ReactNode;
   tone?: keyof typeof TONE;
   size?: "sm" | "md";
-  /** For example col-span-2 to give a long value the whole row. */
+  /** For example col-span-full to give a long value the whole row. */
   className?: string;
 }) {
   return (
@@ -61,7 +60,7 @@ export function Stat({
       </dt>
       <dd
         className={cn(
-          "font-semibold tabular-nums",
+          "mt-auto font-semibold tabular-nums", // on one line with its neighbours, whose labels may be longer
           size === "md" ? "text-xl sm:text-2xl" : "text-sm sm:text-base",
           TONE[tone],
         )}

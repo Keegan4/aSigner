@@ -5,7 +5,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
  * Says how much the sign model was trained on, so a weak model is visibly weak
- * to the learner it is marking.
+ * to the learner it is marking. What that means for them comes first.
  */
 export function ModelNote({ model }: { model: ModelInfo | null }) {
   if (!model) return null;
@@ -16,7 +16,7 @@ export function ModelNote({ model }: { model: ModelInfo | null }) {
   }
   if (model.top1 != null && model.test_clips) {
     facts.push(
-      `${Math.round(model.top1 * 100)}% correct on ${plural(model.test_clips, "held-out clip")}`,
+      `${Math.round(model.top1 * 100)}% correct on ${plural(model.test_clips, "clip")} kept aside to test it`,
     );
   }
   if (model.untested_signs) facts.push(`${plural(model.untested_signs, "sign")} never tested`);
@@ -36,9 +36,9 @@ export function ModelNote({ model }: { model: ModelInfo | null }) {
     );
   }
   return (
-    <Callout tone="warning" role="note" title="Limited sign model">
-      {summary} That is too little to rely on: treat its results as a rough guide, not as a
-      judgement of your signing.
+    <Callout tone="warning" role="note" title="The results are a rough guide">
+      The sign model has not been trained and tested enough to rely on. Do not take them as a judgement of your signing.
+      <span className="mt-1 block text-xs">{summary}</span>
     </Callout>
   );
 }

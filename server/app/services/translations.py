@@ -1,4 +1,4 @@
-"""Storing a finished translation. Used by the REST route and the live socket."""
+"""Storing a finished translation, and finding it again."""
 import asyncio
 import threading
 

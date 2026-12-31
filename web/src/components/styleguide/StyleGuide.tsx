@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { CameraStage, StagePill, type StageOverlay } from "@/components/camera/CameraStage";
 import { CaptureControls, CaptureSign, SignChips } from "@/components/camera/CapturePanel";
@@ -10,6 +10,7 @@ import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { Chip, ChipLink } from "@/components/ui/Chip";
 import { DayBars } from "@/components/ui/DayBars";
+import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, FileInput, Input, SearchInput, Select, Textarea } from "@/components/ui/Field";
 import { GlossTokens } from "@/components/ui/Gloss";
@@ -22,7 +23,8 @@ import { SessionSummary } from "@/components/ui/SessionSummary";
 import { Demo, Mastery, Shell } from "@/components/ui/Shell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Stat, StatGrid } from "@/components/ui/Stat";
-import { LoadingBlock, ServerUnreachable, SignInPrompt } from "@/components/ui/States";
+import { Deletable } from "@/components/ui/Deletable";
+import { Announced, InSight, LoadingBlock, ServerUnreachable, SignInPrompt, SomebodyElse } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 
 // Tokens as they are named in globals.css; each swatch reads its colour from the CSS variable.
@@ -44,7 +46,7 @@ const DAYS = [0, 4, 9, 0, 0, 12, 7, 3, 0, 15, 6, 0, 2, 8].map((attempts, i) => (
 
 const OVERLAYS: StageOverlay[] = [
   { kind: "none" },
-  { kind: "countdown", left: 3 },
+  { kind: "countdown", left: 3, sign: "A" },
   { kind: "recording", seconds: 1 },
   { kind: "busy", label: "Checking…" },
   { kind: "result", passed: true, label: "Recognised" },
@@ -69,11 +71,39 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function DialogExample() {
+  const button = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button ref={button} onClick={() => setOpen(true)}>
+        Open a dialog
+      </Button>
+      {open && (
+        <Dialog
+          ref={dialog}
+          labelledBy="sg-dialog"
+          from={button}
+          onClose={() => setOpen(false)}
+          className="m-auto rounded-card border border-line p-5 shadow-raised"
+        >
+          <h2 id="sg-dialog" className="mb-4 text-lg font-semibold">
+            Nothing else until this is closed
+          </h2>
+          <Button onClick={() => dialog.current?.close()}>Close</Button>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 /** Every token and shared part in its variants and states: a living reference, not linked from the app. */
 export function StyleGuide() {
   const [on, setOn] = useState(true);
   const [chip, setChip] = useState("B");
   const [stage, setStage] = useState(1);
+  const [said, setSaid] = useState(false);
   const icons = Object.entries(Icons) as [string, (p: { size?: number }) => ReactNode][];
 
   return (
@@ -190,6 +220,9 @@ export function StyleGuide() {
             The icon and title carry the meaning, so it never rests on colour alone.
           </Callout>
         ))}
+        <Row label="Dialog">
+          <DialogExample />
+        </Row>
         <Row label="Badges">
           {(["neutral", "accent", "success", "warning", "danger", "info"] as BadgeTone[]).map((tone) => (
             <Badge key={tone} tone={tone}>
@@ -210,6 +243,30 @@ export function StyleGuide() {
         <SignInPrompt to="see your progress" />
         <ServerUnreachable message="You are offline. Check your connection." onRetry={() => {}} />
         <ServerUnreachable onRetry={() => {}} />
+        <SomebodyElse />
+        <Row label="Said when it comes up (Announced)">
+          <Button size="sm" onClick={() => setSaid((on) => !on)}>
+            {said ? "Take it away" : "Save something"}
+          </Button>
+        </Row>
+        <Announced>{said && <Callout tone="success">It was saved.</Callout>}</Announced>
+        <Row label="Kept in sight while a long list scrolls (InSight)">
+          {/* A frame that can be scrolled needs the keyboard's focus and a name. */}
+          <div
+            tabIndex={0}
+            role="group"
+            aria-label="A list that scrolls"
+            className="flex h-48 w-full flex-col gap-3 overflow-y-auto rounded-control border border-line p-4"
+          >
+            <InSight>
+              <Callout tone="danger">Row 3 could not be deleted.</Callout>
+            </InSight>
+            {Array.from({ length: 12 }, (_, i) => (
+              <p key={i}>Row {i + 1}</p>
+            ))}
+          </div>
+        </Row>
+        <Deletable name="an example" onDelete={async () => false} />
         <LoadingBlock lines={2} />
         <EmptyState
           icon={<Icons.IconClock size={24} />}
@@ -367,7 +424,7 @@ export function StyleGuide() {
                 <Icon size={20} />
                 <Icon size={24} />
               </span>
-              <code className="font-mono text-xs text-muted">{name.replace(/^Icon/, "")}</code>
+              <code className="font-mono text-xs break-all text-muted">{name.replace(/^Icon/, "")}</code>
             </li>
           ))}
         </ul>

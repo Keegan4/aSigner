@@ -34,10 +34,10 @@ export function CaptureSign({
 }) {
   const done = count >= target;
   return (
-    <Card as="section" aria-label="Sign to record" className="flex flex-col gap-4">
+    <Card as="section" aria-label="Sign to record" className="flex flex-col gap-3 sm:gap-4">
       <div className="flex flex-col gap-1">
         <p className="text-sm font-medium text-muted">Sign to record</p>
-        <p className="font-mono text-6xl leading-none font-semibold tracking-tight break-all text-foreground sm:text-7xl">
+        <p className="font-mono text-5xl leading-none font-semibold tracking-tight break-all text-foreground sm:text-7xl">
           {label}
         </p>
       </div>
@@ -79,6 +79,8 @@ export function CaptureControls({
   onUndo,
   canRecord,
   canUndo,
+  saving = false,
+  undoing = false,
   handsFree,
   onHandsFree,
 }: {
@@ -88,8 +90,14 @@ export function CaptureControls({
   onStop?: () => void;
   onNext: () => void;
   onUndo: () => void;
+  /** Otherwise Record does nothing, but is not `disabled`, which would take the focus from it. */
   canRecord: boolean;
+  /** There is a take to delete. */
   canUndo: boolean;
+  /** A take is being saved: Delete does nothing, and is not `disabled` either. */
+  saving?: boolean;
+  /** The last take is being deleted. */
+  undoing?: boolean;
   handsFree: boolean;
   onHandsFree: (on: boolean) => void;
 }) {
@@ -102,8 +110,9 @@ export function CaptureControls({
         <Button
           variant={onStop ? "secondary" : "primary"}
           size="lg"
-          onClick={onStop ?? onRecord}
-          disabled={!onStop && !canRecord}
+          className="flex-wrap"
+          onClick={onStop ?? (canRecord ? onRecord : undefined)}
+          {...(!onStop && !canRecord && { "aria-disabled": true })}
           icon={onStop ? <IconClose size={20} /> : <IconRecord size={20} />}
         >
           {onStop ? "Stop" : "Record"}
@@ -125,9 +134,18 @@ export function CaptureControls({
           checked={handsFree}
           onChange={(e) => onHandsFree(e.target.checked)}
           label="Keep going"
-          description="Take after take, then the next sign that needs them"
+          description="Take after take, sign after sign"
         />
-        <Button size="sm" variant="danger-ghost" onClick={onUndo} disabled={!canUndo} icon={<IconTrash size={16} />}>
+        <Button
+          size="sm"
+          variant="danger-ghost"
+          onClick={saving ? undefined : onUndo}
+          disabled={!canUndo}
+          loading={undoing}
+          {...(saving && { "aria-disabled": true })}
+          icon={<IconTrash size={16} />}
+          className="-mr-3 ml-auto"
+        >
           Delete last take
         </Button>
       </div>
@@ -170,7 +188,7 @@ export function SignChips({
             dashed={item.dashed}
             title={item.title}
             onClick={() => onSelect(item.key)}
-            className="font-mono"
+            className="flex-wrap font-mono" // the count goes below a long name in large text
           >
             {item.done && <IconCheck size={14} className={item.current ? "" : "text-success-fg"} />}
             {item.label}

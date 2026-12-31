@@ -27,8 +27,8 @@ export function AppFooter() {
           <p className="flex gap-2">
             <IconShield size={18} className="mt-0.5 text-muted" />
             <span>
-              Only landmark coordinates are sent to the server. Camera video stays in your browser and is
-              never stored.
+              Your video stays in this browser. The server gets only the points tracked on your hands, body and
+              face.
             </span>
           </p>
           <Switch

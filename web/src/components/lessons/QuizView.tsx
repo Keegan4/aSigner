@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { PracticeSession } from "@/components/practice/PracticeSession";
 import { Button, ButtonLink, OptionButton } from "@/components/ui/Button";
@@ -10,26 +10,21 @@ import { IconArrowRight, IconFilm, IconHand, IconInfo } from "@/components/ui/Ic
 import { Kbd } from "@/components/ui/Kbd";
 import { Meter } from "@/components/ui/Meter";
 import { SessionSummary } from "@/components/ui/SessionSummary";
-import { Demo, LessonFallback, Shell } from "@/components/ui/Shell";
+import { Demo, Shell, lessonFallback } from "@/components/ui/Shell";
+import { SignInPrompt } from "@/components/ui/States";
 import type { Lesson, Sign } from "@/lib/api";
 import { useLesson } from "@/hooks/useLesson";
 import { useCharacterKeys } from "@/hooks/useCharacterKeys";
+import { usePageUser, useSession } from "@/hooks/useSession";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useStepFocus } from "@/hooks/useStepFocus";
+import { cn } from "@/lib/cn";
 import { canScore } from "@/lib/guided";
+import { keepQuiz, keptQuiz, type Quiz } from "@/lib/keptQuiz";
+import { MOCK_PRACTICE } from "@/lib/practice";
 
 const QUESTIONS = 5;
 const CHOICES = 4;
-
-type Direction = "recognise" | "produce";
-type Question = { sign: Sign; choices: Sign[] };
-type Quiz = {
-  direction: Direction;
-  questions: Question[];
-  at: number;
-  /** Per question left behind or answered: whether it was right, or null when skipped. */
-  results: (boolean | null)[];
-};
 
 function shuffled<T>(items: T[]): T[] {
   const out = [...items];
@@ -41,7 +36,7 @@ function shuffled<T>(items: T[]): T[] {
 }
 
 /** A quiz on some of the lesson's signs, or on `pool` when given. */
-function makeQuiz(lesson: Lesson, direction: Direction, pool?: Sign[]): Quiz {
+function makeQuiz(lesson: Lesson, direction: Quiz["direction"], pool?: Sign[]): Quiz {
   pool ??= direction === "recognise" ? lesson.signs.filter((s) => s.demo_path) : lesson.signs.filter(canScore);
   const questions = shuffled(pool)
     .slice(0, QUESTIONS)
@@ -57,9 +52,24 @@ function makeQuiz(lesson: Lesson, direction: Direction, pool?: Sign[]): Quiz {
 
 export function QuizView() {
   const { slug } = useParams<{ slug: string }>();
-  const state = useLesson(slug);
+  const state = useLesson(slug, { stay: true }); // with the quiz under way
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [chosen, setChosen] = useState<number | null>(null);
+  const user = usePageUser();
+  const { failed } = useSession();
+  // As the quiz was made from it: what is loaded later may differ.
+  const [made, setMade] = useState<Lesson | null>(null);
+  const [lookedFor, setLookedFor] = useState<number | null>();
+  // Again for whoever is known only later, because the server could not say at first.
+  if (state.status === "ready" && user !== undefined && (!made || (!quiz && user !== lookedFor))) {
+    setMade(state.lesson);
+    setLookedFor(user);
+    setQuiz(keptQuiz({ user, lesson: state.lesson }));
+  }
+  useEffect(() => {
+    if (!made || user === undefined || (failed && !quiz)) return;
+    keepQuiz(quiz, { user, lesson: made });
+  }, [quiz, made, user, failed]);
 
   const question = quiz?.questions[quiz.at];
   const answered = quiz !== null && quiz.results.length > quiz.at;
@@ -86,9 +96,13 @@ export function QuizView() {
         : Object.fromEntries(question.choices.map((choice, i) => [String(i + 1), () => choose(choice)])),
   );
 
-  if (state.status !== "ready") return <LessonFallback state={state} />;
+  if (state.status !== "ready" || !made) {
+    return lessonFallback(state.status === "ready" ? { status: "loading" } : state);
+  }
 
   const { lesson } = state;
+  // Signed out nothing is scored, so the camera is not asked for either.
+  const canSign = state.progress !== null || MOCK_PRACTICE;
   const back = `/lessons/${encodeURIComponent(lesson.slug)}`;
   const scored = lesson.signs.some(canScore);
   const withDemo = lesson.signs.filter((s) => s.demo_path).length;
@@ -105,24 +119,33 @@ export function QuizView() {
 
   if (!quiz) {
     return shell(
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Choice
-          icon={<IconHand size={22} />}
-          title="Make the sign"
-          text="You are shown a letter or word and sign it to the camera."
-          disabled={!scored}
-          note={scored ? undefined : "The installed sign model has not learnt any sign in this lesson."}
-          onStart={() => setQuiz(makeQuiz(lesson, "produce"))}
-        />
-        <Choice
-          icon={<IconFilm size={22} />}
-          title="Name the sign"
-          text="You are shown a demonstration and choose what it means."
-          disabled={withDemo === 0}
-          note={withDemo === 0 ? "Not available until this lesson has demonstrations." : undefined}
-          onStart={() => setQuiz(makeQuiz(lesson, "recognise"))}
-        />
-      </div>,
+      <>
+        {!canSign && <SignInPrompt to="have your signing scored" />}
+        <div className={cn("grid grid-cols-1 gap-4", withDemo > 0 && "sm:grid-cols-2")}>
+          <Choice
+            icon={<IconHand size={22} />}
+            title="Make the sign"
+            text="You are shown a letter or word and sign it to the camera."
+            disabled={!scored || !canSign}
+            note={
+              !scored
+                ? "The installed sign model has not learnt any sign in this lesson."
+                : canSign
+                  ? undefined
+                  : "Sign in first."
+            }
+            onStart={() => setQuiz(makeQuiz(lesson, "produce"))}
+          />
+          {withDemo > 0 && (
+            <Choice
+              icon={<IconFilm size={22} />}
+              title="Name the sign"
+              text="You are shown a demonstration and choose what it means."
+              onStart={() => setQuiz(makeQuiz(lesson, "recognise"))}
+            />
+          )}
+        </div>
+      </>,
     );
   }
 
@@ -149,7 +172,7 @@ export function QuizView() {
           <>
             {again.length > 0 && (
               <Button variant="primary" onClick={() => setQuiz(makeQuiz(lesson, quiz.direction, again))}>
-                {missed.length > 0 ? "Retry missed" : "Retry skipped"}
+                Go over {again.length === 1 ? "it" : `these ${again.length}`} again
               </Button>
             )}
             <Button variant={again.length > 0 ? "secondary" : "primary"} onClick={() => setQuiz(null)}>
@@ -190,27 +213,38 @@ export function QuizView() {
           <Card className="flex items-center justify-between gap-2 lg:flex-col lg:items-start lg:justify-start">
             <div className="flex min-w-0 items-baseline gap-3 lg:flex-col lg:items-start lg:gap-2">
               <p className="text-sm font-medium text-muted">Sign</p>
-              <p className="font-mono text-3xl font-semibold tracking-tight break-all lg:text-6xl">
+              <p className="font-mono text-3xl font-semibold tracking-tight break-all lg:text-5xl">
                 {question.sign.gloss}
               </p>
             </div>
             {!answered && (
-              <Button variant="ghost" size="sm" onClick={advance} className="shrink-0 lg:mt-2">
+              <Button variant="ghost" size="sm" onClick={advance} className="shrink-0 lg:mt-2 lg:-ml-3">
                 Skip
               </Button>
             )}
           </Card>
           {/* Only the first attempt at each question counts. */}
-          <PracticeSession
-            sign={question.sign}
-            onResult={(r) => answer(r.passed)}
-            next={{ label: nextLabel, go: advance, primary: true }}
-            retryMisses={false}
-          />
+          {canSign ? (
+            <PracticeSession
+              sign={question.sign}
+              signBank={question.sign.sign_bank_url}
+              onSent={() => setQuiz((q) => q && { ...q, sent: q.at })}
+              onResult={(r) => answer(r.passed)}
+              extra={quiz.lost === quiz.at}
+              next={{ label: nextLabel, go: advance, primary: true }}
+              retryMisses={false}
+            />
+          ) : (
+            <SignInPrompt to="have your signing scored" />
+          )}
         </div>
       ) : (
         <>
-          <Demo path={question.sign.demo_path} gloss="this sign" />
+          {/* A new one for each question, or the last sign would stay until the next has loaded. No higher than leaves
+              room for the answers. */}
+          <div key={quiz.at} className="mx-auto w-full max-w-[max(17rem,calc((100svh-31rem)*16/9))]">
+            <Demo path={question.sign.demo_path} gloss="this sign" />
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {question.choices.map((choice, i) => {
               const right = choice.id === question.sign.id;
@@ -266,7 +300,7 @@ function Choice({
   title: string;
   text: string;
   note?: string;
-  disabled: boolean;
+  disabled?: boolean;
   onStart: () => void;
 }) {
   return (
@@ -279,7 +313,7 @@ function Choice({
       {note && (
         <p className="flex items-start gap-2 text-sm text-muted">
           <IconInfo size={16} className="mt-0.5" />
-          {note}
+          <span className="min-w-0">{note}</span>
         </p>
       )}
       <Button variant="primary" onClick={onStart} disabled={disabled} className="mt-auto self-start">

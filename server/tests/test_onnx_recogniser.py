@@ -67,6 +67,16 @@ def test_missing_model_means_no_recogniser(tmp_path):
     assert load_recogniser(str(tmp_path / "signs.onnx")) is None
 
 
+def test_a_model_that_goes_while_the_server_runs_is_one_line(tmp_path, caplog):
+    path = tmp_path / "signs.onnx"
+    path.write_bytes(b"not a model")
+    load_recogniser(str(path))
+    caplog.clear()
+    path.unlink()
+    assert load_recogniser(str(path)) is None and load_recogniser(str(path)) is None
+    assert len(caplog.messages) == 1 and caplog.messages[0].startswith("There is no sign model at ")
+
+
 def test_legacy_model_is_rejected_at_load_with_reexport_guidance(tmp_path):
     path = write_model(tmp_path, input_size=382)
     with pytest.raises(ValueError, match="388 features.*retrain and re-export"):
@@ -179,7 +189,8 @@ def test_works_with_practice_scoring(tmp_path):
     raw = [rng.uniform(0.2, 0.8, FRAME_SIZE).astype(np.float32) for _ in range(20)]
     result = score_clip(recogniser, raw, "A")
     assert 0.0 <= result.score <= 1.0
-    assert result.passed or result.unsure or result.closest in LABELS
+    assert result.read_as in LABELS
+    assert result.passed or result.unsure or result.closest == result.read_as
 
 
 def test_resample_keeps_order_and_endpoints():

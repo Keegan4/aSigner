@@ -3,8 +3,9 @@
 A prediction is mostly CPU work outside Python, but not all of it: around it the
 threads compete with the event loop for the interpreter. Beyond two they only
 take it from the loop, whatever the number of cores, and everything else waits
-(docs/capacity.md has the numbers). More processes use more cores. Keeping them out of the threadpool that REST
-requests share means a busy practice session cannot hold up the rest.
+(docs/capacity.md has the numbers). More processes use more cores. Keeping them
+out of the threadpool that REST requests share means a busy practice session
+cannot hold up the rest.
 """
 import asyncio
 import os

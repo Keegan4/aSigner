@@ -40,7 +40,7 @@ export function Badge({
 }
 
 /** A small coloured dot with a text label beside it, for connection and similar states. */
-export function StatusDot({ tone, className }: { tone: BadgeTone; className?: string }) {
+export function StatusDot({ tone }: { tone: BadgeTone }) {
   const DOT: Record<BadgeTone, string> = {
     neutral: "bg-line-strong",
     accent: "bg-accent",
@@ -49,5 +49,5 @@ export function StatusDot({ tone, className }: { tone: BadgeTone; className?: st
     danger: "bg-danger",
     info: "bg-info",
   };
-  return <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", DOT[tone], className)} />;
+  return <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", DOT[tone])} />;
 }

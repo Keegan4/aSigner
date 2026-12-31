@@ -1,5 +1,7 @@
 import { type ModelInfo, WS_URL } from "@/lib/api";
 import { MOCK_PRACTICE } from "@/lib/practiceMode";
+import type { Weak } from "@/lib/reading";
+import { localZone } from "@/lib/recent";
 import { openReconnecting } from "@/lib/reconnect";
 import { LEFT_HAND, POSE } from "@/lib/tracking/features";
 
@@ -8,11 +10,15 @@ export type PracticeResult = {
   sign_id: number;
   score: number;
   passed: boolean;
+  /** Another sign that the model thought more likely. */
   closest: string | null;
+  /** How many of the tries before (`of`) were read as `closest` too; null for none. `sign_id` is that sign, if the two are worth practising in turn. */
+  before: { times: number; of: number; sign_id: number | null } | null;
   /** The model saw no sign at all, not a different one. */
   no_sign: boolean;
-  /** The model read the right sign, but not clearly. */
-  unsure?: boolean;
+  /** The right sign was the most likely, but not by enough. */
+  unsure: boolean;
+  weak: Weak | null;
   mastery: number;
   streak: number;
   next_review_at: string;
@@ -25,10 +31,11 @@ export type PracticeEvent =
   | { type: "error"; code: string; message: string }
   /** Dropped, and trying again by itself. Whatever attempt was under way is lost. */
   | { type: "reconnecting" }
-  | { type: "closed"; signedOut: boolean; tooMany?: true };
+  | { type: "closed"; why?: "signed-out" | "too-many" | "other-user" };
 
 export type PracticeLink = {
-  start(signId: number): void;
+  /** `extra` leaves the review date and mastery of a sign that is not due as they are. */
+  start(signId: number, extra?: boolean): void;
   frame(frame: Float32Array): void;
   score(): void;
   /** Connect again after a "closed" event. */
@@ -38,25 +45,28 @@ export type PracticeLink = {
 
 export { MOCK_PRACTICE };
 
-export function openPractice(onEvent: (event: PracticeEvent) => void): PracticeLink {
-  return MOCK_PRACTICE ? openMock(onEvent) : openSocket(onEvent);
+export function openPractice(onEvent: (event: PracticeEvent) => void, user: number | null): PracticeLink {
+  return MOCK_PRACTICE ? openMock(onEvent) : openSocket(onEvent, user);
 }
 
-function openSocket(onEvent: (event: PracticeEvent) => void): PracticeLink {
-  const socket = openReconnecting(`${WS_URL}/ws/practice`, {
-    state: (state) => {
-      if (state === "open" || state === "reconnecting") onEvent({ type: state });
-      else if (state === "too-many") onEvent({ type: "closed", signedOut: false, tooMany: true });
-      else onEvent({ type: "closed", signedOut: state === "signed-out" });
+function openSocket(onEvent: (event: PracticeEvent) => void, user: number | null): PracticeLink {
+  const socket = openReconnecting(
+    `${WS_URL}/ws/practice`,
+    {
+      state: (state) => {
+        if (state === "open" || state === "reconnecting") onEvent({ type: state });
+        else onEvent({ type: "closed", why: state === "closed" ? undefined : state });
+      },
+      message: (data) => onEvent(JSON.parse(data)),
     },
-    message: (data) => onEvent(JSON.parse(data)),
-  });
+    user,
+  );
   const ask = (command: object) => {
     socket.send(JSON.stringify(command));
     socket.expectAnswer();
   };
   return {
-    start: (signId) => ask({ type: "start", sign_id: signId }),
+    start: (signId, extra) => ask({ type: "start", sign_id: signId, extra, timezone: localZone() }),
     frame: socket.send,
     score: () => ask({ type: "score" }),
     retry: socket.retry,
@@ -102,7 +112,10 @@ function openMock(onEvent: (event: PracticeEvent) => void): PracticeLink {
           score,
           passed,
           closest: null,
+          before: null,
           no_sign: frames > 0 && withHand === 0,
+          unsure: false,
+          weak: null,
           mastery: level,
           streak: level,
           next_review_at: new Date().toISOString(),

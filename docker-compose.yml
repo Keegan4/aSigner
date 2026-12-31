@@ -1,5 +1,16 @@
+# Of every service: started again when it stops by itself or the machine starts, and at most 100 MB of
+# log, which Docker would otherwise keep for ever. That is about a month of the server's.
+x-always: &always
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 20m
+      max-file: "5"
+
 services:
   postgres:
+    <<: *always
     image: postgres:16
     environment:
       POSTGRES_USER: asigner
@@ -16,6 +27,7 @@ services:
       retries: 10
 
   ollama:
+    <<: *always
     image: ollama/ollama
     # From this machine alone: it asks nobody who they are.
     ports:
@@ -24,6 +36,7 @@ services:
       - ollama:/root/.ollama
 
   server:
+    <<: *always
     build: ./server
     env_file: .env
     environment:
@@ -41,8 +54,14 @@ services:
         condition: service_healthy
 
   web:
-    build: ./web
+    <<: *always
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:8000}
     environment:
+      # For the lessons in the HTML, which the web server asks for itself. The proxy for /api has the
+      # address from the build (the argument of the same name in web/Dockerfile): change both.
       API_URL: http://server:8000
     ports:
       - "3000:3000"

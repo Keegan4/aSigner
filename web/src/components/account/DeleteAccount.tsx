@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Field, Input } from "@/components/ui/Field";
 import { IconTrash } from "@/components/ui/Icons";
-import { actingAs, problem, request, SOMEBODY_ELSE } from "@/lib/request";
+import { actingAs, isOtherUser, problem, request } from "@/lib/request";
+import { SIGNED_IN_BEFORE, storedFlag } from "@/lib/storedFlag";
 
 const WORD = "delete";
 
@@ -17,10 +18,10 @@ async function deleteAccount(userId: number): Promise<string | null> {
     // Asked again once the account is gone, the server says that it is.
     const { ok, status } = await request("/api/me", { method: "DELETE", headers: actingAs(userId) });
     if (ok) return null;
-    if (status === 409) return `${SOMEBODY_ELSE} Nothing was deleted. Reload the page to go on.`;
     if (status === 401)
       return "You are signed out, so this did nothing. Sign in again to delete your account. If it was gone already, you will find a new, empty one.";
   } catch (error) {
+    if (isOtherUser(error)) return `${problem(error)} Nothing was deleted. Reload the page to go on.`;
     trouble = problem(error);
   }
   // The proxy answers 500 as well when the server's answer was lost on the way.
@@ -76,6 +77,7 @@ export function DeleteAccount({ userId }: { userId: number }) {
     setFailed(null);
     const trouble = await deleteAccount(userId);
     if (trouble === null) {
+      storedFlag(SIGNED_IN_BEFORE, false).set(false); // there is no progress left to go on with
       // A full page load, so that nothing personal stays on screen or in the pages kept behind it.
       window.location.replace("/account?deleted");
       return;

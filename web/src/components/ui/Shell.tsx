@@ -18,6 +18,8 @@ const WIDTH: Record<ShellWidth, string> = {
 /**
  * The page frame every screen renders in: the page's one <main>, a back link,
  * the h1 with an optional description and actions, then the page itself.
+ * It is a container: columns that large text would not fit into go by `@min-[…rem]:`, the
+ * room there is for the text, and not by `lg:`, which only knows how wide the screen is.
  */
 export function Shell({
   back,
@@ -26,8 +28,7 @@ export function Shell({
   description,
   actions,
   eyebrow,
-  wide = false,
-  width,
+  width = "narrow",
   hero = false,
   children,
 }: {
@@ -37,12 +38,10 @@ export function Shell({
   title: string;
   /** A sentence under the title. */
   description?: ReactNode;
-  /** Buttons beside the title (under it on small screens). */
+  /** Buttons beside the title (under it on small screens and on the home page). */
   actions?: ReactNode;
   /** A short label above the title. */
   eyebrow?: ReactNode;
-  /** Room for side panels next to the main column on large screens. Same as width="wide". */
-  wide?: boolean;
   width?: ShellWidth;
   /** A larger title, for the home page. */
   hero?: boolean;
@@ -53,8 +52,10 @@ export function Shell({
       id="main"
       tabIndex={-1}
       className={cn(
-        "mx-auto flex w-full flex-1 flex-col gap-6 px-4 pt-6 pb-16 outline-none sm:gap-8 sm:px-6 sm:pt-8",
-        WIDTH[width ?? (wide ? "wide" : "narrow")],
+        "@container mx-auto flex w-full flex-1 flex-col gap-6 px-4 pt-6 pb-16 outline-none sm:gap-8 sm:px-6 sm:pt-8",
+        // With the header (4rem) this fills the screen, so that the footer is not seen to jump when what is loading arrives.
+        "min-h-[calc(100svh-4rem)]",
+        WIDTH[width],
       )}
     >
       <div className="flex flex-col gap-3">
@@ -67,7 +68,8 @@ export function Shell({
             {backLabel}
           </Link>
         )}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        {/* The home page's buttons depend on who is signed in, which is known late: beside the title they would make it wrap. */}
+        <div className={cn("flex flex-col gap-4", !hero && "@min-[37rem]:flex-row @min-[37rem]:items-end @min-[37rem]:justify-between")}>
           <div className="flex min-w-0 flex-col gap-2">
             {eyebrow && <p className="text-sm font-medium text-accent-fg">{eyebrow}</p>}
             <h1
@@ -92,7 +94,8 @@ export function Shell({
   );
 }
 
-export function LessonFallback({ state }: { state: Exclude<LessonState, { status: "ready" }> }) {
+/** Not a component: its <main> is then the one of the lesson that takes its place, and keeps the focus. */
+export function lessonFallback(state: Exclude<LessonState, { status: "ready" }>) {
   return (
     <Shell back="/" backLabel="Lessons" title="Lesson">
       {state.status === "loading" ? (
@@ -103,7 +106,7 @@ export function LessonFallback({ state }: { state: Exclude<LessonState, { status
           title="This lesson does not exist."
           actions={
             <ButtonLink href="/" variant="primary">
-              See all lessons
+              Browse lessons
             </ButtonLink>
           }
         />
@@ -114,13 +117,15 @@ export function LessonFallback({ state }: { state: Exclude<LessonState, { status
   );
 }
 
-export function Mastery({ level, max }: { level: number; max: number }) {
+/** `named` says what the dots are, where no heading does. */
+export function Mastery({ level, max, named = false }: { level: number; max: number; named?: boolean }) {
   return (
     <span
       role="img"
       aria-label={`Mastery ${level} of ${max}`}
-      className="inline-flex shrink-0 items-center gap-1 align-middle"
+      className="inline-flex shrink-0 items-center gap-1 align-middle max-[22rem]:gap-0.5"
     >
+      {named && <span className="mr-0.5 text-xs text-muted">Mastery</span>}
       {Array.from({ length: max }, (_, i) => (
         <span
           key={i}

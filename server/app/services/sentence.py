@@ -10,6 +10,7 @@ from weakref import WeakValueDictionary
 import httpx
 
 from app.core.config import get_settings
+from app.core.trouble import say
 
 TIMEOUT_SECONDS = 15
 MAX_SENTENCE_CHARS = 500
@@ -87,6 +88,13 @@ async def make_sentence(glosses: list[str], user_id: int) -> tuple[str, bool]:
         return await _ask_model(glosses)
 
 
+def _reason(exc: Exception) -> str:
+    """In one line, and without what was signed. Ollama says itself what is wrong, such as a model that was not pulled."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"{exc.response.status_code} {exc.response.text[:200]!r}"
+    return f"{type(exc).__name__} {exc}".partition("\n")[0].strip() if isinstance(exc, httpx.HTTPError) else "not an answer of Ollama"
+
+
 async def _ask_model(glosses: list[str]) -> tuple[str, bool]:
     settings = get_settings()
     try:
@@ -100,7 +108,12 @@ async def _ask_model(glosses: list[str]) -> tuple[str, bool]:
         )
         response.raise_for_status()
         sentence = response.json()["response"].strip()
-    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        say(
+            "sentence model",
+            "The sentence model %r at %s does not work, so translations are kept as plain glosses: %s",
+            settings.sentence_model, settings.ollama_url, _reason(exc),
+        )
         return plain(glosses), False
     if not sentence or len(sentence) > MAX_SENTENCE_CHARS:
         return plain(glosses), False

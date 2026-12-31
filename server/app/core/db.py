@@ -11,6 +11,15 @@ class Base(DeclarativeBase):
     pass
 
 
+# For a database that is there no more without saying so, such as one on another machine that lost its power. Left
+# to itself, a request would wait two minutes for a new connection and a quarter of an hour for an open one.
+GIVE_UP = {
+    "connect_timeout": 5,  # seconds
+    "tcp_user_timeout": 8_000,  # milliseconds that what was sent may go without a sign of having arrived
+    "keepalives_idle": 30,  # seconds; asks after a connection on which nothing is being sent
+}
+
+
 def make_engine(url: str, **kwargs):
     if url.startswith("sqlite"):
         kwargs.setdefault("connect_args", {"check_same_thread": False})
@@ -19,7 +28,9 @@ def make_engine(url: str, **kwargs):
         kwargs.setdefault("pool_size", settings.db_pool_size)
         kwargs.setdefault("max_overflow", settings.db_max_overflow)
         kwargs.setdefault("pool_timeout", settings.db_pool_timeout)
-    engine = create_engine(url, pool_pre_ping=True, **kwargs)
+        kwargs.setdefault("connect_args", GIVE_UP)
+    # Without hide_parameters an error's traceback has people's names, addresses and sentences in it.
+    engine = create_engine(url, pool_pre_ping=True, hide_parameters=True, **kwargs)
     if engine.dialect.name == "sqlite":
         # Off by default, for each connection: ON DELETE CASCADE would do nothing.
         event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON").close())
@@ -30,9 +41,12 @@ engine = make_engine(get_settings().database_url)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 
-def get_session_factory() -> sessionmaker[Session]:
+async def get_session_factory() -> sessionmaker[Session]:
     """For code that outlives a request, such as a socket: it opens a session for
     each piece of work, in a thread, so no connection is held in between.
+
+    `async`, as every dependency that waits for nothing: FastAPI runs a plain one in
+    a thread, and handing it over costs more than the work (docs/capacity.md).
 
     Tests override this one dependency to point everything at their database."""
     return SessionLocal

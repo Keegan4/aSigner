@@ -66,51 +66,40 @@ const CONTROL =
 const BORDER = "border-line-strong";
 const INVALID = "border-danger";
 
-function useField(id?: string, describedBy?: string) {
+function useField() {
   const field = useContext(Context);
   return {
-    id: id ?? field?.id,
-    "aria-describedby": [field?.describedBy, describedBy].filter(Boolean).join(" ") || undefined,
+    id: field?.id,
+    "aria-describedby": field?.describedBy,
     "aria-invalid": field?.invalid || undefined,
     invalid: Boolean(field?.invalid),
   };
 }
 
-export function Input({ id, className, "aria-describedby": describedBy, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
-  const { invalid, ...wired } = useField(id, describedBy);
+export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+  const { invalid, ...wired } = useField();
   return <input className={cn(CONTROL, "min-h-11 pointer-fine:min-h-10", invalid ? INVALID : BORDER, className)} {...wired} {...rest} />;
 }
 
 /** A search box with a magnifier; give it an aria-label when it has no Field. */
-export function SearchInput({ className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
+export function SearchInput(rest: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "className">) {
   return (
-    <div className={cn("relative", className)}>
+    <div className="relative">
       <IconSearch size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
       <Input type="search" className="pl-9" {...rest} />
     </div>
   );
 }
 
-export function Textarea({
-  id,
-  className,
-  "aria-describedby": describedBy,
-  ...rest
-}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  const { invalid, ...wired } = useField(id, describedBy);
-  return <textarea className={cn(CONTROL, "py-2", invalid ? INVALID : BORDER, className)} {...wired} {...rest} />;
+export function Textarea(rest: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "className">) {
+  const { invalid, ...wired } = useField();
+  return <textarea className={cn(CONTROL, "py-2", invalid ? INVALID : BORDER)} {...wired} {...rest} />;
 }
 
-export function Select({
-  id,
-  className,
-  "aria-describedby": describedBy,
-  children,
-  ...rest
-}: SelectHTMLAttributes<HTMLSelectElement>) {
-  const { invalid, ...wired } = useField(id, describedBy);
+export function Select({ children, ...rest }: Omit<SelectHTMLAttributes<HTMLSelectElement>, "className">) {
+  const { invalid, ...wired } = useField();
   return (
-    <div className={cn("relative", className)}>
+    <div className="relative">
       <select
         className={cn(CONTROL, "min-h-11 appearance-none pr-9 pointer-fine:min-h-10", invalid ? INVALID : BORDER)}
         {...wired}
@@ -124,16 +113,15 @@ export function Select({
 }
 
 /** A native file picker with its button styled like a secondary button. */
-export function FileInput({ id, className, "aria-describedby": describedBy, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
-  const { invalid, ...wired } = useField(id, describedBy);
+export function FileInput(rest: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "className">) {
+  const { invalid, ...wired } = useField();
   return (
     <input
       type="file"
       className={cn(
         "block w-full rounded-control border border-dashed bg-sunken p-2 text-sm text-muted disabled:cursor-not-allowed disabled:opacity-60",
-        "file:mr-3 file:min-h-10 file:rounded-control file:border file:border-line-strong/60 file:bg-surface file:px-4 file:text-sm file:font-medium file:text-foreground hover:file:bg-background",
+        "file:mr-3 file:min-h-10 file:max-w-full file:whitespace-normal file:rounded-control file:border file:border-line-strong/60 file:bg-surface file:px-[min(1rem,5%)] file:text-sm file:font-medium file:text-foreground hover:file:bg-background",
         invalid ? INVALID : "border-line-strong/60",
-        className,
       )}
       {...wired}
       {...rest}

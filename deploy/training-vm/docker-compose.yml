@@ -9,10 +9,20 @@
 #   docker compose --profile quick-tunnel up -d   # no account; a random trycloudflare.com link
 name: asigner-training
 
+# As in the main docker-compose.yml: started again when it stops by itself or the VM starts, and at most
+# 100 MB of log for each service.
+x-always: &always
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 20m
+      max-file: "5"
+
 services:
   postgres:
     image: postgres:16
-    restart: unless-stopped
+    <<: *always
     environment:
       POSTGRES_USER: asigner
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
@@ -31,11 +41,12 @@ services:
 
   server:
     build: ../../server
-    restart: unless-stopped
+    <<: *always
     environment:
       DATABASE_URL: postgresql+psycopg://asigner:${POSTGRES_PASSWORD}@postgres:5432/asigner
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
-      FRONTEND_URL: https://${SITE_ADDRESS:?Set SITE_ADDRESS in .env}
+      # The address people open. Through a tunnel that is another one than the VM's.
+      FRONTEND_URL: ${PUBLIC_URL:-https://${SITE_ADDRESS:?Set SITE_ADDRESS in .env}}
       TRAINING_ACCESS_CODE: ${TRAINING_ACCESS_CODE:?Set TRAINING_ACCESS_CODE in .env}
     volumes:
       # Only to know which signs the model has learnt, so that /train asks for the others first.
@@ -49,7 +60,7 @@ services:
       context: ../../web
       args:
         API_URL: http://server:8000
-    restart: unless-stopped
+    <<: *always
     depends_on:
       # Its Dockerfile has the health check: up, migrated and able to reach the database.
       server:
@@ -57,7 +68,7 @@ services:
 
   caddy:
     image: caddy:2
-    restart: unless-stopped
+    <<: *always
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS}
     ports:
@@ -76,7 +87,7 @@ services:
   tunnel:
     image: cloudflare/cloudflared:2026.10.7
     profiles: [tunnel]
-    restart: unless-stopped
+    <<: *always
     command: tunnel --no-autoupdate run
     environment:
       # Optional here (Compose checks every profile); cloudflared stops if it is empty.
@@ -89,7 +100,7 @@ services:
   quick-tunnel:
     image: cloudflare/cloudflared:2026.10.7
     profiles: [quick-tunnel]
-    restart: unless-stopped
+    <<: *always
     command: tunnel --no-autoupdate --url http://caddy:8080
     depends_on:
       - caddy

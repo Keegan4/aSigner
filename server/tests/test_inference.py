@@ -8,7 +8,7 @@ from app.core.config import get_settings
 from app.main import app
 from app.recognition.recogniser import get_recogniser
 from app.services import inference
-from app.services.segmentation import Segmenter
+from app.services.segmentation import STRIDE_SECONDS, Segmenter
 from app.ws import translate as ws_module
 from tests import test_practice, test_translate
 from tests.test_practice import ORIGIN, sign_id
@@ -89,7 +89,9 @@ def test_translate_only_leaves_the_event_loop_when_a_prediction_is_due(signed_in
         while ws.receive_json()["type"] != "done":
             windows += 1
     assert len(calls) == windows  # one hop for each window reported
-    assert 10 <= windows <= 16  # 3 seconds, a prediction every 0.2, not one per frame
+    # 3 seconds, a prediction at the first frame a stride after the last, not one per frame
+    due = 3 / STRIDE_SECONDS
+    assert 0.65 * due <= windows <= min(due + 1, 0.9 * frames)
 
 
 def test_a_flood_of_frames_lets_other_clients_in():

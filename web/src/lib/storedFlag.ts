@@ -9,6 +9,14 @@ export type StoredFlag = {
   subscribe(onChange: () => void): () => void;
 };
 
+/** Somebody with an account has used this browser. Only that is kept, not who. */
+export const SIGNED_IN_BEFORE = "signed-in-before";
+/**
+ * Somebody was signed in when this browser last heard. So a page may ask for what is theirs together with who they
+ * are, which for everybody else would only be refused.
+ */
+export const SIGNED_IN_LATELY = "signed-in-lately";
+
 const flags = new Map<string, StoredFlag>();
 
 /** The one flag for `name`, so every place that shows it changes together. */
@@ -41,6 +49,12 @@ export function storedFlag(name: string, fallback: boolean): StoredFlag {
       return () => listeners.delete(onChange);
     },
   };
+  // Another tab has changed it: this one may be about to say that progress is kept of an account deleted there.
+  globalThis.window?.addEventListener("storage", (e) => {
+    if (e.key !== key) return;
+    value = null;
+    listeners.forEach((l) => l());
+  });
   flags.set(name, flag);
   return flag;
 }

@@ -11,23 +11,24 @@ from sqlalchemy.orm import Session, sessionmaker
 from starlette.websockets import WebSocketState
 
 from app.core.db import get_session_factory
-from app.recognition.features import FRAME_SIZE, decode
+from app.recognition.features import FRAME_BYTES, decode
 from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services.inference import run_inference
 from app.services.model_info import describe
 from app.services.segmentation import Segmenter, Update
 from app.services.sentence import make_sentence
 from app.services.translations import save_translation, store_unwritten
+from app.ws.frames import Unpacker
 from app.ws.inbox import Inbox
 from app.ws.practice import BAD_MODEL
-from app.ws.session import socket_user
+from app.ws.session import socket_user, still_signed_in
 from app.ws.writer import SentenceWriter
 
 router = APIRouter()
 
 # A video frame: the 1024-byte landmark frame, then the time in the video it
 # was taken from as a little-endian float64 (seconds).
-VIDEO_FRAME_BYTES = FRAME_SIZE * 4 + 8
+VIDEO_FRAME_BYTES = FRAME_BYTES + 8
 
 
 async def has_model(ws: WebSocket, recogniser: Recogniser | None) -> bool:
@@ -73,7 +74,8 @@ async def translate(
 ):
     """Translate continuous signing.
 
-    The client streams binary landmark frames. The server answers with
+    The client streams binary messages of one landmark frame, or of a few back to
+    back (ws/frames.py). The server answers with
     {"type": "gloss"} as each sign is recognised and {"type": "sentence"} when
     a pause ends the sentence, which is then stored. The client may send
     {"type": "flush"} to end the sentence now or {"type": "clear"} to drop it.
@@ -91,7 +93,7 @@ async def translate(
     if user_id is None or not await has_model(ws, recogniser):
         return
 
-    segmenter = Segmenter(recogniser)
+    segmenter, unpacker = Segmenter(recogniser), Unpacker()
 
     async def tell(message: dict):
         """Send, unless the client has gone: what it signed before is read and stored all the same."""
@@ -109,9 +111,21 @@ async def translate(
 
     async def finish(glosses: list[str]):
         if glosses:
+            # Now and not in `write`: what was signed before signing out is still written after it.
+            await still_signed_in(ws, sessions)
             number = writer.next_number()
             await tell({"type": "writing", "number": number, "glosses": glosses})
             await writer.add(number, glosses)
+
+    async def read(frame: np.ndarray, at: float):
+        update = await push(segmenter, frame, at)
+        if update.window is not None:
+            await tell({"type": "window", "label": update.seen, "top": update.window})
+        if update.gloss:
+            glosses = update.sentence if update.sentence is not None else segmenter.glosses
+            await tell({"type": "gloss", "gloss": update.gloss, "glosses": glosses})
+        if update.sentence is not None:
+            await finish(update.sentence)
 
     await ws.send_json({"type": "ready", "model": describe(recogniser)})
     try:
@@ -124,19 +138,11 @@ async def translate(
                 payload = message.get("bytes")
                 if payload is not None:
                     try:
-                        frame = decode(payload)
+                        frames = unpacker.frames(payload, at)
                     except ValueError:
                         continue
-                    update = await push(segmenter, frame, at)
-                    if update.window is not None:
-                        await tell(
-                            {"type": "window", "label": update.seen, "top": update.window}
-                        )
-                    if update.gloss:
-                        glosses = update.sentence if update.sentence is not None else segmenter.glosses
-                        await tell({"type": "gloss", "gloss": update.gloss, "glosses": glosses})
-                    if update.sentence is not None:
-                        await finish(update.sentence)
+                    for taken, frame in frames:
+                        await read(frame, taken)
                     continue
                 try:
                     kind = json.loads(message.get("text") or "")["type"]
@@ -170,9 +176,10 @@ async def translate_video(
     Besides "gloss" and "sentence" (as /ws/translate, each with the video time
     "t"), every model prediction is reported as {"type": "window", "t", "label",
     "top": [[gloss, probability], ...]}, where label is the sign the window was
-    read as (null for no sign) before the segmenter's stability check. The client sends {"type": "end"} at the
-    end of the video; the sentence in progress is finished and {"type": "done"}
-    follows. Sentences are stored in the user's history only with ?save=true.
+    read as (null for no sign) before the segmenter's stability check. The client
+    sends {"type": "end"} at the end of the video; the sentence in progress is
+    finished and {"type": "done"} follows. Sentences are stored in the user's
+    history only with ?save=true.
     """
     if user_id is None or not await has_model(ws, recogniser):
         return
@@ -183,6 +190,7 @@ async def translate_video(
     async def finish(glosses: list[str], at: float):
         if not glosses:
             return
+        await still_signed_in(ws, sessions)
         if save:
             sentence = await save_translation(sessions, user_id, glosses)
             sentence["created_at"] = sentence["created_at"].isoformat()

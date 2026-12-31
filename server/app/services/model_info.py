@@ -8,6 +8,8 @@ from app.recognition.recogniser import Recogniser
 
 MIN_SIGNERS = 2  # with one signer the model has only ever seen that person's hands
 MIN_TEST_CLIPS = 30  # fewer held-out clips than this and the accuracy means little
+# From this share of its held-out clips misread on, a sign's misses are said to be partly the model's.
+WEAK = 0.15
 
 
 def _count(value) -> int | None:
@@ -29,6 +31,41 @@ def _outside_clips(sources) -> int | None:
 def _share(value) -> float | None:
     ok = isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1
     return float(value) if ok else None
+
+
+def _own_mistakes(recogniser: Recogniser, gloss: str) -> tuple[int, int]:
+    """How many of the sign's held-out clips the model misread, and how many there were. (0, 0) if it does not say."""
+    info = getattr(recogniser, "info", None)
+    signs = info.get("signs") if isinstance(info, dict) else None
+    stats = signs.get(gloss) if isinstance(signs, dict) else None
+    if not isinstance(stats, dict):
+        return 0, 0
+    tested, top1 = _count(stats.get("test_clips")), _share(stats.get("top1"))
+    return (0, 0) if not tested or top1 is None else (round(tested * (1 - top1)), tested)
+
+
+def misread_share(recogniser: Recogniser, gloss: str) -> float:
+    """How often the model reads this sign as another one when it is made well, as far as its own test can tell.
+
+    As if there had been one clip more of each kind: none misread out of three does not mean never,
+    and without any test it is as likely as not.
+    """
+    misread, tested = _own_mistakes(recogniser, gloss)
+    return (misread + 1) / (tested + 2)
+
+
+def weak_at(recogniser: Recogniser, gloss: str) -> dict | None:
+    """The model's own test of a sign that it is weak at, to be shown with a learner's misses. Else None."""
+    misread, tested = _own_mistakes(recogniser, gloss)
+    return {"misread": misread, "tested": tested} if tested and misread / tested >= WEAK else None
+
+
+def known_from_one(recogniser: Recogniser) -> set[str]:
+    """The signs, "No sign" included, that the model says it has learnt from one signer only."""
+    info = getattr(recogniser, "info", None)
+    signs = info.get("signs") if isinstance(info, dict) else None
+    signs = signs if isinstance(signs, dict) else {}
+    return {label for label, stats in signs.items() if isinstance(stats, dict) and _count(stats.get("signers")) == 1}
 
 
 def _signs(labels, per_sign) -> list[dict]:

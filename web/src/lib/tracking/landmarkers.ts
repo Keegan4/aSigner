@@ -6,9 +6,9 @@ import {
   PoseLandmarker,
 } from "@mediapipe/tasks-vision";
 
-import type { FrameParts } from "./features";
+import { MODELS } from "@/lib/trackingModels";
 
-const MODELS = "https://storage.googleapis.com/mediapipe-models";
+import type { FrameParts } from "./features";
 
 export type Trackers = {
   hands: HandLandmarker;
@@ -43,6 +43,16 @@ function quietenMediaPipeInfo() {
   };
 }
 
+/** Waits for all models. When one fails the others are closed, also those yet to come, or each new try would keep their memory. */
+async function allOrNone<T extends ({ close(): void } | undefined)[]>(models: { [K in keyof T]: T[K] | Promise<T[K]> }) {
+  try {
+    return await Promise.all(models);
+  } catch (err) {
+    for (const model of models) Promise.resolve(model).then((loaded) => loaded?.close(), () => {});
+    throw err;
+  }
+}
+
 export async function loadTrackers(): Promise<Trackers> {
   quietenMediaPipeInfo();
   const fileset = await FilesetResolver.forVisionTasks("/mediapipe/wasm");
@@ -50,7 +60,7 @@ export async function loadTrackers(): Promise<Trackers> {
     baseOptions: { modelAssetPath: `${MODELS}/${path}`, delegate: "GPU" as const },
     runningMode: "VIDEO" as const,
   });
-  const [hands, pose, face] = await Promise.all([
+  const [hands, pose, face] = await allOrNone([
     HandLandmarker.createFromOptions(fileset, {
       ...base("hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"),
       numHands: 2,

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Row, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.models import Attempt, Progress, Sign, Translation, User, now
+from app.models import Attempt, Progress, Sign, Translation, User, UserSession, now
 from app.services.translations import of_user
 
 # Rows read, and then sent, at a time.
@@ -29,6 +29,10 @@ def export(sessions: sessionmaker[Session], user: User, clips: dict[str, int]) -
     that a slow download holds no connection, and memory does not grow with the
     account. Rows stored meanwhile may be in it or not.
     """
+    with sessions() as db:
+        signed_in = db.scalars(
+            select(UserSession.created_at).where(UserSession.user_id == user.id).order_by(UserSession.created_at)
+        ).all()
     about = {
         "exported_at": _utc(now()),
         "profile": {
@@ -38,6 +42,7 @@ def export(sessions: sessionmaker[Session], user: User, clips: dict[str, int]) -
             "google_account_id": user.google_sub,
             "joined_at": _utc(user.created_at),
         },
+        "signed_in_since": [_utc(at) for at in signed_in],
         "recorded_clips": {"count": sum(clips.values()), "by_sign": clips},
         "left_out": [
             "The landmark coordinates of clips recorded on /record: only their number is given.",
@@ -88,7 +93,7 @@ def _progress(db: Session, user_id: int, last: Row | None) -> Sequence[Row]:
 
 def _attempts(db: Session, user_id: int, last: Row | None) -> Sequence[Row]:
     query = (
-        select(Attempt.id, Sign.gloss.label("sign"), Attempt.score, Attempt.passed, Attempt.created_at)
+        select(Attempt.id, Sign.gloss.label("sign"), Attempt.score, Attempt.passed, Attempt.read_as, Attempt.created_at)
         .join(Sign, Sign.id == Attempt.sign_id)
         .where(Attempt.user_id == user_id)
         .order_by(Attempt.created_at, Attempt.id)
@@ -103,7 +108,9 @@ def _attempts(db: Session, user_id: int, last: Row | None) -> Sequence[Row]:
 
 def _translations(db: Session, user_id: int, last: Row | None) -> Sequence[Row]:
     query = (
-        select(Translation.id, Translation.glosses, Translation.sentence, Translation.created_at)
+        select(
+            Translation.id, Translation.glosses, Translation.sentence, Translation.corrected, Translation.created_at
+        )
         .where(of_user(user_id, after=last.id if last else 0))
         .order_by(Translation.user_id, Translation.id)
     )

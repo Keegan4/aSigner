@@ -42,14 +42,17 @@ export function Meter({
       aria-valuenow={Math.max(0, Math.min(max, value))}
       aria-valuetext={valueText}
       className={cn(
-        "w-full overflow-hidden rounded-full bg-sunken ring-1 ring-line ring-inset",
+        "w-full overflow-hidden rounded-full bg-sunken ring-1 ring-line ring-inset forced-colors:border",
         size === "md" ? "h-2" : "h-1.5",
         className,
       )}
     >
       <div
-        className={cn("h-full rounded-full transition-[width] duration-300 ease-standard", TONE[tone])}
-        style={{ width: `${share * 100}%` }}
+        // Moved and not made wider: a width that changes has the page laid out and painted for every frame of it, and
+        // beside the translator, where bars move all the time, that took half of a slow phone's time.
+        // Right out of it for none: at -100% its end can still be seen where the bar's edge falls between two pixels.
+        className={cn("h-full rounded-full transition-transform duration-300 ease-standard", TONE[tone], "forced-colors:bg-[Highlight]")}
+        style={{ transform: `translateX(${share > 0 ? (share - 1) * 100 : -110}%)` }}
       />
     </div>
   );

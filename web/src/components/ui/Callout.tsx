@@ -38,7 +38,6 @@ export function Callout({
   title,
   icon,
   actions,
-  as: Tag = "div",
   className,
   children,
   ...rest
@@ -49,13 +48,15 @@ export function Callout({
   icon?: ReactNode | false;
   /** Buttons shown under the text. */
   actions?: ReactNode;
-  as?: "div" | "section" | "aside";
   className?: string;
   children?: ReactNode;
 } & HTMLAttributes<HTMLElement>) {
   const Icon = ICON[tone];
-  const body = (
-    <>
+  return (
+    <div
+      className={cn("flex gap-3 rounded-control border px-4 py-3 text-sm leading-relaxed", TONE[tone], className)}
+      {...rest}
+    >
       {icon !== false && (
         <div className={cn("mt-px flex", ICON_TONE[tone])}>{icon ?? <Icon size={20} />}</div>
       )}
@@ -64,14 +65,6 @@ export function Callout({
         {children && <div className="text-foreground">{children}</div>}
         {actions && <div className="mt-2 flex flex-wrap gap-2">{actions}</div>}
       </div>
-    </>
-  );
-  return (
-    <Tag
-      className={cn("flex gap-3 rounded-control border px-4 py-3 text-sm leading-relaxed", TONE[tone], className)}
-      {...rest}
-    >
-      {body}
-    </Tag>
+    </div>
   );
 }

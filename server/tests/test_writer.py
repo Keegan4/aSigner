@@ -19,6 +19,7 @@ from app.main import app
 from app.models import Translation
 from app.recognition.recogniser import get_recogniser
 from app.services import sentence, translations
+from app.services.sessions import sign_in
 from app.ws import translate as ws_module
 from app.ws.writer import MAX_PENDING, SentenceWriter
 from tests.test_translate import FPS, ORIGIN, FakeRecogniser, frame, receive, video_frame
@@ -248,8 +249,12 @@ def test_what_arrived_before_the_client_went_is_still_read(user, db_factory, mon
         if message["type"] == "websocket.send" and '"ready"' not in message["text"]:
             raise OSError  # what uvicorn does once the client has gone
 
+    cookie = {}
+    with db_factory() as db:
+        sign_in(db, user.id, cookie)
+
     async def leave():
-        ws = WebSocket({"type": "websocket", "headers": []}, next_message, send)
+        ws = WebSocket({"type": "websocket", "headers": [], "session": cookie}, next_message, send)
         await ws.accept()
         await ws_module.translate(ws, db_factory, FakeRecogniser(), user.id)
 

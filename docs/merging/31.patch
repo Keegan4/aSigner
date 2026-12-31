@@ -1,0 +1,121 @@
+diff --git a/ml/pretrain.py b/ml/pretrain.py
+index e62ee77..15e69d7 100644
+--- a/ml/pretrain.py
++++ b/ml/pretrain.py
+@@ -25,7 +25,7 @@ from torch import nn
+ 
+ from asl_signs import SOURCE as ASL_SIGNS_SOURCE
+ from asl_signs import load_asl_signs
+-from checkpoint import save_checkpoint
++from checkpoint import load_into, save_checkpoint
+ from data import Clip, load_clips
+ from fingerspelling import SOURCE as LETTERS_SOURCE
+ from public_data import CASL_SOURCE, SOURCE, WLASL_SOURCE, load_casl, load_samples, load_wlasl
+@@ -63,16 +63,9 @@ def evaluate(model: nn.Module, clips: list[Clip], labels: list[str], loss_fn: nn
+     }
+ 
+ 
+-def pretrain(data: Path, out: Path, epochs: int, seed: int, casl: Path | None = None,
+-             wlasl: Path | None = None, warmup: int | None = None, asl_signs: Path | None = None,
+-             per_sign: int | None = 100, letters: Path | None = None) -> dict:
+-    """`warmup` is how many epochs the learning rate climbs for before it starts
+-    to fall; left out, it is the first 30% of them. `per_sign` limits how many
+-    asl-signs clips of each sign are read (None for all, about 380 a sign)."""
+-    if warmup is not None and not 0 < warmup < epochs:
+-        raise SystemExit(f"--warmup must be between 1 and {epochs - 1} for {epochs} epochs.")
+-    rng = np.random.default_rng(seed)
+-    torch.manual_seed(seed)
++def load_public(data: Path, casl: Path | None, wlasl: Path | None, rng: np.random.Generator,
++                asl_signs: Path | None = None, per_sign: int | None = 100, letters: Path | None = None):
++    """The public clips: those to train on, the held-out ones by dataset, where they came from, and how many in all.
+ 
+     `per_sign` limits how many asl-signs clips of each sign are read (None for all, about 380 a sign).
+     """
+@@ -117,7 +110,24 @@ def pretrain(data: Path, out: Path, epochs: int, seed: int, casl: Path | None =
+               f"({len({c.signer for c in letters_test})} whole signers)")
+     elif letters:
+         print(f"no letter clips under {letters / 'train'}; leaving them out")
+-    source = " + ".join(sources)
++    total = (len(clips) + len(casl_train) + len(casl_test) + len(wlasl_train) + len(wlasl_test)
++             + len(asl_train) + len(asl_test) + len(letters_train) + len(letters_test))
++    return train_clips, held_out, " + ".join(sources), total
++
++
++def pretrain(data: Path, out: Path, epochs: int, seed: int, casl: Path | None = None,
++             wlasl: Path | None = None, warmup: int | None = None, asl_signs: Path | None = None,
++             per_sign: int | None = 100, letters: Path | None = None,
++             init: Path | None = None) -> dict:
++    """`warmup` is how many epochs the learning rate climbs for before it starts
++    to fall; left out, it is the first 30% of them. `init` is a checkpoint to
++    start from, such as the one pretrain_masked.py makes."""
++    if warmup is not None and not 0 < warmup < epochs:
++        raise SystemExit(f"--warmup must be between 1 and {epochs - 1} for {epochs} epochs.")
++    rng = np.random.default_rng(seed)
++    torch.manual_seed(seed)
++
++    train_clips, held_out, source, samples = load_public(data, casl, wlasl, rng, asl_signs, per_sign, letters)
+     # Same label set shape as train.py: windows split evenly between two signs are labelled idle.
+     labels = sorted({c.label for c in train_clips} | {IDLE_LABEL})
+     held_out = {name: [c for c in group if c.label in labels] for name, group in held_out.items() if group}
+@@ -144,7 +154,8 @@ def pretrain(data: Path, out: Path, epochs: int, seed: int, casl: Path | None =
+     # (a crash, or Windows restarting for an update) picks up where it stopped when
+     # the same command is run again. It is only used for the same labels, length and seed.
+     resume = out.with_name(out.stem + ".resume.pt")
+-    fingerprint = {"labels": labels, "epochs": epochs, "seed": seed, "clips": len(train_clips)}
++    fingerprint = {"labels": labels, "epochs": epochs, "seed": seed, "clips": len(train_clips),
++                   "init": str(init)}
+     if resume.is_file():
+         state = torch.load(resume, map_location="cpu", weights_only=False)
+         if state["fingerprint"] == fingerprint:
+@@ -186,8 +197,7 @@ def pretrain(data: Path, out: Path, epochs: int, seed: int, casl: Path | None =
+                     "rng": rng.bit_generator.state, "history": history}, resume.with_suffix(".part"))
+         resume.with_suffix(".part").replace(resume)  # never leaves half a file behind
+ 
+-    report = {"samples": (len(clips) + len(casl_train) + len(casl_test) + len(wlasl_train) + len(wlasl_test)
+-                          + len(asl_train) + len(asl_test) + len(letters_train) + len(letters_test)),
++    report = {"samples": samples,
+               "labels": labels, "epochs": epochs, "warmup_epochs": warmup if warmup else 0.3 * epochs,
+               "seed": seed, "source": source, "history": history}
+     if "asl-now" in held_out:
+@@ -237,4 +247,4 @@ if __name__ == "__main__":
+     parser.add_argument("--init", type=Path, help="checkpoint to start from, such as pretrain_masked.py's")
+     args = parser.parse_args()
+     pretrain(args.data, args.out, args.epochs, args.seed, args.casl, args.wlasl, args.warmup,
+-             args.asl_signs, args.per_sign or None, args.letters)
++             args.asl_signs, args.per_sign or None, args.letters, args.init)
+diff --git a/ml/pretrain_masked.py b/ml/pretrain_masked.py
+index 89bf49a..4d125d3 100644
+--- a/ml/pretrain_masked.py
++++ b/ml/pretrain_masked.py
+@@ -110,14 +110,14 @@ def evaluate(filler: Filler, inputs: dict[str, np.ndarray], device: torch.device
+ 
+ def pretrain_masked(data: Path, out: Path, epochs: int, seed: int, casl: Path | None = None,
+                     wlasl: Path | None = None, warmup: int | None = None, asl_signs: Path | None = None,
+-                    per_sign: int | None = 100) -> dict:
++                    per_sign: int | None = 100, letters: Path | None = None) -> dict:
+     if warmup is not None and not 0 < warmup < epochs:
+         raise SystemExit(f"--warmup must be between 1 and {epochs - 1} for {epochs} epochs.")
+     rng = np.random.default_rng(seed)
+     torch.manual_seed(seed)
+     generator = torch.Generator().manual_seed(seed)
+ 
+-    train_clips, held_out, source, _ = load_public(data, casl, wlasl, rng, asl_signs, per_sign)
++    train_clips, held_out, source, _ = load_public(data, casl, wlasl, rng, asl_signs, per_sign, letters)
+     held_out = {name: group for name, group in held_out.items() if group}
+     print(f"{len(train_clips)} clips to learn from, {sum(map(len, held_out.values()))} held out, labels unused ({source})")
+ 
+@@ -172,6 +172,8 @@ if __name__ == "__main__":
+                         help="WLASL landmark parquet files (academic, non-commercial); used when present")
+     parser.add_argument("--asl-signs", type=Path, default=here / "data" / "public" / "asl-signs",
+                         help="Kaggle's asl-signs folder (the one holding train.csv); used when present")
++    parser.add_argument("--letters", type=Path, default=here / "data" / "public" / "fingerspelling-letters",
++                        help="letter clips from letter_clips.py (train/ and test/ inside); used when present")
+     parser.add_argument("--per-sign", type=int, default=100,
+                         help="asl-signs clips to read for each sign (default 100; 0 for all of them)")
+     parser.add_argument("--epochs", type=int, default=60)
+@@ -180,4 +182,4 @@ if __name__ == "__main__":
+     parser.add_argument("--seed", type=int, default=0)
+     args = parser.parse_args()
+     pretrain_masked(args.data, args.out, args.epochs, args.seed, args.casl, args.wlasl, args.warmup,
+-                    args.asl_signs, args.per_sign or None)
++                    args.asl_signs, args.per_sign or None, args.letters)

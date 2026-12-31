@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { CameraStage, StagePill } from "@/components/camera/CameraStage";
+import { CameraStage } from "@/components/camera/CameraStage";
 import { CameraTracker } from "@/components/camera/Camera";
 import { StatusDot } from "@/components/ui/Badge";
 import { IconEye, IconEyeOff, IconShield } from "@/components/ui/Icons";
@@ -12,7 +12,13 @@ import { Stat, StatGrid } from "@/components/ui/Stat";
 import { ServerUnreachable } from "@/components/ui/States";
 import { WS_URL } from "@/lib/api";
 import { type ConnectionState, openReconnecting, type ReconnectingSocket, TOO_MANY_TEXT } from "@/lib/reconnect";
-import { FACE, FRAME_SIZE, LEFT_HAND, POSE, RIGHT_HAND } from "@/lib/tracking/features";
+import { MIN_FRAMES } from "@/lib/frameRate";
+import { FACE, LEFT_HAND, POSE, RIGHT_HAND } from "@/lib/tracking/features";
+
+/** The page renders for these; the time is the tracker's. */
+const SEEN_EVERY_MS = 150;
+
+const NOTHING = { left: false, right: false, body: false, face: false };
 
 const present = (frame: Float32Array, start: number, length: number) =>
   frame.subarray(start, start + length).some((v) => v !== 0);
@@ -20,10 +26,11 @@ const present = (frame: Float32Array, start: number, length: number) =>
 export function TrackingCheck() {
   const socket = useRef<ReconnectingSocket | null>(null);
   const sent = useRef(0);
+  const lookedAt = useRef(0);
   const [link, setLink] = useState<ConnectionState | "connecting">("connecting");
   const [acked, setAcked] = useState(0);
   const [fps, setFps] = useState(0);
-  const [seen, setSeen] = useState({ left: false, right: false, body: false, face: false });
+  const [seen, setSeen] = useState(NOTHING);
 
   useEffect(() => {
     const ws = openReconnecting(`${WS_URL}/ws/echo`, {
@@ -37,6 +44,7 @@ export function TrackingCheck() {
   useEffect(() => {
     const timer = setInterval(() => {
       setFps(sent.current);
+      if (sent.current === 0) setSeen(NOTHING); // the camera has stopped
       sent.current = 0;
     }, 1000);
     return () => clearInterval(timer);
@@ -44,7 +52,10 @@ export function TrackingCheck() {
 
   const onFrame = useCallback((frame: Float32Array) => {
     sent.current += 1;
-    if (sent.current % 5 === 0) {
+    // Now and then, by the clock: a slow device may not track five frames a second.
+    const now = performance.now();
+    if (now - lookedAt.current > SEEN_EVERY_MS) {
+      lookedAt.current = now;
       setSeen({
         left: present(frame, LEFT_HAND, 63),
         right: present(frame, RIGHT_HAND, 63),
@@ -60,15 +71,16 @@ export function TrackingCheck() {
     connecting: "Connecting…",
     reconnecting: "Reconnecting…",
     open: `Connected, ${acked} frames received`,
-    "signed-out": "Sign in to send frames to the server",
-    "too-many": "Not connected: aSigner is open in too many tabs",
+    "signed-out": "Not checked, because you are signed out",
+    "too-many": "Not connected: this account is open in too many tabs or on too many devices",
+    "other-user": "Not connected",
     closed: "Not connected",
   }[link];
   const linkTone = {
     connecting: "warning",
     reconnecting: "warning",
-    open: "success", "signed-out": "danger",
-    "too-many": "danger",
+    open: "success", "signed-out": "neutral",
+    "too-many": "danger", "other-user": "danger",
     closed: "danger",
   } as const;
 
@@ -78,17 +90,10 @@ export function TrackingCheck() {
       backLabel="Lessons"
       title="Camera check"
       width="default"
-      description="Check that the camera starts and that your hands, body and face are tracked."
+      description="Your head, shoulders and both hands should be in the picture. Face the camera, level with you: seen from the side, from above or from below, signs are misread more often."
     >
       <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
-        <CameraStage
-          corner={
-            <StagePill>
-              <StatusDot tone={linkTone[link]} />
-              {link === "open" ? "Connected" : linkText}
-            </StagePill>
-          }
-        >
+        <CameraStage>
           <CameraTracker onFrame={onFrame} />
         </CameraStage>
         <div className="flex flex-col gap-4">
@@ -108,14 +113,19 @@ export function TrackingCheck() {
               Tracking and server
             </SectionHeading>
             <StatGrid columns={2}>
-              <Stat label="Tracking rate" value={`${fps} fps`} size="sm" />
-              <Stat label="Frame size" value={`${FRAME_SIZE * 4} bytes`} size="sm" />
               <Stat
-                className="col-span-2"
+                className="col-span-full"
+                label="Tracking rate"
+                size="sm"
+                value={`${fps} ${fps === 1 ? "frame" : "frames"} a second`}
+                hint={`Reading a sign takes at least ${MIN_FRAMES}.`}
+              />
+              <Stat
+                className="col-span-full"
                 label="Server"
                 size="sm"
                 icon={<StatusDot tone={linkTone[link]} />}
-                tone={link === "open" ? "success" : link.endsWith("connecting") ? "neutral" : "danger"}
+                tone={linkTone[link] === "warning" ? "neutral" : linkTone[link]}
                 value={linkText}
               />
             </StatGrid>
@@ -128,7 +138,7 @@ export function TrackingCheck() {
           </section>
           <p className="flex gap-2 text-sm text-muted">
             <IconShield size={18} className="mt-0.5" />
-            Only landmark coordinates are sent. Your video stays in this browser tab.
+            Only the points tracked on your hands, body and face are sent. Your video stays in this browser.
           </p>
         </div>
       </div>

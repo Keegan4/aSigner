@@ -1,15 +1,15 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.db import get_db, get_session_factory
 from app.models import User, now
-from app.routes.deps import current_user, read_take, session_user_id
+from app.routes.deps import current_user, read_take, session_user_id, uses_clips
 from app.services.account import count_rows, export
 from app.services.clips import count_clips, delete_clips_for, get_clips_dir, signer_id
+from app.services.sessions import signed_in_user
 
 router = APIRouter(prefix="/api/me", tags=["me"])
 
@@ -20,6 +20,7 @@ def read_me(user: User = Depends(current_user)):
 
 
 @router.get("/stored")
+@uses_clips
 def stored(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
@@ -33,6 +34,7 @@ def stored(
 
 
 @router.get("/export")
+@uses_clips
 def download(
     user: User = Depends(current_user),
     sessions: sessionmaker[Session] = Depends(get_session_factory),
@@ -63,10 +65,11 @@ async def download_for(
     # Not a take, but read like one: never more of it than is allowed there.
     if await read_take(request) != f"user={user.id}".encode():
         raise HTTPException(409, "Somebody else has signed in")
-    return await run_in_threadpool(download, user, sessions, clips_dir)
+    return await download(user, sessions, clips_dir)
 
 
 @router.delete("", status_code=204)
+@uses_clips
 def delete_me(
     request: Request,
     user_id: int = Depends(session_user_id),
@@ -76,12 +79,12 @@ def delete_me(
     """Remove the account and everything stored for it, including recorded clips.
 
     Asked again after the account is gone, because the first answer was lost, it says
-    the same. No other account can be meant: ids are never used twice.
-
-    Other sites cannot ask: the session cookie is SameSite=Lax, and browsers send a
-    DELETE from another origin only if this server allows it, which it never does."""
+    the same. No other account can be meant: ids are never used twice."""
+    user = signed_in_user(db, request.session)
+    if user is None and db.get(User, user_id) is not None:  # signed out, but the account is still there
+        raise HTTPException(401, "Not signed in")
+    db.commit()  # hands the connection back before looking through the files
     delete_clips_for(signer_id(user_id), clips_dir)
-    user = db.get(User, user_id)
     if user is not None:
         db.delete(user)
         db.commit()

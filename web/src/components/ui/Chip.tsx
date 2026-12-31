@@ -15,45 +15,39 @@ const SELECTED = "border-accent bg-accent text-on-accent hover:bg-accent-hover";
 export function Chip({
   selected = false,
   dashed = false,
-  icon,
   className,
   children,
-  type = "button",
   ...rest
 }: {
   selected?: boolean;
   /** A dashed border, for items that differ in kind (for example added on the page). */
   dashed?: boolean;
-  icon?: ReactNode;
   className?: string;
   children: ReactNode;
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
-      type={type}
+      type="button"
       className={cn(BASE, selected ? SELECTED : IDLE, dashed && "border-dashed", className)}
       {...rest}
     >
-      {icon}
       {children}
     </button>
   );
 }
 
-/** A chip that navigates. */
+/** A sign that leads somewhere. */
 export function ChipLink({
   href,
   icon,
-  className,
   children,
 }: {
   href: string;
   icon?: ReactNode;
-  className?: string;
   children: ReactNode;
 }) {
   return (
-    <Link href={href} className={cn(BASE, IDLE, className)}>
+    <Link href={href} className={cn(BASE, IDLE, "font-mono")}>
       {icon}
       {children}
     </Link>

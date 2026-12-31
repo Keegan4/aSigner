@@ -31,6 +31,8 @@ It prints the GPU it found (or stops if there is none, unless `REQUIRE_GPU=0`), 
 docker compose run --rm trainer --epochs 120 --test-signer t0123456789abcdef
 ```
 
+Name the person to test on, and train the model you will use with `--test-signer nobody` ([why](../training-vm/README.md#6-train)).
+
 The model knows only the signs of the takes it was given, so with takes of a few signs it is no replacement for the installed one, which knows the letters. Look at the report, then put `out/signs.onnx` in the place of `server/models/signs.onnx` wherever the app runs, as described in the [main README](../../README.md#training-the-sign-model); the server loads it on the next connection.
 
 Pulled takes stay in `data/collected/`, so later runs only fetch new ones. To train on clips recorded on `/record` as well, copy that `server/data/clips` folder to `data/recorded/` here.

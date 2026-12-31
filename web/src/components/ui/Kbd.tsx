@@ -7,7 +7,7 @@ export function Kbd({ className, children }: { className?: string; children: Rea
   return (
     <kbd
       className={cn(
-        "inline-flex min-w-6 items-center justify-center rounded-md border border-line-strong/60 bg-surface px-1.5 py-px text-xs font-medium text-foreground shadow-[inset_0_-1px_0_var(--line)]",
+        "inline-flex min-w-6 shrink-0 items-center justify-center rounded-md border border-line-strong/60 bg-surface px-1.5 py-px text-xs font-medium text-foreground shadow-[inset_0_-1px_0_var(--line)]",
         className,
       )}
     >

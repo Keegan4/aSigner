@@ -37,10 +37,27 @@ export type SignProgress = {
   mastery: number;
   streak: number;
   next_review_at: string | null;
+  /** As in Sign. */
+  can_score: boolean | null;
+  /** Never of a sign that the model has not learnt. */
   due: boolean;
 };
-export type Translation = { id: number; glosses: string[]; sentence: string; created_at: string };
-export type Progress = { max_mastery: number; signs: SignProgress[] };
+export type Translation = {
+  id: number;
+  /** The signs the model read. */
+  glosses: string[];
+  /** What aSigner wrote for them: the signs themselves, or a sentence the language model put around them. */
+  sentence: string;
+  /** What the user says was meant instead. */
+  corrected: string | null;
+  created_at: string;
+};
+export type Progress = {
+  /** Whose it is. Older servers do not say. */
+  user_id?: number;
+  max_mastery: number;
+  signs: SignProgress[];
+};
 
 /**
  * WebSockets connect straight to the API server (Next rewrites only proxy HTTP).

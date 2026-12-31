@@ -1,9 +1,12 @@
-import type { ReactNode, Ref } from "react";
+"use client";
+
+import { type ReactNode, type Ref, useEffect, useRef } from "react";
 
 import { Card } from "@/components/ui/Card";
 import { ChipLink } from "@/components/ui/Chip";
-import { IconQuiz } from "@/components/ui/Icons";
+import { IconCircleCheck } from "@/components/ui/Icons";
 import { Meter } from "@/components/ui/Meter";
+import { bringIntoView } from "@/lib/bringIntoView";
 import { type PracticeTarget, practiceHref } from "@/lib/links";
 
 /** The end of a quiz or a review: the score, then the signs by how they went, each linking to its practice page. */
@@ -28,10 +31,16 @@ export function SessionSummary({
   scoreRef?: Ref<HTMLParagraphElement>;
 }) {
   const shown = groups.filter((g) => g.signs.length > 0);
+  // It takes the place of a longer page, which was scrolled down to its last button.
+  const top = useRef<HTMLSpanElement>(null);
+  useEffect(() => bringIntoView(top.current), []);
   return (
     <Card padding="lg" className="flex flex-col items-center gap-5 text-center">
-      <span className="flex size-14 items-center justify-center rounded-full bg-accent-soft text-accent-fg">
-        <IconQuiz size={28} />
+      <span
+        ref={top}
+        className="flex size-14 scroll-my-4 items-center justify-center rounded-full bg-accent-soft text-accent-fg"
+      >
+        <IconCircleCheck size={28} />
       </span>
       <p ref={scoreRef} tabIndex={-1} role="status" className="flex flex-col gap-1 outline-none">
         <span aria-hidden className="text-sm font-medium text-muted">
@@ -59,7 +68,7 @@ export function SessionSummary({
               <ul className="flex flex-wrap gap-2">
                 {group.signs.map((sign, i) => (
                   <li key={i}>
-                    <ChipLink href={practiceHref(sign)} className="font-mono">
+                    <ChipLink href={practiceHref(sign)}>
                       {sign.gloss}
                     </ChipLink>
                   </li>
@@ -69,7 +78,7 @@ export function SessionSummary({
           ))}
         </div>
       )}
-      <div className="flex flex-wrap justify-center gap-2">{actions}</div>
+      <div className="flex flex-wrap justify-center gap-2 max-sm:w-full max-sm:flex-col">{actions}</div>
     </Card>
   );
 }

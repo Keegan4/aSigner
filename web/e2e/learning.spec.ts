@@ -1,4 +1,16 @@
-import { expect, result, show, test } from "./test";
+import type { Page } from "@playwright/test";
+
+import { expect, forgive, realPractice, result, show, test } from "./test";
+
+/** Has exactly these signs of a lesson come with a demonstration, whatever the lessons themselves say. */
+async function demonstrate(page: Page, lesson: string, glosses: string[]) {
+  await page.route(`**/api/lessons/${lesson}`, async (route) => {
+    const answer = await (await route.fetch()).json();
+    for (const sign of answer.signs) sign.demo_path = glosses.includes(sign.gloss) ? "/demo.mp4" : null;
+    await route.fulfill({ json: answer });
+  });
+  await page.route("**/demo.mp4", (route) => route.fulfill({ contentType: "video/mp4", body: "" }));
+}
 
 test("home shows the lessons, what is due, and leads to practice", async ({ page, api }) => {
   await api.reset({ due: ["A", "B"] });
@@ -48,7 +60,7 @@ test("a review goes through every sign that is due and ends in a summary", async
 
   await expect(page.getByText("1 of 3 signs were recognised.")).toBeAttached();
   await expect(page.getByRole("region", { name: "Recognised" }).getByRole("link")).toHaveText(["C"]);
-  await expect(page.getByRole("region", { name: "Try again" }).getByRole("link")).toHaveText(["A"]);
+  await expect(page.getByRole("region", { name: "Missed" }).getByRole("link")).toHaveText(["A"]);
   await expect(page.getByRole("region", { name: "Skipped" }).getByRole("link")).toHaveText(["B"]);
   await page.getByRole("button", { name: "Go over these 2 again" }).click();
   await expect(page.getByText("Sign 1 of 2")).toBeVisible();
@@ -75,7 +87,7 @@ test("a quiz can be retried with the signs that were missed or skipped", async (
   await expect(page.getByText("You got 1 of 5.")).toBeAttached();
   await expect(page.getByRole("region", { name: "Missed" }).getByRole("link")).toHaveCount(1);
   await expect(page.getByRole("region", { name: "Skipped" }).getByRole("link")).toHaveCount(3);
-  await page.getByRole("button", { name: "Retry missed" }).click();
+  await page.getByRole("button", { name: "Go over these 4 again" }).click();
   await expect(page.getByText("Question 1 of 4")).toBeVisible();
 });
 
@@ -109,10 +121,126 @@ test("progress shows the attempts of the last two weeks and the signs recognised
 // The stand-in model has learnt letters alone, and this lesson has none.
 test("a quiz that the model cannot score says why it cannot be started", async ({ page }) => {
   await page.goto("/lessons/basic-words/quiz");
-  const card = (name: string) => page.locator("main:visible div").filter({ has: page.getByRole("heading", { level: 2, name }) }).last();
-  await expect(card("Make the sign").getByRole("button", { name: "Start" })).toBeDisabled();
-  await expect(card("Make the sign")).toContainText("The installed sign model has not learnt any sign in this lesson.");
+  const card = page.locator("main:visible div").filter({ has: page.getByRole("heading", { level: 2, name: "Make the sign" }) }).last();
+  await expect(card.getByRole("button", { name: "Start" })).toBeDisabled();
+  await expect(card).toContainText("The installed sign model has not learnt any sign in this lesson.");
   await page.goto("/lessons/alphabet/quiz");
-  await expect(card("Make the sign").getByRole("button", { name: "Start" })).toBeEnabled();
-  await expect(card("Make the sign")).not.toContainText("The installed sign model");
+  await expect(card.getByRole("button", { name: "Start" })).toBeEnabled();
+  await expect(card).not.toContainText("The installed sign model");
+  // Nothing is said of the quiz that needs demonstrations where there are none.
+  await demonstrate(page, "alphabet", []);
+  await page.reload();
+  await expect(card.getByRole("button", { name: "Start" })).toBeEnabled();
+  await expect(page.getByRole("heading", { name: "Name the sign" })).toHaveCount(0);
+});
+
+test("with demonstrations a lesson shows each once, and says once what there is not", async ({ page }) => {
+  await demonstrate(page, "alphabet", ["A", "B"]);
+  await page.goto("/lessons/alphabet");
+  await expect(page.locator("main:visible").getByLabel("Demonstration of B")).toBeVisible();
+  await expect(page.locator("main:visible").getByLabel(/^Demonstration of/)).toHaveCount(2);
+  await expect(page.getByText("No demonstration yet.")).toHaveCount(24);
+  await expect(page.getByText(/^Descriptions await review/)).toHaveCount(1);
+  await expect(page.getByRole("main").getByRole("link", { name: /Sign Bank/ })).toHaveCount(1); // the letters share a page of it
+  await demonstrate(page, "basic-words", ["GOOD"]);
+  await page.goto("/lessons/basic-words");
+  await expect(page.locator("main:visible").getByLabel("Demonstration of GOOD")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign Bank entry for GOOD" })).toBeVisible();
+});
+
+test("the quiz shows a new demonstration for each question, with the answers in view", async ({ page }) => {
+  await demonstrate(page, "alphabet", [..."ABCEFG"]);
+  await page.goto("/lessons/alphabet/quiz");
+  await page.getByRole("button", { name: "Start" }).last().click();
+  const shown = await page.getByLabel("Demonstration of this sign").elementHandle();
+  await expect(page.locator("main:visible").getByRole("button", { name: /^[A-Z]$/ }).last()).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("1");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Question 2 of 5")).toBeVisible();
+  expect(await shown!.evaluate((e) => e.isConnected)).toBe(false); // or the last sign would stay until this one has loaded
+});
+
+test("a missing sign model is said before anyone makes a sign", async ({ page }) => {
+  await realPractice(page);
+  const missing = page.getByText("No working sign model was found");
+  await page.goto("/lessons/alphabet/practice");
+  await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
+  await expect(missing).toHaveCount(0);
+  await page.route("**/api/lessons/alphabet", async (route) => {
+    const lesson = await (await route.fetch()).json();
+    for (const sign of lesson.signs) sign.can_score = null;
+    await route.fulfill({ json: lesson });
+  });
+  await page.reload();
+  await expect(missing).toBeVisible();
+});
+
+test("on a phone nothing is left empty under Try again", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/lessons/alphabet/practice");
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(result(page)).toContainText("Recognised");
+  const again = (await page.getByRole("button", { name: "Try again" }).boundingBox())!;
+  const below = (await page.getByText("Keep going", { exact: true }).boundingBox())!;
+  expect(below.y - again.y - again.height).toBeLessThan(32);
+});
+
+test("the end of a few signs names their lesson", async ({ page }) => {
+  await page.goto("/lessons/alphabet/learn");
+  for (let i = 1; i <= 5; i++) {
+    await expect(page.getByText(`Sign ${i} of 5`)).toBeVisible();
+    await page.getByRole("button", { name: "Skip" }).click();
+  }
+  await expect(page.getByText("0 of 5 signs were recognised.")).toBeAttached();
+  await expect(page.getByRole("main").getByText("Fingerspelling A-Z")).toBeVisible();
+});
+
+test("a sign that cannot be scored says so before the camera is asked for, and leads on to one that can", async ({ page }) => {
+  await page.goto("/lessons/alphabet/practice");
+  const picker = page.getByRole("main").getByRole("combobox");
+  await picker.selectOption({ label: "D (not scored yet)" });
+  await expect(page.getByText("This sign cannot be scored yet")).toBeVisible();
+  await expect(page.getByTestId("fake-camera")).toHaveCount(0);
+  await page.getByRole("button", { name: "Practise E" }).click();
+  await expect(page.locator("main:visible")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
+  await page.getByRole("button", { name: "Record" }).click();
+  await page.getByRole("button", { name: "Next: F" }).press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Practise: F" })).toBeVisible();
+  await expect(page.locator("main:visible")).toBeFocused();
+  await picker.selectOption({ label: "C" });
+  await expect(page.getByRole("heading", { level: 1, name: "Practise: C" })).toBeVisible(); // or N goes on from E
+  await page.keyboard.press("n"); // past D
+  await expect(page.getByRole("heading", { level: 1, name: "Practise: E" })).toBeVisible();
+});
+
+test("what the model has not learnt is said of that sign alone", async ({ page, api }) => {
+  await api.reset({ due: ["D", "A"], learnt: ["D"] });
+  await realPractice(page);
+  await page.goto("/review");
+  await expect(page.getByRole("button", { name: "Record" })).toBeEnabled();
+  await api.reset({ due: ["D", "A"] }); // another model, which has not learnt D
+  await page.getByRole("button", { name: "Record" }).click();
+  const unlearnt = page.getByText("has not learnt this sign yet");
+  await expect(unlearnt).toBeVisible();
+  await page.getByRole("button", { name: "Next: A" }).first().click();
+  await expect(page.getByText("Sign 2 of 2")).toBeVisible();
+  await expect(unlearnt).toHaveCount(0);
+});
+
+test("a letter leads to where it can be seen, from the lesson and from its practice", async ({ page }) => {
+  const chart = "https://blogs.ntu.edu.sg/sgslsignbank/alphabet/";
+  await page.goto("/lessons/alphabet");
+  await expect(page.getByRole("main").getByRole("link", { name: /^SgSL Sign Bank/ })).toHaveAttribute("href", chart);
+  await page.getByRole("link", { name: "Practise B" }).click();
+  await expect(page.getByRole("link", { name: /^See it in the SgSL Sign Bank/ })).toHaveAttribute("href", chart);
+});
+
+test("a wrong address leads back to the lessons", async ({ page, consoleErrors }) => {
+  await page.goto("/no-such-page");
+  await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+  await expect(page).toHaveTitle("Page not found · aSigner");
+  await page.getByRole("main").getByRole("link", { name: "Browse lessons" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Learn Singapore Sign Language" })).toBeVisible();
+  forgive(consoleErrors, /404 \(Not Found\)/);
 });

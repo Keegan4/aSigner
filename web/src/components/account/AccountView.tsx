@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { DeleteAccount } from "@/components/account/DeleteAccount";
 import { DownloadData } from "@/components/account/DownloadData";
+import { SignOutEverywhere } from "@/components/account/SignOutEverywhere";
 import { ButtonLink, TextLink } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
@@ -49,20 +50,22 @@ export function AccountView() {
         <ul className="flex list-disc flex-col gap-2 pl-5 text-sm marker:text-muted">
           <li>
             <strong className="font-semibold">Profile:</strong> your name, email address, account number and the link to
-            your picture, all from Google, and when you joined.
+            your picture, all from Google, when you joined, and since when each of your browsers has been signed in.
           </li>
           <li>
-            <strong className="font-semibold">Practice:</strong> the sign, score and time of each attempt, and for each
-            sign how well you know it and when it is due. Your movements are scored and not kept.
+            <strong className="font-semibold">Practice:</strong> the sign, what it was read as, the
+            score and the time of each attempt, and for each sign how well you know it and when it is due. Your movements
+            are scored and not kept.
           </li>
           <li>
-            <strong className="font-semibold">Translations:</strong> the signs that were read, the sentence and the time.
-            You can delete them one by one under <TextLink href="/translations">Past translations</TextLink>.
+            <strong className="font-semibold">Translations:</strong> the signs that were read, the sentence, your
+            correction of it if you made one, and the time. You can delete them one by one under <TextLink href="/translations">Past translations</TextLink>.
           </li>
           <li>
             <strong className="font-semibold">Recorded clips:</strong> what you saved on{" "}
             <TextLink href="/record">Record training clips</TextLink>, as points on your hands, body and face, for training
-            the sign model.
+            the sign model. You can look at them and delete them under{" "}
+            <TextLink href="/record/clips">Your recorded clips</TextLink>.
           </li>
         </ul>
         <p className="text-sm text-muted">Video never leaves your browser, so none is stored.</p>
@@ -78,6 +81,14 @@ export function AccountView() {
           says how many there are for each sign.
         </p>
         <DownloadData key={id} userId={id} />
+      </Section>
+
+      <Section id="sessions" title="Sign out everywhere">
+        <p className="text-sm">
+          Use this if you are still signed in on a device that you no longer have, or that others use. It signs you out
+          there, in all other browsers and in this one. “Sign out” at the top does it for this browser alone.
+        </p>
+        <SignOutEverywhere key={id} userId={id} />
       </Section>
 
       <Section id="delete" title="Delete your account">
@@ -104,7 +115,7 @@ function Deleted() {
         title="You are signed out, and nothing is stored for you any more."
         actions={
           <ButtonLink href="/" variant="primary">
-            Go to the lessons
+            Browse lessons
           </ButtonLink>
         }
       >

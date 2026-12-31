@@ -1,13 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import Row, func, select, update
+from sqlalchemy.orm import Session
 
-from app.core.db import get_db, get_session_factory
-from app.models import Sign, Translation, User
+from app.core.db import get_db
+from app.models import Translation, User
 from app.routes.deps import current_user
-from app.services.translations import MAX_ID, of_user, save_translation
+from app.services.sentence import MAX_SENTENCE_CHARS
+from app.services.translations import MAX_ID, of_user
 
 router = APIRouter(prefix="/api/translations", tags=["translations"])
 
@@ -29,41 +30,55 @@ def list_translations(
     never tie, and paging still works if that last row has been deleted since.
     """
     query = (
-        select(Translation)
+        select(
+            Translation.id, Translation.glosses, Translation.sentence, Translation.corrected, Translation.created_at
+        )
         .where(of_user(user.id, before=before or MAX_ID))
         .order_by(Translation.user_id.desc(), Translation.id.desc())
     )
-    rows = db.scalars(query.limit(limit)).all()
-    return [
-        {"id": t.id, "glosses": t.glosses, "sentence": t.sentence, "created_at": t.created_at}
-        for t in rows
-    ]
+    rows = db.execute(query.limit(limit)).all()
+    # Columns and a finished response, as in routes/progress.py.
+    return JSONResponse([{**_shown(row), "created_at": row.created_at.isoformat()} for row in rows])
 
 
-class NewTranslation(BaseModel):
-    glosses: list[str] = Field(min_length=1, max_length=50)
+def _shown(t: Translation | Row) -> dict:
+    return {
+        "id": t.id,
+        "glosses": t.glosses,
+        "sentence": t.sentence,
+        "corrected": t.corrected,
+        "created_at": t.created_at,
+    }
 
 
-@router.post("", status_code=201)
-async def create_translation(
-    body: NewTranslation,
+class Correction(BaseModel):
+    corrected: str | None = Field(max_length=MAX_SENTENCE_CHARS)
+
+
+@router.patch("/{translation_id}")
+def correct_translation(
+    translation_id: int,
+    body: Correction,
     user: User = Depends(current_user),
-    sessions: sessionmaker[Session] = Depends(get_session_factory),
+    db: Session = Depends(get_db),
 ):
-    """Store a run of recognised glosses with its English sentence.
+    """Keep what the user says was meant, beside what was read; null takes that back.
 
-    Only glosses of known signs are accepted, so free text never reaches the
-    sentence model.
+    The words are the user's own, so they go neither to the sentence model nor
+    to training. The sentence as it was written is no correction.
     """
-    if not await run_in_threadpool(_all_known, sessions, body.glosses):
-        raise HTTPException(422, "Every gloss must be a known sign.")
-    return await save_translation(sessions, user.id, body.glosses)
-
-
-def _all_known(sessions: sessionmaker[Session], glosses: list[str]) -> bool:
-    with sessions() as db:
-        known = db.scalars(select(Sign.gloss).where(Sign.gloss.in_(glosses))).all()
-    return set(known).issuperset(glosses)
+    words = " ".join((body.corrected or "").split())
+    row = db.scalar(
+        update(Translation)
+        .where(Translation.id == translation_id, Translation.user_id == user.id)
+        .values(corrected=func.nullif(words, Translation.sentence) if words else None)
+        .returning(Translation)
+    )
+    if row is None:
+        raise HTTPException(404, "Translation not found")
+    shown = _shown(row)
+    db.commit()
+    return shown
 
 
 @router.delete("/{translation_id}", status_code=204)

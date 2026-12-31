@@ -4,6 +4,9 @@ No Google sign-in: access is by the shared code in TRAINING_ACCESS_CODE, sent as
 the X-Training-Code header. Each browser sends its own random X-Contributor token
 so its takes can be counted and undone; only a hash of it is stored.
 """
+import asyncio
+import logging
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
@@ -15,15 +18,49 @@ from app.routes.deps import TAKE_ROUTE_MAX_BODY, TakeId, learnt_signs, read_take
 from app.services import training
 from app.services.training import TrainingError
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/api/training", tags=["training"])
 
+# How long a wrong code waits for its answer. It holds no thread and no database connection meanwhile.
+WRONG_CODE_SECONDS = 1.0
+# Wrong codes are logged at the first and then once in this time, so that guessing cannot fill the log.
+LOG_SECONDS = 60.0
 
-def require_access(x_training_code: str | None = Header(default=None)) -> None:
+# Wrong codes since the last line of the log. Only touched on the event loop; each server process has its own.
+_wrong = 0
+
+
+async def require_access(x_training_code: str | None = Header(default=None)) -> None:
+    """Refuses whoever has not got the code.
+
+    A right code is let in at once, whatever anybody else sends: nobody is counted or locked
+    out. An address says too little for that. People in one room share theirs, behind a tunnel
+    everybody does, and a header can claim any. So this only slows and shows guessing; what
+    stops it is a long code (Settings.warn_of_short_training_code)."""
     state = training.access_state(get_settings(), x_training_code)
     if state == "closed":
         raise HTTPException(503, "Training collection is not set up on this server.")
     if state == "denied":
+        _note_wrong_code()
+        await asyncio.sleep(WRONG_CODE_SECONDS)
+    if state != "open":
         raise HTTPException(403, "Wrong or missing access code.")
+
+
+def _note_wrong_code() -> None:
+    global _wrong
+    _wrong += 1
+    if _wrong == 1:
+        logger.warning("Wrong access code for /train.")
+        asyncio.get_running_loop().call_later(LOG_SECONDS, _log_the_rest)
+
+
+def _log_the_rest() -> None:
+    global _wrong
+    if _wrong > 1:
+        logger.warning("%d more wrong access codes for /train in %d seconds.", _wrong - 1, LOG_SECONDS)
+    _wrong = 0
 
 
 def contributor(x_contributor: str | None = Header(default=None)) -> str:
@@ -97,6 +134,12 @@ async def save_sample(
 def discard_sample(take: TakeId, who: str = Depends(contributor), db: Session = Depends(get_db)):
     """Make sure that this browser's take with this id is not kept, whether or not it ever arrived."""
     training.discard_take(db, who, take)
+
+
+@router.delete("/samples/mine", status_code=204, dependencies=[Depends(require_access)])
+def delete_mine(who: str = Depends(contributor), db: Session = Depends(get_db)):
+    """Remove every take this browser has sent, whenever that was."""
+    training.delete_all(db, who)
 
 
 @router.delete("/samples/{sample_id}", status_code=204, dependencies=[Depends(require_access)])

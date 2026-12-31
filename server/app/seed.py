@@ -34,7 +34,7 @@ def load_seed(db: Session, seed_dir: Path = SEED_DIR) -> None:
             sign.category = entry["slug"]
             sign.description = fields.get("description")
             sign.demo_path = fields.get("demo_path")
-            sign.sign_bank_url = fields.get("sign_bank_url")
+            sign.sign_bank_url = fields.get("sign_bank_url", entry.get("sign_bank_url"))
             db.flush()
             lesson.items.append(LessonSign(sign_id=sign.id, position=sign_position))
     db.commit()

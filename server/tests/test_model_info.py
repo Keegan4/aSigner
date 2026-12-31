@@ -4,7 +4,7 @@ from app.core.config import get_settings
 from app.main import app
 from app.models import Sign
 from app.recognition.recogniser import UnusableModel, get_recogniser
-from app.services.model_info import MIN_SIGNERS, MIN_TEST_CLIPS, describe
+from app.services.model_info import MIN_SIGNERS, MIN_TEST_CLIPS, describe, misread_share, weak_at
 
 ORIGIN = {"origin": "http://localhost:3000"}
 GOOD = {
@@ -53,6 +53,19 @@ def test_each_sign_is_listed_with_its_own_counts_and_accuracy():
     ]
     # A model with no training details still lists the words it can output.
     assert [s["label"] for s in describe(TwoSigns())["signs"]] == ["A", "B", "_idle"]
+
+
+def test_what_the_model_misreads_by_itself():
+    signs = {"P": {"test_clips": 97, "top1": 69 / 97}, "A": {"test_clips": 184, "top1": 177 / 184},
+             "YES": {"test_clips": 3, "top1": 1.0}, "NO": {"test_clips": 0, "top1": None}, "X": "lots"}
+    model = Model({"signs": signs})
+    assert weak_at(model, "P") == {"misread": 28, "tested": 97}
+    assert [weak_at(model, gloss) for gloss in ("A", "YES", "NO", "X", "Z")] == [None] * 5
+    assert misread_share(model, "P") == 29 / 99
+    assert misread_share(model, "YES") == 1 / 5  # three right clips do not prove much
+    for unknown in (misread_share(model, "NO"), misread_share(model, "X"), misread_share(Model(), "A")):
+        assert unknown == 1 / 2
+    assert weak_at(Model(), "A") is None
 
 
 def test_outside_clips_and_pretraining_are_reported():
@@ -107,28 +120,12 @@ def test_a_model_file_that_will_not_load_is_reported_not_raised(tmp_path):
     path.write_bytes(b"not a model")
     get_settings().model_path = str(path)  # restored by the default_settings fixture
     assert isinstance(get_recogniser(), UnusableModel)
-
-
-def test_unusable_is_reported_whether_the_loader_raises_or_returns_none(tmp_path, monkeypatch):
-    from app.recognition import onnx_recogniser
-
-    path = tmp_path / "signs.onnx"
-    path.write_bytes(b"not a model")
-    get_settings().model_path = str(path)
-
-    def raises(model_path):
-        raise ValueError("stale layout")
-
-    monkeypatch.setattr(onnx_recogniser, "load_recogniser", raises)
-    assert get_recogniser().reason == "stale layout"
-    monkeypatch.setattr(onnx_recogniser, "load_recogniser", lambda model_path: None)
-    assert isinstance(get_recogniser(), UnusableModel)
     path.unlink()
     assert get_recogniser() is None
 
 
 def test_sockets_tell_the_learner_when_the_model_needs_retraining(signed_in, db_factory):
-    app.dependency_overrides[get_recogniser] = lambda: UnusableModel("old feature layout")
+    app.dependency_overrides[get_recogniser] = lambda: UnusableModel()
     with db_factory() as db:
         a = db.scalar(select(Sign.id).where(Sign.gloss == "A"))
     with signed_in.websocket_connect("/ws/practice", headers=ORIGIN) as ws:

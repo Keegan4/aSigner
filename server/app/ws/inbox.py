@@ -7,7 +7,7 @@ from contextlib import suppress
 from fastapi import WebSocket
 
 # Enough for the longest wait for a sentence (TIMEOUT_SECONDS in
-# app/services/sentence.py) at 30 frames a second. A frame is 1 KB.
+# app/services/sentence.py) at 30 messages a second, at most 3 KB each.
 MAX_WAITING = 512
 
 
