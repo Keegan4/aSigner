@@ -41,7 +41,8 @@ Never verified:
 - The app on a phone's home screen, in particular Google sign-in, the camera and the data download from an iPhone's.
 - Whether MediaPipe's "Left"/"Right" labels match the signer's hands (`web/src/lib/tracking/landmarkers.ts` has a TODO). In the recorded clips they agree with its body tracker: the hand called right is at the right wrist in 99% of frames. Nobody left-handed has tried the app.
 - A real Google sign-in round trip.
-- The sentence layer against a real Ollama model, and how good its sentences are.
+- How good the sentences are in the eyes of a signer. CI makes them with the real model (`server/tests/test_real_ollama.py`), and ten models were compared by reading ([deploy/site](deploy/site/README.md#the-sentence-model)).
+- `deploy/site` with a real domain, certificate and tunnel. CI starts it and uses it over HTTPS (`deploy/site/tests`, `web/e2e/site`).
 - The "Name the sign" quiz with real demo media (no sign has a `demo_path`; it is disabled until one does).
 
 ## Where things are
@@ -60,6 +61,7 @@ Never verified:
 | `server/seed/lessons.yaml` | Lesson content |
 | `server/tests/` | pytest; `conftest.py` has the signed-in client fixture |
 | `ml/` | Training: `data.py` (loading, augmentation), `train.py` (model, evaluation, export), `pull_samples.py` (takes from the training page's database into clip files) |
+| `deploy/site/` | Docker Compose and Caddy for the whole app on a server of its own, with the sentence model. `tests/` uses it from outside, in CI |
 | `deploy/training-vm/` | Docker Compose and Caddy for running the training page on its own Linux VM |
 | `docs/capacity.md` | How many people one server process holds, what gives out first, and when to set `WEB_CONCURRENCY` |
 | `docs/reviewing.md` | For the owner: in which order to read pull request 38, and where a mistake would cost most |
@@ -192,13 +194,13 @@ So that the home page, a lesson and a sign's practice page can be read before th
 
 - `/review` goes through every due sign in one session. The queue is fixed when it loads, because a missed sign stays due. Coming back to one under way only takes out signs to come that were passed elsewhere since (`withoutReviewed` in `lib/review.ts`); the next few signs of a lesson do the same. From ten signs on, "Stop here" ends it with the summary of what was done; what was not reached stays due.
 - "Start"/"Continue" opens `/lessons/<slug>/learn`, about five signs at a time (`lib/guided.ts` chooses; `SignSession.tsx` is shared with the review). "Spell a word" is a `SignSession` too, one attempt per letter; the word is never sent or stored. Nothing is said about how doubled letters are signed (T7).
-- With nothing new and nothing due, home leads to extra practice of what was missed most in the last 14 days, if there is any, because that moves no review; practice, quiz and "Spell a word" do. Somebody simulated who had tried all 34 signs after 17 days came to a home page with only "Browse lessons" on 3 of the 11 days after that. There it says that nothing is due and when signs come back, with no main button, because practice could then cost a sign its mastery.
+- With nothing new and nothing due, home leads to extra practice of what was missed most in the last 14 days, if there is any, because that moves no review; a miss in practice, a quiz or "Spell a word" does. Somebody simulated who had tried all 34 signs after 17 days came to a home page with only "Browse lessons" on 3 of the 11 days after that. There it says that nothing is due and when signs come back, with no main button, because practice could then cost a sign its mastery.
 - A quiz goes on after a reload, as on a phone that needed the memory (`lib/keptQuiz.ts`): in the same tab, for the same user and an unchanged lesson, for an hour. An answer whose result the reload lost is asked for again and sent with `extra`.
 - On the home page the review is the main button once more than `SESSION_SIGNS` are due, else "Continue". Continuing repeats two due signs for each three new ones: somebody simulated who always pressed it had up to 34 of 34 signs due after ten days, and at most 17 with this rule (both at one session a day and 50% to 85% recognised). The end of a review, and of a lesson's last signs, leads to new signs by the same rule (`NextLesson.tsx`); before, that took three taps by way of progress and home, every day.
 - Progress is counted out of the signs that can be scored (`practised` in `lib/guided.ts`), so that a lesson can be complete.
 - `can_score` in the API says which signs the installed model has learnt. The guided path and the quiz leave the others out, "Next" passes over them, and their practice page says so in place of the camera. One that was practised, as before a retraining on fewer signs, is never `due`; its mastery and review date are kept until a model knows it again.
 - A sign that was passed is due again from midnight of its day where the learner is (`review_at`), so whoever comes earlier than the day before finds it due. The page names its time zone in "start". One passed before 30 December 2026, or from a page opened before that update, is due to the minute until it is passed again, and one that comes later today is shown with its time. Times the server sends must name their zone (`in_utc`), because SQLite drops it and a browser then takes them for its own time.
-- Extra practice (`/progress/practice`) is one session of the signs recognised least often. Its attempts are sent with `extra`, and `record_attempt` then leaves the schedule of a sign that is not due as it is, pass or miss. All other practice moves it on every attempt.
+- Extra practice (`/progress/practice`) is one session of the signs recognised least often. Its attempts are sent with `extra`, and `record_attempt` then leaves the schedule of a sign that is not due as it is, pass or miss. In all other practice a miss sets it back, but a pass counts only for a sign that is new or due: five in a row had "mastered" a sign within minutes. An attempt in which no sign was seen changes nothing.
 - When the connection drops between an attempt and its result, or the sign is left while it is checked, the attempt may be stored. The next one at that sign is then sent with `extra`, so that the schedule moves once at most; both are kept. An attempt during which the page is hidden, or that would begin while it is, is dropped, since only part of the sign would be scored.
 - **Days on the progress page** begin at midnight in the browser's time zone (`server/app/services/insights.py`). Signs are compared from `MIN_ATTEMPTS` attempts on. Demo mode stores no attempts, so nothing shows up there.
 
@@ -215,6 +217,7 @@ So that the home page, a lesson and a sign's practice page can be read before th
 - What is beside a running camera costs a weak phone something for every frame. Animate `transform` or `opacity`, never a width (`Meter`'s took 40% of the main thread's work on `/translate`); set state when something has changed, not for every picture; keep an `Intl` formatter (`lib/dates.ts`).
 - `/translate/video` asks the video for its length again for every frame: one recorded in a browser says "Infinity" until its end was looked for. Only a `Trouble` there has words to show; anything else came from MediaPipe, which is then closed and started anew. A connection given up on purpose must leave `socket.current` first, or closing it is reported as a lost one. When the video or the tracker breaks halfway, the server is still told the end, and the page waits up to 30 s for what it had yet to read before it says what was wrong (`broke`).
 - "Speak sentences aloud" says when the browser has no voice, after 3 s, because some list theirs late. "Speak" in the history says it once it was pressed.
+- The sentence model (`services/sentence.py`) is shown examples, because small ones that were only told what to do wrote about the signs ("This is a person's name."). It may not think first (`think`), which takes minutes on a processor. Opening the translator has Ollama load it (`warm_up`), so that the first sentence is not given up after 15 s. Change the examples only with `server/tests/test_real_ollama.py` at hand: one more of them had HI come out as "He", and with spelled words as H-I in them a third of names were lost. A sentence that changes a spelled word is not shown (`keeps_spelling`).
 
 ### Pages
 
@@ -316,12 +319,12 @@ Its limits: 16 of the 24 basic words are not learnt. The other 8 (BAD, FRIEND, G
 Still needed: about 25 clips each of the 16 other words, more "No sign" clips, and a second signer for all the words, so that their accuracy is measured on someone the model has not seen: first for the 8 words and "No sign", which the model knows from one person ([how to ask somebody](deploy/training-vm/README.md#5-ask-somebody-to-record)).
 
 ### T3. Practice scoring and progress (server): done
-The client names the target sign, the server buffers frames, runs the model, answers with score, pass/fail and what a miss was read as, then writes `attempts` and updates `progress` (the review date moves out on success, resets on failure).
+The client names the target sign, the server buffers frames, runs the model, answers with score, pass/fail and what a miss was read as, then writes `attempts` and updates `progress` (the review date of a due sign moves out on success and resets on failure; "no sign" is neither).
 
 ### T4. Lesson and practice UI (web): done, apart from what needs demo media
 The demo slot, the descriptions and the "Name the sign" quiz wait for demo clips and reviewed text (T7).
 
-### T5. Translator mode: built, untested with a real model
+### T5. Translator mode: built
 Segmentation (`server/app/services/segmentation.py`) shows the model the last second of frames every 0.2 s; its constants were chosen before there was a trained model and need tuning against real signing.
 Measured on 29 Dec 2026 with the installed model and the recorded clips (one signer, nearly all of them clips it was trained on, so better than anyone else will get) through `/ws/translate`:
 - A clip alone is read exactly once in 531 of 550. I is read as I and J in 11 of 17.
@@ -346,14 +349,13 @@ Questions that came up since, each left as it is until answered:
 
 - May MediaPipe go on reporting to Google (see "Camera and tracking"), and should the app say so?
 - Are the debug panels on `/translate` to stay open by default?
-- What becomes of the clips of `u1` in the repository, which belong to whoever signs in first on a new database?
+- Are the clips of `u1` to stay in the public repository? On a new database they belong to nobody.
 - Are there to be two training pages, `/record` and `/train`?
 - Should the server refuse a short `TRAINING_ACCESS_CODE` instead of warning (T8)?
 - Should a take wait until a hand is seen, instead of being set aside?
 - Does somebody left-handed mirror every sign in SgSL, J and Z included, and should demonstrations then be shown mirrored too? The app says only that the model reads both.
 - After how long a pause does a sentence end (T5)?
 - Is somebody who comes nearly every day to be signed out every 14 days, or does the time begin again with use?
-- Is a quiz or free practice on the same day to count towards mastery? One pass in each puts a sign two dots further in an hour.
 
 ### T8. Training page on a VM: built, not yet deployed
 `/train` (`web/src/components/train/Trainer.tsx`) and `/api/training` (`server/app/routes/training.py`, `server/app/services/training.py`). Takes go into Postgres (`training_samples`: raw frames as bytea, label, frame count, fps, anonymous contributor hash, time); signs added on the page go into `training_signs`. No Google sign-in: a shared `TRAINING_ACCESS_CODE`, required unless `FRONTEND_URL` is localhost. `ml/pull_samples.py` syncs the takes into clip files that `train.py` reads. `deploy/training-vm/` runs Postgres, server, web and Caddy (HTTPS, needed for the camera) on a Linux VM. Optional Cloudflare tunnel profiles (`tunnel` with the owner's free account and a fixed hostname, `quick-tunnel` with none) let people outside the network reach it without opening router ports.
