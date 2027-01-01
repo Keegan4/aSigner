@@ -289,6 +289,7 @@ def test_review_date_moves_out_on_success_and_resets_on_failure(user, db_factory
     at = datetime(2026, 1, 1, tzinfo=timezone.utc)
     with db_factory() as db:
         for expected in range(1, MAX_MASTERY + 2):
+            at = at if expected == 1 else progress.next_review_at
             progress = record_attempt(db, user.id, a, 0.9, True, at)
             mastery = min(expected, MAX_MASTERY)
             assert (progress.mastery, progress.streak) == (mastery, expected)
@@ -325,8 +326,8 @@ def test_extra_practice_leaves_a_sign_that_is_not_due_as_it_is(user, db_factory,
     a = sign_id(db_factory, "A")
     at = datetime(2026, 1, 1, tzinfo=timezone.utc)
     with db_factory() as db:
-        for _ in range(2):
-            progress = record_attempt(db, user.id, a, 0.9, True, at)
+        record_attempt(db, user.id, a, 0.9, True, at - timedelta(days=REVIEW_DAYS[1]))
+        record_attempt(db, user.id, a, 0.9, True, at)
         before = (2, 2, at + timedelta(days=REVIEW_DAYS[2]))
     # A session of its own each time, so that the date comes from the database.
     for passed in [True] * MAX_MASTERY + [False]:
@@ -354,9 +355,50 @@ def test_a_client_asks_for_extra_practice_attempt_by_attempt(signed_in, user, db
     with signed_in.websocket_connect("/ws/practice", headers=ORIGIN) as ws:
         masteries = [
             attempt(ws, b, LABELS.index(label), **more)["mastery"]
-            for label, more in [("B", {}), ("B", {"extra": True}), ("C", {"extra": True}), ("B", {})]
+            for label, more in [("B", {}), ("B", {"extra": True}), ("C", {"extra": True}), ("B", {}), ("C", {})]
         ]
-    assert masteries == [1, 1, 1, 2]
+    assert masteries == [1, 1, 1, 1, 0]
+
+
+def test_passing_a_sign_again_before_it_is_due_counts_once(user, db_factory, client):
+    """Five passes within minutes made a sign "mastered", and put its next review off by a month."""
+    a = sign_id(db_factory, "A")
+    at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for minute in range(MAX_MASTERY + 1):
+        with db_factory() as db:
+            progress = record_attempt(db, user.id, a, 0.9, True, at + timedelta(minutes=minute))
+            assert (progress.mastery, progress.streak) == (1, 1)
+            assert progress.next_review_at.replace(tzinfo=timezone.utc) == at + timedelta(days=REVIEW_DAYS[1])
+    with db_factory() as db:
+        assert len(db.scalars(select(Attempt)).all()) == MAX_MASTERY + 1  # each is kept all the same
+
+
+@pytest.mark.parametrize("days_later", [0, 1])
+def test_an_attempt_without_a_sign_takes_no_mastery_away(user, db_factory, client, days_later):
+    a = sign_id(db_factory, "A")
+    at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    with db_factory() as db:
+        record_attempt(db, user.id, a, 0.9, True, at)
+        progress = record_attempt(
+            db, user.id, a, 0.0, False, at + timedelta(days=days_later), read_as=IDLE_LABEL, no_sign=True
+        )
+        assert (progress.mastery, progress.streak) == (1, 1)
+        review = progress.next_review_at.replace(tzinfo=timezone.utc)
+        assert review == at + timedelta(days=REVIEW_DAYS[1])  # so a due one stays due
+
+
+def test_a_hand_out_of_the_picture_costs_nothing_over_the_socket(signed_in, db_factory, recogniser):
+    a, b = (sign_id(db_factory, gloss) for gloss in "AB")
+    with signed_in.websocket_connect("/ws/practice", headers=ORIGIN) as ws:
+        assert attempt(ws, a, LABELS.index("A"))["mastery"] == 1
+        for target, mastery in ((a, 1), (b, 0)):  # b is new, and due from now on
+            ws.send_json({"type": "start", "sign_id": target})
+            assert ws.receive_json()["type"] == "ready"
+            for _ in range(10):
+                ws.send_bytes(np.zeros(FRAME_SIZE, dtype="<f4").tobytes())
+            ws.send_json({"type": "score"})
+            result = ws.receive_json()
+            assert (result["no_sign"], result["mastery"]) == (True, mastery) and result["next_review_at"]
 
 
 def test_a_sign_the_model_has_not_learnt_is_not_due_until_one_has(signed_in, user, db_factory):

@@ -120,12 +120,15 @@ def record_attempt(
     extra: bool = False,
     read_as: str | None = None,
     zone: tzinfo | None = None,
+    no_sign: bool = False,
 ) -> Progress:
     """Store the attempt and move the sign's review date: out on success, back to now on failure.
 
-    `extra` is practice besides the reviews. It stores the attempt, but leaves a
-    sign that is not due as it is: a few passes in a row would otherwise put off
-    its review by weeks, and one miss would undo the reviews it has passed.
+    Mastery is remembering a sign when it is due, so a pass before that changes nothing:
+    five in a row would otherwise master a sign within minutes and put off its review by
+    weeks. An attempt in which no sign was seen (`no_sign`) is no miss either, as when a hand
+    was out of the picture. `extra` is practice besides the reviews: a miss before the sign
+    is due does not undo the reviews it has passed.
     """
     at = at or now()
     db.add(Attempt(user_id=user_id, sign_id=sign_id, score=score, passed=passed, read_as=read_as, created_at=at))
@@ -137,7 +140,8 @@ def record_attempt(
     if progress is None:
         progress = Progress(user_id=user_id, sign_id=sign_id, mastery=0, streak=0)
         db.add(progress)
-    if extra and not is_due(progress.next_review_at, at):
+    due = is_due(progress.next_review_at, at)
+    if (no_sign and progress.next_review_at is not None) or (not due and (passed or extra)):
         db.commit()
         return progress
     if passed:
@@ -161,12 +165,14 @@ def store_attempt(
     extra: bool = False,
     read_as: str | None = None,
     zone: tzinfo | None = None,
+    no_sign: bool = False,
 ) -> Progress:
     """`record_attempt`, also when two finish at once."""
+    how = dict(extra=extra, read_as=read_as, zone=zone, no_sign=no_sign)
     try:
-        return record_attempt(db, user_id, sign_id, score, passed, extra=extra, read_as=read_as, zone=zone)
+        return record_attempt(db, user_id, sign_id, score, passed, **how)
     except IntegrityError:
         # Another socket stored this user's first attempt at the sign in the
         # meantime, so there is a progress row to update now.
         db.rollback()
-        return record_attempt(db, user_id, sign_id, score, passed, extra=extra, read_as=read_as, zone=zone)
+        return record_attempt(db, user_id, sign_id, score, passed, **how)

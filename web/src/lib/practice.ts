@@ -34,7 +34,7 @@ export type PracticeEvent =
   | { type: "closed"; why?: "signed-out" | "too-many" | "other-user" };
 
 export type PracticeLink = {
-  /** `extra` leaves the review date and mastery of a sign that is not due as they are. */
+  /** `extra` leaves the review date and mastery of a sign that is not due as they are, also after a miss. */
   start(signId: number, extra?: boolean): void;
   frame(frame: Float32Array): void;
   score(): void;
@@ -80,7 +80,6 @@ function openMock(onEvent: (event: PracticeEvent) => void): PracticeLink {
   let signId: number | null = null;
   let frames = 0;
   let withHand = 0;
-  const mastery = new Map<number, number>();
   const later = (event: PracticeEvent, ms = 150) =>
     setTimeout(() => {
       if (!closed) onEvent(event);
@@ -103,8 +102,7 @@ function openMock(onEvent: (event: PracticeEvent) => void): PracticeLink {
       signId = null;
       const score = frames ? (0.95 * withHand) / frames : 0;
       const passed = score >= 0.6;
-      const level = passed ? Math.min((mastery.get(id) ?? 0) + 1, 5) : 0;
-      mastery.set(id, level);
+      const level = passed ? 1 : 0; // as on the server: once passed, it is not due any more
       later(
         {
           type: "result",
