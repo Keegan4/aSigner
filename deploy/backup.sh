@@ -1,7 +1,7 @@
 #!/bin/bash
 # A backup of everything that is not in the repository, into a folder named by the day. The newest 14 are kept.
 #
-#   deploy/backup.sh <folder for the backups> [<folder of the docker-compose.yml>]
+#   deploy/backup.sh <folder for the backups> [<folder of the docker-compose.yml, if not the main one>]
 #
 # Made to be run by cron (README.md, "Back up"). Each folder is whole by itself, but clips and a model that
 # have not changed take no room again: they are the same files on the disk (hard links).
@@ -28,7 +28,7 @@ copy() { if [ -e "$1" ]; then rsync -rt ${last:+--link-dest="$last"} "$1" "$new/
 cp .env "$new/"
 copy "$code/server/models/signs.onnx"
 # Before the database: a clip of an account that is not in the backup would belong to whoever gets its number.
-copy "$code/server/data/clips"
+if [ -d data/clips ]; then copy data/clips; else copy "$code/server/data/clips"; fi  # the first: deploy/site
 docker compose exec -T postgres pg_dump -U asigner asigner | gzip > "$new/backup.sql.gz"
 
 day="$to/$(date +%F)"

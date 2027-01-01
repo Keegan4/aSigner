@@ -86,8 +86,9 @@ Before a class uses it, sign in once with an account of theirs: a school can blo
 
 Copy `.env.example` to `.env` first; Compose does not start without it. `docker compose up -d --build` starts Postgres, Ollama, the server and the web app at http://localhost:3000.
 
-- To have sentences made of signs, name an [Ollama model](https://ollama.com/library) in `SENTENCE_MODEL`, fetch it with `docker compose exec ollama ollama pull <model>` and run `docker compose up -d` again. Not tried with a real model yet.
-- For other computers and phones the app needs HTTPS, or browsers give it no camera: a proxy in front that sends `/ws/*` to port 8000 and the rest to port 3000. Give it the time limits that [Caddy has on the training VM](deploy/training-vm/Caddyfile). Then, for an address like `https://sign.example.org`, set `FRONTEND_URL=https://sign.example.org` and `NEXT_PUBLIC_WS_URL=wss://sign.example.org` in `.env`, add the redirect URI with that address at Google, and build again.
+- To have sentences made of signs, set `SENTENCE_MODEL=ibm/granite4:1b-q4_K_M` in `.env` and run `docker compose up -d` again, which fetches it (1 GB). It is the best of the [ten that were tried](deploy/site/README.md#the-sentence-model).
+- **To put it online**, or to use it from phones, use [deploy/site](deploy/site/README.md): the same with HTTPS, without which browsers give no camera.
+- With a proxy of your own instead: it sends `/ws/*` to port 8000 and the rest to port 3000. Give it the time limits that [Caddy has there](deploy/site/Caddyfile). Then, for an address like `https://sign.example.org`, set `FRONTEND_URL=https://sign.example.org` and `NEXT_PUBLIC_WS_URL=wss://sign.example.org` in `.env`, add the redirect URI with that address at Google, and build again.
 - If the server does not start or keeps restarting, `docker compose logs server` names the setting that is wrong.
 - Everything starts again by itself after a crash, or when the machine starts, unless you stopped it with `docker compose stop`.
 
@@ -104,7 +105,7 @@ docker compose cp postgres:backup.sql ../asigner-backup/backup.sql
 cp -a server/data/clips server/models/signs.onnx .env ../asigner-backup/
 ```
 
-The clips belong to the same backup as the database, because a clip names its signer only by the number of the account (`u1_...`). Without Docker, stop the server and copy `server/asigner.db` in place of the two lines with `docker`.
+The clips belong to the same backup as the database, because a clip names its signer only by an id that is in there (`s…_`, or `u1_…` for accounts from before 2027). Without Docker, stop the server and copy `server/asigner.db` in place of the two lines with `docker`.
 
 **Every day, by itself**, on Linux with Docker, `rsync` and `cron`. Run `crontab -e` as the user you use Docker with, and add this line with your own folders:
 
@@ -152,7 +153,7 @@ docker compose ps -a
 docker compose exec server python -m app.status
 ```
 
-The first should say "Up" for all four, and for how long: a short time means a restart. The second says how old the last daily backup is, how full the disks are, how many learners were active, and whether the database, the sign model and Ollama work, with `LOOK` before what needs you. Without Docker it is `.venv/bin/python -m app.status` in `server/`.
+The first should say "Up" for all but `ollama-pull`, which ends with "Exited (0)", and for how long: a short time means a restart. The second says how old the last daily backup is, how full the disks are, how many learners were active, and whether the database, the sign model and Ollama work, with `LOOK` before what needs you. Without Docker it is `.venv/bin/python -m app.status` in `server/`.
 
 The log says what went wrong and when (in UTC), in one line however many requests it fails, and again after an hour if it goes on. It goes back about a month. Without the lines about each request:
 
@@ -217,9 +218,9 @@ docker compose exec postgres createdb -U asigner asigner
 
 - Whoever has signed in since the backup signs in again. Whoever was signed in when it was made is so again, for the rest of their 14 days, even if they signed out since. If somebody signed out because of a lost or shared device, set a new `SESSION_SECRET`: it signs everybody out.
 - To go on with a version from before 29 December 2026, always set a new `SESSION_SECRET`. The numbers of accounts made after the backup are given out again, and those versions would let a browser that was signed in to one of them into somebody else's account.
-- The `rm` is there because clips newer than the backup would belong to whoever gets the number of their account.
+- The `rm` is there because clips newer than the backup may belong to nobody in it, and could then not be deleted in the app.
 - On a new machine with another address, see [Docker](#docker).
-- With a new, empty Postgres database the clips in the repository belong to whoever signs in first (`u1`), who can also delete them. Sign in first yourself.
+- With a new, empty database the clips in the repository (`u1`) belong to nobody. Training uses them all the same.
 
 ## Training the sign model
 

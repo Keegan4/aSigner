@@ -29,7 +29,6 @@ from app.services.clips import (
     list_clips,
     list_unseen,
     read_frames,
-    signer_id,
     write_clip,
 )
 
@@ -59,14 +58,13 @@ async def save_clip(
     With a `take` id this user has sent before, the first clip is the answer and
     nothing is stored. Pages from before there were ids send none."""
     body = await read_take(request)
-    return await on_clip_thread(_store_clip, db, clips_dir, user.id, label, fps, body, take)
+    return await on_clip_thread(_store_clip, db, clips_dir, user.id, user.signer, label, fps, body, take)
 
 
 def _store_clip(
-    db: Session, clips_dir: Path, user_id: int, label: str, fps: float, body: bytes, take: str | None
+    db: Session, clips_dir: Path, user_id: int, signer: str, label: str, fps: float, body: bytes, take: str | None
 ) -> dict:
     """The blocking part of save_clip: check the label, then compress and write the file."""
-    signer = signer_id(user_id)
     if discarded.was_discarded(signer, take):
         raise HTTPException(410, "This take was discarded.")
     for path in find_clips(clips_dir, signer, take) if take else ():
@@ -107,7 +105,7 @@ def _store_clip(
 @uses_clips
 def clip_counts(user: User = Depends(current_user), clips_dir: Path = Depends(get_clips_dir)):
     """How many clips this user has recorded for each sign."""
-    return count_clips(clips_dir, signer_id(user.id))
+    return count_clips(clips_dir, user.signer)
 
 
 @router.get("")
@@ -128,7 +126,7 @@ def own_clips(
         if match is None:
             raise HTTPException(422, "Not a place in the list.")
         cursor = (int(match[1]), match[2])
-    clips, after = list_clips(clips_dir, signer_id(user.id), label, limit, cursor)
+    clips, after = list_clips(clips_dir, user.signer, label, limit, cursor)
     return {"clips": clips, "next": after and f"{after[0]}-{after[1]}"}
 
 
@@ -145,7 +143,7 @@ def unseen_clips(
         raise HTTPException(404, "Unknown sign.")
     if label == IDLE_LABEL:
         return []
-    return list_unseen(clips_dir, signer_id(user.id), label, get_settings().max_clips_per_sign)
+    return list_unseen(clips_dir, user.signer, label, get_settings().max_clips_per_sign)
 
 
 @router.get("/{label}/{clip_id}")
@@ -179,11 +177,11 @@ def discard_clips(
     if (take is None) == (label is None):
         raise HTTPException(422, "Say which clips: by take or by label.")
     if take is not None:
-        discarded.note(signer_id(user.id), take)  # it may still be on its way, or be being written
-        for path in find_clips(clips_dir, signer_id(user.id), take):
+        discarded.note(user.signer, take)  # it may still be on its way, or be being written
+        for path in find_clips(clips_dir, user.signer, take):
             path.unlink(missing_ok=True)
     elif _SAFE.fullmatch(label):
-        delete_clips_of(clips_dir, signer_id(user.id), label)
+        delete_clips_of(clips_dir, user.signer, label)
     else:
         raise HTTPException(404, "Unknown sign.")
 
@@ -205,7 +203,7 @@ def delete_clip(
 
 def _own_clip(clips_dir: Path, user: User, label: str, clip_id: str) -> Path:
     """Where the user's clip would be; 404 for anything that cannot be one of theirs."""
-    owned = clip_id.startswith(f"{signer_id(user.id)}_")
+    owned = clip_id.startswith(f"{user.signer}_")
     if not (owned and _SAFE.fullmatch(label) and _SAFE.fullmatch(clip_id)):
         raise HTTPException(404, "Clip not found.")
     return clips_dir / label / f"{clip_id}.npz"

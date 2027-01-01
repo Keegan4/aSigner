@@ -276,10 +276,10 @@ test("an attempt whose result is lost and that is made again moves the review on
   expect(await attempts(page)).toBe(2);
   expect(await schedule(page, "A")).toEqual(once);
 
-  // From then on they count as they always do.
+  // Nor does it move again for practising on: the sign is not due any more.
   await record(page).click();
   await expect.poll(() => attempts(page)).toBe(3);
-  expect((await schedule(page, "A")).mastery).toBe(3);
+  expect(await schedule(page, "A")).toEqual(once);
 });
 
 test("the review moves once as well when the sign is made again only after another", async ({ page, api }) => {

@@ -383,3 +383,11 @@ def test_a_short_code_is_warned_of_without_showing_it(code, warned, caplog):
     Settings(training_access_code=code, _env_file=None).warn_of_short_training_code()
     assert ("TRAINING_ACCESS_CODE" in caplog.text) == warned
     assert "xx" not in caplog.text
+
+
+def test_one_browser_may_send_only_so_many_takes_of_a_sign(client, monkeypatch):
+    """As on /record, where the page knows 429 already. Others and other signs are not held up by it."""
+    monkeypatch.setattr(get_settings(), "max_clips_per_sign", 2)
+    assert [post(client, take(seed=i)).status_code for i in range(3)] == [201, 201, 429]
+    assert post(client, take(), label="B").status_code == post(client, take(), headers=OTHER).status_code == 201
+    assert counts(client) == {"A": (3, 2), "B": (1, 1)}

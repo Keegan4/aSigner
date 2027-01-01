@@ -10,7 +10,10 @@ from data import (
     Clip, augment, close_pool, live_windows, load_clips, middle_window, mirror, to_model_input, window,
     window_frames,
 )
-from train import RegionEncoder, SignNet, export, pick_device, probabilities, split, threshold_curve, train, training_batch
+from train import (
+    RegionEncoder, SignNet, clip_kind, clip_source, export, pick_device, probabilities, split, threshold_curve, train,
+    training_batch,
+)
 
 from app.recognition.features import (
     CLIP_FRAMES, COORDINATE_SIZE, FRAME_SIZE, IDLE_LABEL, LEFT_HAND, NORMALISED_PARTS,
@@ -437,6 +440,7 @@ def test_held_out_outside_signers_are_tested_and_one_signer_words_keep_the_cauti
                    runs=tmp_path / "runs", test_dirs=[tmp_path / "held"])
     assert set(report["top1_by_source"]) == {"recorded", "fsboard"}
     assert report["top1_by_source"]["fsboard"]["clips"] == 4
+    assert sum(kind["clips"] for kind in report["top1_by_kind"].values()) == report["test_clips"]
     info = load_recogniser(str(out)).info
     assert info["sources"]["fsboard"] == 12
     assert info["signs"]["A"]["signers"] == 3 and info["signs"]["C"]["signers"] == 1
@@ -472,3 +476,13 @@ def test_training_says_which_signs_it_leaves_out(tmp_path, capsys):
                    test_signer="u2", runs=tmp_path / "runs")
     assert report["signs_left_out"] == ["C"]
     assert "will not know them: C." in capsys.readouterr().out
+
+
+def test_signer_ids_of_the_app_are_known_as_its_own():
+    """Of accounts from before they were random, of those since, and of /train."""
+    assert {clip_source(signer) for signer in ("u1", "s0123456789abcdef", "t0123456789abcdef")} == {"recorded"}
+    assert clip_source("fsboard-9") == "fsboard" and clip_source("signbank") == "signbank"
+
+
+def test_words_letters_and_no_sign_are_told_apart():
+    assert [clip_kind(label) for label in ("A", "GOOD", "THANK-YOU", IDLE_LABEL)] == ["letters", "words", "words", "no sign"]

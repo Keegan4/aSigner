@@ -40,6 +40,7 @@ def export(sessions: sessionmaker[Session], user: User, clips: dict[str, int]) -
             "email": user.email,
             "picture": user.avatar_url,
             "google_account_id": user.google_sub,
+            "name_in_clips": user.signer,
             "joined_at": _utc(user.created_at),
         },
         "signed_in_since": [_utc(at) for at in signed_in],

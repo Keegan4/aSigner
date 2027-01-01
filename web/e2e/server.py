@@ -29,7 +29,7 @@ from app.recognition.recogniser import get_recogniser  # noqa: E402
 from app.routes.auth import upsert_user  # noqa: E402
 from app.seed import load_seed  # noqa: E402
 from app.services import sentence  # noqa: E402
-from app.services.clips import get_clips_dir, signer_id  # noqa: E402
+from app.services.clips import get_clips_dir  # noqa: E402
 from app.services.sessions import sign_in  # noqa: E402
 from tests.test_translate import FakeRecogniser  # noqa: E402
 
@@ -63,6 +63,7 @@ async def write_sentence(request: httpx.Request) -> httpx.Response:
 
 get_settings().sentence_model = "stand-in"
 sentence.transport = httpx.MockTransport(write_sentence)
+sentence.keeps_spelling = lambda *_: True  # its one sentence has nothing of what was spelled
 
 
 @app.post("/e2e/reset", status_code=204)
@@ -105,7 +106,7 @@ def reset(
             folder = get_clips_dir() / label
             folder.mkdir(parents=True)
             for i in range(clips.get(label, clips.get("*", 0))):
-                clip = folder / f"{signer_id(user.id)}_{i}.npz"
+                clip = folder / f"{user.signer}_{i}.npz"
                 clip.touch()
                 os.utime(clip, (1_700_000_000 + i, 1_700_000_000 + i))  # a second apart
         db.commit()

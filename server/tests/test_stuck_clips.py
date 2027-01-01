@@ -21,7 +21,7 @@ MANY = 60  # more than there are threads for all requests, which is 40
 def stuck(signed_in, user, monkeypatch):
     """A named pipe in the place of a clip: whoever opens it really waits. Called, it lets them all go on."""
     monkeypatch.setattr(deps, "CLIP_WAIT_SECONDS", 1.0)
-    path = f"{get_settings().clips_dir}/A/u{user.id}_{TAKE}.npz"
+    path = f"{get_settings().clips_dir}/A/{user.signer}_{TAKE}.npz"
     os.makedirs(os.path.dirname(path))
     os.mkfifo(path)
 
@@ -50,14 +50,14 @@ UPLOAD = {"params": {"label": "A", "fps": 30, "take": TAKE}, "content": clip_byt
 
 @pytest.mark.parametrize("method, path, more", [
     ("POST", "/api/clips", UPLOAD),
-    ("GET", f"/api/clips/A/u1_{TAKE}", {}),
+    ("GET", f"/api/clips/A/{{signer}}_{TAKE}", {}),
     ("GET", "/api/clips?label=A", {}),
 ], ids=["uploads", "clips", "lists"])
-def test_practice_goes_on_while_the_clips_folder_hangs(signed_in, db_factory, stuck, method, path, more):
+def test_practice_goes_on_while_the_clips_folder_hangs(signed_in, user, db_factory, stuck, method, path, more):
     ask, waiting, pool = stuck
     app.dependency_overrides[get_recogniser] = lambda: test_practice.FakeRecogniser()
     for _ in range(MANY):
-        ask(method, path, **more)
+        ask(method, path.format(signer=user.signer), **more)
     time.sleep(0.5)
 
     def practise():

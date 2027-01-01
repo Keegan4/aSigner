@@ -2,7 +2,7 @@
 # log, which Docker would otherwise keep for ever. That is about a month of the server's.
 x-always: &always
   restart: unless-stopped
-  logging:
+  logging: &logging
     driver: json-file
     options:
       max-size: 20m
@@ -34,6 +34,24 @@ services:
       - "127.0.0.1:11434:11434"
     volumes:
       - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      retries: 10
+
+  # Fetches the model that SENTENCE_MODEL names in .env, if Ollama has not got it, and ends.
+  ollama-pull:
+    image: ollama/ollama
+    restart: on-failure
+    logging: *logging
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      MODEL: ${SENTENCE_MODEL:-}
+    entrypoint: ["/bin/sh", "-c"]
+    command: ['[ -z "$$MODEL" ] || ollama show "$$MODEL" > /dev/null 2>&1 || ollama pull "$$MODEL"']
+    depends_on:
+      ollama:
+        condition: service_healthy
 
   server:
     <<: *always

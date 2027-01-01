@@ -68,7 +68,9 @@ def keep(
     with sessions() as db:
         if signed_in_user(db, cookie) is None:
             raise SignedOut
-        progress = store_attempt(db, user_id, sign.id, result.score, result.passed, extra, result.read_as, zone)
+        progress = store_attempt(
+            db, user_id, sign.id, result.score, result.passed, extra, result.read_as, zone, result.no_sign
+        )
         return progress, seen_before(db, recogniser, user_id, sign, result.closest) if result.closest else None
 
 
@@ -83,8 +85,8 @@ async def practice(
 
     Text messages are JSON. The client sends {"type": "start", "sign_id": n},
     then binary landmark frames, one or a few in a message, then {"type": "score"}.
-    With "extra": true in the start, a sign that is not due keeps its schedule
-    (`record_attempt`). "timezone" there, an IANA name, says when the learner's days
+    With "extra": true in the start, a miss leaves the schedule of a sign that is not due
+    as it is (`record_attempt`). "timezone" there, an IANA name, says when the learner's days
     begin (`review_at`).
     The server answers with "ready" (which says what the model was trained on),
     "result" or "error". A result stores the attempt and updates progress; the

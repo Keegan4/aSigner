@@ -8,7 +8,7 @@ from app.core.db import get_db, get_session_factory
 from app.models import User, now
 from app.routes.deps import current_user, read_take, session_user_id, uses_clips
 from app.services.account import count_rows, export
-from app.services.clips import count_clips, delete_clips_for, get_clips_dir, signer_id
+from app.services.clips import count_clips, delete_clips_for, get_clips_dir
 from app.services.sessions import signed_in_user
 
 router = APIRouter(prefix="/api/me", tags=["me"])
@@ -29,7 +29,7 @@ def stored(
     """What there is of the user: how many rows of each kind, and clips."""
     counts = count_rows(db, user.id)
     db.commit()  # hands the connection back before looking through the files
-    clips = sum(count_clips(clips_dir, signer_id(user.id)).values())
+    clips = sum(count_clips(clips_dir, user.signer).values())
     return {"id": user.id, "email": user.email, "name": user.name, "clips": clips, **counts}
 
 
@@ -41,7 +41,7 @@ def download(
     clips_dir: Path = Depends(get_clips_dir),
 ):
     """Everything stored for the user as a JSON file, except the clips' frames."""
-    clips = count_clips(clips_dir, signer_id(user.id))
+    clips = count_clips(clips_dir, user.signer)
     return StreamingResponse(
         export(sessions, user, clips),
         media_type="application/json",
@@ -84,10 +84,11 @@ def delete_me(
     if user is None and db.get(User, user_id) is not None:  # signed out, but the account is still there
         raise HTTPException(401, "Not signed in")
     db.commit()  # hands the connection back before looking through the files
-    delete_clips_for(signer_id(user_id), clips_dir)
     if user is not None:
+        signer = user.signer
+        delete_clips_for(signer, clips_dir)
         db.delete(user)
         db.commit()
-    # Once more for a clip that was being saved meanwhile; one saved later removes itself.
-    delete_clips_for(signer_id(user_id), clips_dir)
+        # Once more for a clip that was being saved meanwhile; one saved later removes itself.
+        delete_clips_for(signer, clips_dir)
     request.session.clear()

@@ -30,7 +30,8 @@ def held_while_thinking(connections_held, monkeypatch):
     held = []
 
     def answer(request):
-        held.append(connections_held())
+        if b'"prompt"' in request.content:  # not when only asked to load the model
+            held.append(connections_held())
         return httpx.Response(200, json={"response": "Hello."})
 
     monkeypatch.setattr(get_settings(), "sentence_model", "tiny-model")
@@ -135,7 +136,7 @@ def test_a_socket_waiting_for_the_database_does_not_stop_the_server(signed_in, d
         assert ws.receive_json()["type"] == "ready"
 
 
-def test_attempts_finished_at_once_all_count(client, user, db_factory):
+def test_attempts_finished_at_once_are_all_kept_and_move_the_review_once(client, user, db_factory):
     """Two tabs may score the same sign together, before it has a progress row."""
     a = sign_id(db_factory, "A")
     both = threading.Barrier(2)
@@ -158,7 +159,7 @@ def test_attempts_finished_at_once_all_count(client, user, db_factory):
         event.remove(Progress, "before_insert", meet)
     with db_factory() as db:
         assert db.scalar(select(func.count()).select_from(Attempt)) == 2
-        assert db.scalars(select(Progress)).one().streak == 2
+        assert db.scalars(select(Progress)).one().streak == 1  # to the second the sign was not due any more
 
 
 def test_a_failed_save_gives_its_connection_back(client, user, db_factory, connections_held):

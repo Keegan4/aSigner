@@ -162,3 +162,102 @@ jobs:
       - name: What the containers said
         if: failure()
         run: docker compose logs postgres server web
+
+  # The sentences of the real model, with Ollama as docker-compose.yml runs it.
+  sentences:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SENTENCE_MODEL: ibm/granite4:1b-q4_K_M
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: server/requirements*.txt
+      - run: pip install -r server/requirements.txt
+      - name: Ollama starts and fetches the model that .env names
+        run: |
+          cp .env.example .env
+          sed -i "s|^SENTENCE_MODEL=.*|SENTENCE_MODEL=$SENTENCE_MODEL|" .env
+          docker compose up --detach ollama-pull
+          test "$(docker wait "$(docker compose ps --all --quiet ollama-pull)")" = 0
+          docker compose exec -T ollama ollama list
+      - run: pytest -v -rP tests/test_real_ollama.py
+        working-directory: server
+        env:
+          TEST_SENTENCE_MODEL: ${{ env.SENTENCE_MODEL }}
+      - if: failure()
+        run: docker compose logs
+
+  # deploy/site as somebody would put it online, with everything in it, used from outside over HTTPS.
+  # Caddy signs the certificate itself for this made-up name; Google sign-in goes as far as Google's page.
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SITE: https://asigner.internal
+    defaults:
+      run:
+        working-directory: deploy/site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: server/requirements*.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Fill in .env
+        run: |
+          fill() { sed -i "s|^$1=.*|$1=$2|" .env; }
+          cp .env.example .env
+          if docker compose config --quiet; then echo "It would start without its settings."; exit 1; fi
+          fill SITE_ADDRESS asigner.internal
+          fill POSTGRES_PASSWORD "$(openssl rand -hex 24)"
+          fill SESSION_SECRET "$(openssl rand -hex 32)"
+          fill GOOGLE_CLIENT_ID made-up
+          fill GOOGLE_CLIENT_SECRET made-up
+          docker compose --profile tunnel config --quiet
+          echo "127.0.0.1 asigner.internal" | sudo tee -a /etc/hosts
+      - run: docker compose up --detach --build
+      - run: pip install -r ../../server/requirements.txt
+      - name: The browser of the tests
+        working-directory: web
+        run: npm ci && npx playwright install --with-deps --only-shell chromium
+      - name: The sentence model is there
+        run: test "$(docker wait "$(docker compose ps --all --quiet ollama-pull)")" = 0
+      - name: Sign in
+        run: |
+          curl -sSk --retry 20 --retry-all-errors --retry-delay 1 -o /dev/null "$SITE/api/ready"
+          docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt root.crt
+          cookie=$(docker compose exec -T server python - < tests/sign_in.py)
+          echo "::add-mask::$cookie"
+          echo "SITE_COOKIE=$cookie" >> "$GITHUB_ENV"
+      - run: python -m pytest -v -rP tests
+        env:
+          SITE_CA: root.crt
+      - name: In a browser
+        working-directory: web
+        run: npx playwright test -c e2e/site
+      - name: A backup, and what app.status says of it all
+        run: |
+          ../backup.sh "$RUNNER_TEMP/backups" .
+          zcat "$RUNNER_TEMP"/backups/*/backup.sql.gz | grep -q "test@example.com"
+          docker compose exec -T server python -m app.status | tee "$RUNNER_TEMP/status"
+          grep -q "Sentence model: Ollama has" "$RUNNER_TEMP/status"
+          grep -q "^ok    Last backup:" "$RUNNER_TEMP/status"
+      - name: It comes back as it was after a restart
+        run: |
+          docker compose down && docker compose up --detach
+          curl -sSk --retry 20 --retry-all-errors --retry-delay 1 --fail "$SITE/api/me" -H "Cookie: asigner_session=$SITE_COOKIE" | grep -q "Site Test"
+          test "$(docker wait "$(docker compose ps --all --quiet ollama-pull)")" = 0
+      - name: What it takes
+        run: docker stats --no-stream; docker system df -v | head -40
+      - if: failure()
+        run: docker compose ps --all; docker compose logs --tail 200

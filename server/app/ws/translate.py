@@ -16,7 +16,7 @@ from app.recognition.recogniser import Recogniser, UnusableModel, get_recogniser
 from app.services.inference import run_inference
 from app.services.model_info import describe
 from app.services.segmentation import Segmenter, Update
-from app.services.sentence import make_sentence
+from app.services.sentence import make_sentence, warm_up
 from app.services.translations import save_translation, store_unwritten
 from app.ws.frames import Unpacker
 from app.ws.inbox import Inbox
@@ -127,6 +127,7 @@ async def translate(
         if update.sentence is not None:
             await finish(update.sentence)
 
+    warm_up()
     await ws.send_json({"type": "ready", "model": describe(recogniser)})
     try:
         async with SentenceWriter(write, keep) as writer, Inbox(ws, clock) as inbox:
@@ -199,6 +200,7 @@ async def translate_video(
             sentence = {"glosses": glosses, "sentence": text, "from_model": from_model}
         await ws.send_json({"type": "sentence", "t": at, **sentence})
 
+    warm_up()
     await ws.send_json({"type": "ready", "model": describe(recogniser)})
     try:
         while True:

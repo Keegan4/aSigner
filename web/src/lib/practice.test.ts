@@ -136,7 +136,7 @@ describe("mock practice", () => {
     return frame;
   }
 
-  it("passes an attempt with a hand in view and raises mastery", async () => {
+  it("passes an attempt with a hand in view and counts it once, like the server", async () => {
     const { openPractice, MOCK_PRACTICE } = await load(true);
     expect(MOCK_PRACTICE).toBe(true);
     const events: PracticeEvent[] = [];
@@ -151,7 +151,7 @@ describe("mock practice", () => {
     expect(events[0]).toEqual({ type: "open" });
     expect(results.map((r) => [r.passed, r.mastery, r.no_sign])).toEqual([
       [true, 1, false],
-      [true, 2, false],
+      [true, 1, false],
     ]);
   });
 

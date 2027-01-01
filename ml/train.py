@@ -165,11 +165,15 @@ def macro_f1(predicted: np.ndarray, truth: np.ndarray) -> float:
 
 
 def clip_source(signer: str) -> str:
-    """"recorded" for clips made in the app (/record, or /train via pull_samples.py),
+    """"recorded" for clips made in the app (/record, by accounts from before 2027 or since, or /train via pull_samples.py),
     otherwise the outside source's id (one id for all the signers of a many-signer set)."""
-    if re.fullmatch(r"u\d+|t[0-9a-f]{16}", signer):
+    if re.fullmatch(r"u\d+|[st][0-9a-f]{16}", signer):
         return "recorded"
     return "fsboard" if signer.startswith("fsboard-") else signer
+
+
+def clip_kind(label: str) -> str:
+    return "no sign" if label == IDLE_LABEL else "letters" if len(label) == 1 else "words"
 
 
 def split(clips: list[Clip], test_signer: str | None, rng: np.random.Generator):
@@ -402,6 +406,15 @@ def train(clips_dir: Path | list[Path], out: Path, epochs: int, seed: int, test_
             }
             print("  by source: " + ", ".join(f"{k} {v['top1']:.1%} on {v['clips']}"
                                               for k, v in report["top1_by_source"].items()))
+        # Nearly all clips may be letters, and the figure for all then says nothing about the words.
+        kinds = np.array([clip_kind(c.label) for c in test_clips])
+        report["top1_by_kind"] = {
+            kind: {"top1": float((ranked[kinds == kind, 0] == truth[kinds == kind]).mean()),
+                   "clips": int((kinds == kind).sum())}
+            for kind in sorted(set(kinds))
+        }
+        print("  by kind: " + ", ".join(f"{k} {v['top1']:.1%} on {v['clips']}"
+                                        for k, v in report["top1_by_kind"].items()))
         # The figures above are on the middle window of each clip, as practice sends
         # it. The translator's window also lands on the start and end of a sign.
         window_top1, windows = window_accuracy(model, test_clips, labels)
@@ -444,7 +457,7 @@ def train(clips_dir: Path | list[Path], out: Path, epochs: int, seed: int, test_
         "untested_signs": len(untested),
         "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         # Where the training clips came from, so the file says so itself: clips
-        # recorded in the app carry a "u<number>" signer id, anything converted
+        # recorded in the app carry an id that clip_source knows, anything converted
         # from outside footage carries the id it was converted with.
         "sources": dict(sorted(Counter(clip_source(c.signer) for c in train_clips).items())),
     }

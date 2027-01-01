@@ -1,7 +1,9 @@
 import { Callout } from "@/components/ui/Callout";
 import type { ModelInfo } from "@/lib/api";
+import { testedKinds } from "@/lib/modelTests";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const percent = (share: number) => `${Math.round(share * 100)}%`;
 
 /**
  * Says how much the sign model was trained on, so a weak model is visibly weak
@@ -14,10 +16,12 @@ export function ModelNote({ model }: { model: ModelInfo | null }) {
   if (model.clips != null && model.signers != null) {
     facts.push(`trained on ${plural(model.clips, "clip")} from ${plural(model.signers, "signer")}`);
   }
-  if (model.top1 != null && model.test_clips) {
-    facts.push(
-      `${Math.round(model.top1 * 100)}% correct on ${plural(model.test_clips, "clip")} kept aside to test it`,
-    );
+  const kinds = testedKinds(model);
+  if (kinds.length) {
+    const each = kinds.map(({ kind, clips, top1 }) => `${percent(top1)} correct on ${plural(clips, "clip")} of ${kind}s`);
+    facts.push(`${each.join(" and ")} kept aside to test it`);
+  } else if (model.top1 != null && model.test_clips) {
+    facts.push(`${percent(model.top1)} correct on ${plural(model.test_clips, "clip")} kept aside to test it`);
   }
   if (model.untested_signs) facts.push(`${plural(model.untested_signs, "sign")} never tested`);
   if (model.outside_clips) {
