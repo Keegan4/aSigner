@@ -143,11 +143,12 @@ def test_the_migration_keeps_people_signed_in_and_can_be_undone(client, db_facto
         return done.stdout
 
     def add(sub: str) -> int:
-        with db_factory() as db:
-            user = User(google_sub=sub, email="old@example.com")
-            db.add(user)
-            db.commit()
-            return user.id
+        """In the columns that there have always been."""
+        with engine.begin() as connection:
+            return connection.scalar(text(
+                "INSERT INTO users (google_sub, email, name, created_at)"
+                " VALUES (:sub, 'old@example.com', '', CURRENT_TIMESTAMP) RETURNING id"
+            ), {"sub": sub})
 
     Base.metadata.drop_all(engine)
     try:
@@ -156,6 +157,8 @@ def test_the_migration_keeps_people_signed_in_and_can_be_undone(client, db_facto
         first, second = add("a"), add("b")
         alembic("upgrade", "head")
         alembic("check")
+        with db_factory() as db:  # their clips are named so already
+            assert set(db.scalars(select(User.signer))) == {f"u{first}", f"u{second}"}
         cookies = {id_: cookie_from_before(id_) for id_ in (first, second)}
         assert [status(client, c) for c in cookies.values()] == [200, 200]
         assert status(client, cookies[first], "POST", "/api/auth/logout") == 204

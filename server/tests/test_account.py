@@ -11,7 +11,7 @@ from app.models import Attempt, Progress, Sign, TrainingSample, Translation, Use
 from app.recognition.features import TAKE_MAX_BYTES
 from app.routes import clips as clips_route
 from app.services import account
-from app.services.clips import delete_clips_for, get_clips_dir, signer_id
+from app.services.clips import delete_clips_for, get_clips_dir
 from tests.test_clips import clip_bytes, post
 
 START = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -76,7 +76,7 @@ def test_the_download_has_everything_of_the_user_and_nothing_else(
     data = json.loads(response.text)
     assert data["profile"] == {
         "name": "Learner", "email": "learner@example.com", "picture": None, "google_account_id": "sub-1",
-        "joined_at": data["profile"]["joined_at"],
+        "name_in_clips": user.signer, "joined_at": data["profile"]["joined_at"],
     }
     assert datetime.fromisoformat(data["profile"]["joined_at"]).utcoffset() == timedelta(0)
     assert data["recorded_clips"] == {"count": 1, "by_sign": {"A": 1}}
@@ -173,7 +173,7 @@ def test_deleting_removes_rows_and_clips_and_the_cookie(signed_in, user, other, 
         for table in (Attempt, Progress, Translation):
             assert set(db.scalars(select(table.user_id))) == {other.id}
         assert len(db.scalars(select(TrainingSample)).all()) == 1
-    assert [p.name.split("_")[0] for p in clips_dir.glob("*/*")] == [f"u{other.id}"] * 2
+    assert [p.name.split("_")[0] for p in clips_dir.glob("*/*")] == [other.signer] * 2
 
 
 def test_asking_again_after_a_lost_answer_says_the_same(signed_in, user, other, clips_dir):
@@ -218,7 +218,7 @@ def test_a_clip_saved_while_the_account_goes_is_not_left_behind(
         if deleted == "while it is written":
             assert signed_in.delete("/api/me").status_code == 204
         else:
-            delete_clips_for(signer_id(user.id), clips_dir)
+            delete_clips_for(user.signer, clips_dir)
         replace(*args)
 
     if deleted in ("while it is written", "but for the account itself"):

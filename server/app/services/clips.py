@@ -1,7 +1,7 @@
 """Where recorded training clips live on disk and who owns them.
 
 Clips are .npz files under CLIPS_DIR, one folder per label, named
-<signer>_<uuid>.npz. The HTTP side is in app/routes/clips.py.
+<signer>_<uuid>.npz. The signer is User.signer. The HTTP side is in app/routes/clips.py.
 """
 import heapq
 import os
@@ -25,11 +25,6 @@ _reading = threading.Lock()
 
 def get_clips_dir() -> Path:
     return Path(get_settings().clips_dir)
-
-
-def signer_id(user_id: int) -> str:
-    """An opaque id: clips must not carry names or email addresses."""
-    return f"u{user_id}"
 
 
 def count_clips(clips_dir: Path, signer: str) -> dict[str, int]:

@@ -1,4 +1,5 @@
 import os
+import re
 import threading
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -6,11 +7,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.main import app
-from app.models import User
+from app.models import User, new_signer
 from app.recognition.features import FRAME_SIZE, LEFT_HAND, POSE, RIGHT_HAND, normalise
 from app.services.clips import count_clips, find_clips, get_clips_dir, list_clips, list_unseen, write_clip
 
@@ -43,7 +44,7 @@ def test_saved_clip_loads_and_normalises(signed_in, user, clips_dir):
         assert frames.shape == (40, FRAME_SIZE)
         assert frames.tobytes() == body  # stored raw, exactly as received
         assert str(clip["label"]) == "A"
-        assert str(clip["signer"]) == f"u{user.id}"
+        assert str(clip["signer"]) == user.signer
         assert float(clip["fps"]) == 30
     assert np.isfinite(normalise(frames[0])).all()
 
@@ -134,7 +135,7 @@ def test_a_clip_id_of_someone_else_reveals_and_changes_nothing(signed_in, user, 
         db.commit()
     signed_in.post(f"/test/login/{other.id}")
     theirs = send(signed_in, label="B", seed=2)
-    assert theirs.json() == {"id": f"u{other.id}_{TAKE}", "label": "B", "frames": 30}
+    assert theirs.json() == {"id": f"{other.signer}_{TAKE}", "label": "B", "frames": 30}
     assert signed_in.delete("/api/clips", params={"take": TAKE}).status_code == 204
     assert [p.stem for p in clips_dir.glob("*/*.npz")] == [mine]
     # Nor can it be told from an id nobody has.
@@ -213,9 +214,9 @@ def saved(client, count: int, clips_dir, label="A", start=1_800_000_000) -> list
 
 @pytest.fixture
 def other(db_factory):
-    """Whose id begins like that of `user`, as u1 and u11 do."""
+    """Whose clips are named by something that begins like that of `user`, as u1 and u11 did."""
     with db_factory() as db:
-        other = User(id=int(f"{db.scalar(select(func.max(User.id)))}1"), google_sub="sub-2", email="other@example.com")
+        other = User(google_sub="sub-2", email="other@example.com", signer=f"{db.scalar(select(User.signer))}1")
         db.add(other)
         db.commit()
         return other
@@ -292,7 +293,7 @@ def test_clips_with_no_hand_for_most_of_the_time_are_named_newest_first(signed_i
         os.utime(clips_dir / "A" / f"{ids[pattern]}.npz", (1_800_000_000 + i, 1_800_000_000 + i))
     post(signed_in, with_hand(".....RRR"), label="B")
     post(signed_in, with_hand(".....RRR"), label="_idle")
-    (clips_dir / "A" / f"u{user.id}_damaged.npz").write_bytes(b"")
+    (clips_dir / "A" / f"{user.signer}_damaged.npz").write_bytes(b"")
 
     found = signed_in.get("/api/clips/unseen?label=A").json()
     assert [(c["id"], c["hand"]) for c in found] == [(ids["........"], 0), (ids["RRR....."], 3), (ids[".....RRR"], 3)]
@@ -301,7 +302,7 @@ def test_clips_with_no_hand_for_most_of_the_time_are_named_newest_first(signed_i
     assert signed_in.get("/api/clips/unseen?label=C").json() == []
     assert signed_in.get("/api/clips/unseen?label=..").status_code == 404
 
-    os.remove(clips_dir / "A" / f"u{user.id}_damaged.npz")
+    os.remove(clips_dir / "A" / f"{user.signer}_damaged.npz")
     monkeypatch.setattr(get_settings(), "max_clips_per_sign", 2)  # no more are looked at than may be kept
     assert [c["hand"] for c in signed_in.get("/api/clips/unseen?label=A").json()] == [0, 3]
     signed_in.post("/api/auth/logout")
@@ -322,12 +323,12 @@ def test_a_damaged_clip_is_listed_and_can_be_deleted(signed_in, user, clips_dir)
         "locked": data[: entry + 8] + b"\x01" + data[entry + 9 :],
     }
     for name, content in broken.items():
-        (clips_dir / "A" / f"u{user.id}_{name}.npz").write_bytes(content)
+        (clips_dir / "A" / f"{user.signer}_{name}.npz").write_bytes(content)
     listed = {c["id"]: c["frames"] for c in signed_in.get("/api/clips?label=A").json()["clips"]}
-    assert listed == {whole: 30, **{f"u{user.id}_{name}": None for name in broken}}
+    assert listed == {whole: 30, **{f"{user.signer}_{name}": None for name in broken}}
     for name in broken:
-        assert signed_in.get(f"/api/clips/A/u{user.id}_{name}").status_code == 422
-        assert signed_in.delete(f"/api/clips/A/u{user.id}_{name}").status_code == 204
+        assert signed_in.get(f"/api/clips/A/{user.signer}_{name}").status_code == 422
+        assert signed_in.delete(f"/api/clips/A/{user.signer}_{name}").status_code == 204
 
 
 def test_a_clip_can_be_read_back_by_its_owner_alone(signed_in, user, other, clips_dir):
@@ -367,9 +368,9 @@ def test_all_clips_of_a_sign_go_and_no_others(signed_in, user, other, clips_dir)
 @pytest.mark.parametrize("trick", ["..", ".", "*", "[A]", "A%2F..%2FB", "%2e%2e", "..%2F..", "A%00", "A" * 300, "", "A%5C.."])
 def test_a_label_or_id_cannot_lead_elsewhere(signed_in, user, clips_dir, trick):
     clip = post(signed_in, clip_bytes()).json()["id"]
-    outside = clips_dir.parent / f"u{user.id}_x.npz"
+    outside = clips_dir.parent / f"{user.signer}_x.npz"
     outside.write_bytes(b"")
-    mine = f"u{user.id}_"
+    mine = f"{user.signer}_"
     refused = (404, 405, 422)
     assert signed_in.get(f"/api/clips?label={trick}").status_code in refused
     for path in (f"{trick}/{clip}", f"{trick}/{mine}x", f"A/{trick}", f"A/{mine}{trick}"):
@@ -401,6 +402,12 @@ def test_folders_are_read_by_one_request_at_a_time(signed_in, user, clips_dir, m
 
     monkeypatch.setattr(Path, "glob", meet)
     with ThreadPoolExecutor(2) as pool:
-        answers = [pool.submit(read, clips_dir, f"u{user.id}") for _ in range(2)]
+        answers = [pool.submit(read, clips_dir, user.signer) for _ in range(2)]
         assert all(a.result() for a in answers)
     assert met == []
+
+
+def test_the_first_accounts_of_two_installations_are_two_signers(user):
+    """Both are number 1. Their clips looked like one person's, whom training could not hold out to test on."""
+    assert user.signer != new_signer() != new_signer()
+    assert re.fullmatch(r"s[0-9a-f]{16}", user.signer)

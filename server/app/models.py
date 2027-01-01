@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime, timezone
 
 from sqlalchemy import (
@@ -24,9 +25,13 @@ def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def new_signer() -> str:
+    return "s" + secrets.token_hex(8)
+
+
 class User(Base):
     __tablename__ = "users"
-    # Session cookies and clip files name a user by id, so the id of a deleted account
+    # Session cookies and older clip files name a user by id, so the id of a deleted account
     # must not come back. Postgres never repeats one; SQLite has to be told.
     __table_args__ = {"sqlite_autoincrement": True}
 
@@ -35,6 +40,10 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320))
     name: Mapped[str] = mapped_column(String(200), default="")
     avatar_url: Mapped[str | None] = mapped_column(String(500))
+    # Names their clips (services/clips.py) in place of a name or an email address. Random, because clips of
+    # several installations are trained on together, and in each of them the first account is number 1.
+    # Never null, but the database does not know: for that SQLite would need a new table, and forget its last id.
+    signer: Mapped[str] = mapped_column(String(32), nullable=True, unique=True, index=True, default=new_signer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
     # Deleting a user leaves these to the database's ON DELETE CASCADE, instead of
