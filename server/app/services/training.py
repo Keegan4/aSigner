@@ -16,7 +16,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.models import Sign, TrainingSample, TrainingSign
 from app.recognition.features import IDLE_LABEL, decode_take
 from app.services import discarded
@@ -186,6 +186,11 @@ def save_sample(
         raise TrainingError(400, str(e)) from e
     if not (_always_there(db, label) or _hold(db, label)):
         raise TrainingError(404, "Unknown sign. Add it to the list first.")
+    # As on /record. A script may make up contributors, which the access code has to stop.
+    theirs = (TrainingSample.contributor == contributor, TrainingSample.label == label)
+    if db.scalar(select(func.count()).select_from(TrainingSample).where(*theirs)) >= get_settings().max_clips_per_sign:
+        db.rollback()
+        raise TrainingError(429, "There are too many takes of this sign from you already.")
     sample = TrainingSample(
         label=label,
         frames=frames.astype("<f4").tobytes(),
