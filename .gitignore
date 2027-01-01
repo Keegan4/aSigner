@@ -31,3 +31,6 @@ ml/.cache/
 deploy/trainer/data/
 deploy/trainer/out/
 deploy/training-vm/caddy-root.crt
+# Clips recorded on a server of its own (deploy/site)
+deploy/site/data/
+deploy/site/caddy-root.crt
